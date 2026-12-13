@@ -1,180 +1,16 @@
-import { Field } from "../components/ui/Field";
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/apiClient";
 import { useAuth } from "../context/AuthContext";
-
-const EMPTY_ASSET_FORM = {
-  assetTag: "",
-  name: "",
-  kind: "cpe",
-  status: "in_stock",
-  vendor: "",
-  model: "",
-  serialNumber: "",
-  macAddress: "",
-  site: "",
-  location: "",
-  notes: "",
-};
-
-const EMPTY_ASSIGNMENT_FORM = {
-  assetId: "",
-  customerQuery: "",
-  customerId: "",
-  customerLabel: "",
-  installedAt: "",
-  notes: "",
-};
-
-const EMPTY_POOL_FORM = {
-  name: "",
-  cidr: "",
-  kind: "static",
-  gateway: "",
-  dnsServers: "",
-  vlanId: "",
-  site: "",
-  status: "active",
-  notes: "",
-};
-
-const EMPTY_IP_FORM = {
-  poolId: "",
-  purpose: "customer-wan",
-  ipAddress: "",
-  customerQuery: "",
-  customerId: "",
-  customerLabel: "",
-  assetId: "",
-  note: "",
-};
-
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "-";
-}
-
-function formatToken(value) {
-  return String(value || "")
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function poolDescriptor(pool) {
-  if (!pool) return "-";
-  if (pool.allocationStrategy === "list") {
-    const count = Array.isArray(pool.addressList) ? pool.addressList.length : 0;
-    return `${count} listed IP${count === 1 ? "" : "s"}`;
-  }
-  return pool.cidr || "-";
-}
-
-function SectionCard({ title, subtitle, actions, children }) {
-  return (
-    <section
-      style={{
-        background: "#fff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 18,
-        padding: 20,
-        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.06)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: 16,
-          marginBottom: 16,
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 20 }}>{title}</h2>
-          {subtitle ? (
-            <p style={{ margin: "6px 0 0", color: "#64748b", fontSize: 14 }}>{subtitle}</p>
-          ) : null}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function SummaryCard({ title, value, accent, hint }) {
-  return (
-    <div
-      style={{
-        background: "#fff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 16,
-        padding: 18,
-        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.05)",
-      }}
-    >
-      <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>{title}</div>
-      <div style={{ marginTop: 8, fontSize: 30, fontWeight: 800, color: accent || "#0f172a" }}>{value}</div>
-      {hint ? <div style={{ marginTop: 8, color: "#475569", fontSize: 13 }}>{hint}</div> : null}
-    </div>
-  );
-}
-
-function statusBadge(value) {
-  const status = String(value || "").toLowerCase();
-  if (["active", "assigned", "allocated"].includes(status)) {
-    return { background: "#dcfce7", color: "#166534" };
-  }
-  if (["reserved", "maintenance"].includes(status)) {
-    return { background: "#fef3c7", color: "#92400e" };
-  }
-  if (["disabled", "faulty", "retired", "released"].includes(status)) {
-    return { background: "#fee2e2", color: "#991b1b" };
-  }
-  return { background: "#e2e8f0", color: "#475569" };
-}
-
-function CustomerSearchResults({ results, onSelect }) {
-  if (!results.length) return null;
-  return (
-    <div
-      style={{
-        marginTop: 8,
-        border: "1px solid #e2e8f0",
-        borderRadius: 14,
-        overflow: "hidden",
-        background: "#fff",
-        boxShadow: "0 10px 24px rgba(15, 23, 42, 0.08)",
-      }}
-    >
-      {results.map((customer) => (
-        <button
-          key={customer._id}
-          type="button"
-          onClick={() => onSelect(customer)}
-          style={{
-            width: "100%",
-            textAlign: "left",
-            border: "none",
-            borderBottom: "1px solid #f1f5f9",
-            background: "#fff",
-            padding: "12px 14px",
-            cursor: "pointer",
-          }}
-        >
-          <strong>{customer.name || "Unnamed customer"}</strong>
-          <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>
-            {customer.accountNumber || "No account"} | {customer.phone || customer.email || "No contact"}
-          </div>
-        </button>
-      ))}
-    </div>
-  );
-}
+import { InventoryAssetsSection } from "../components/service-ops/InventoryAssetsSection";
+import { IpPoolsSection } from "../components/service-ops/IpPoolsSection";
+import { SummaryCard } from "../components/service-ops/ServiceOpsPrimitives";
+import {
+  EMPTY_ASSET_FORM,
+  EMPTY_ASSIGNMENT_FORM,
+  EMPTY_IP_FORM,
+  EMPTY_POOL_FORM,
+  parseDnsServers,
+} from "../components/service-ops/serviceOpsUtils";
 
 async function fetchServiceOpsSnapshot() {
   const [summaryRes, assetsRes, poolsRes, assignmentsRes] = await Promise.all([
@@ -253,7 +89,7 @@ export default function ServiceOperations() {
   useEffect(() => {
     if (!assetAssignmentForm.customerQuery.trim() || assetAssignmentForm.customerId) {
       setAssetCustomerResults([]);
-      return;
+      return undefined;
     }
     const timer = window.setTimeout(async () => {
       setAssetCustomerLoading(true);
@@ -274,7 +110,7 @@ export default function ServiceOperations() {
   useEffect(() => {
     if (!ipForm.customerQuery.trim() || ipForm.customerId) {
       setIpCustomerResults([]);
-      return;
+      return undefined;
     }
     const timer = window.setTimeout(async () => {
       setIpCustomerLoading(true);
@@ -307,9 +143,7 @@ export default function ServiceOperations() {
     setAssetAssignmentForm((current) => ({
       ...current,
       [name]: value,
-      ...(name === "customerQuery"
-        ? { customerId: "", customerLabel: "" }
-        : {}),
+      ...(name === "customerQuery" ? { customerId: "", customerLabel: "" } : {}),
     }));
   };
 
@@ -318,9 +152,7 @@ export default function ServiceOperations() {
     setIpForm((current) => ({
       ...current,
       [name]: value,
-      ...(name === "customerQuery"
-        ? { customerId: "", customerLabel: "" }
-        : {}),
+      ...(name === "customerQuery" ? { customerId: "", customerLabel: "" } : {}),
     }));
   };
 
@@ -394,9 +226,7 @@ export default function ServiceOperations() {
     try {
       await api.post("/service-ops/ip-pools", {
         ...poolForm,
-        dnsServers: poolForm.dnsServers
-          ? poolForm.dnsServers.split(",").map((item) => item.trim()).filter(Boolean)
-          : [],
+        dnsServers: parseDnsServers(poolForm.dnsServers),
       });
       setPoolForm(EMPTY_POOL_FORM);
       setMessage("IP pool created.");
@@ -501,468 +331,65 @@ export default function ServiceOperations() {
         </div>
       ) : null}
 
-      <SectionCard
-        title="Inventory Assets"
-        subtitle="Track customer CPE, routers, radios, and other field equipment."
-        actions={
-          <button type="button" className="secondary" onClick={() => loadSnapshot(false)} disabled={loading}>
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
+      <InventoryAssetsSection
+        assets={assets}
+        assetOptions={assetOptions}
+        loading={loading}
+        busyAction={busyAction}
+        assetForm={assetForm}
+        onAssetChange={handleAssetChange}
+        onSubmitAsset={submitAsset}
+        onRefresh={() => loadSnapshot(false)}
+        assetAssignmentForm={assetAssignmentForm}
+        onAssignmentChange={handleAssignmentChange}
+        onSelectAssetForLink={(assetId) =>
+          setAssetAssignmentForm((current) => ({ ...current, assetId }))
         }
-      >
-        <form onSubmit={submitAsset} className="stacked-form" style={{ padding: 0, marginBottom: 18 }}>
-          <div className="field">
-            <Field label="Asset tag"><input name="assetTag" value={assetForm.assetTag} onChange={handleAssetChange} placeholder="Asset tag" required /></Field>
-          </div>
-          <div className="field">
-            <Field label="Display name"><input name="name" value={assetForm.name} onChange={handleAssetChange} placeholder="Display name" required /></Field>
-          </div>
-          <div className="field">
-            <Field label="kind"><select name="kind" value={assetForm.kind} onChange={handleAssetChange}>
-              <option value="cpe">CPE</option>
-              <option value="router">Router</option>
-              <option value="switch">Switch</option>
-              <option value="radio">Radio</option>
-              <option value="onu">ONU</option>
-              <option value="ap">Access Point</option>
-              <option value="server">Server</option>
-              <option value="other">Other</option>
-            </select></Field>
-          </div>
-          <div className="field">
-            <Field label="status"><select name="status" value={assetForm.status} onChange={handleAssetChange}>
-              <option value="in_stock">In Stock</option>
-              <option value="spare">Spare</option>
-              <option value="maintenance">Maintenance</option>
-              <option value="faulty">Faulty</option>
-              <option value="retired">Retired</option>
-            </select></Field>
-          </div>
-          <div className="field">
-            <Field label="Vendor"><input name="vendor" value={assetForm.vendor} onChange={handleAssetChange} placeholder="Vendor" /></Field>
-          </div>
-          <div className="field">
-            <Field label="Model"><input name="model" value={assetForm.model} onChange={handleAssetChange} placeholder="Model" /></Field>
-          </div>
-          <div className="field">
-            <Field label="Serial number"><input name="serialNumber" value={assetForm.serialNumber} onChange={handleAssetChange} placeholder="Serial number" /></Field>
-          </div>
-          <div className="field">
-            <Field label="MAC address"><input name="macAddress" value={assetForm.macAddress} onChange={handleAssetChange} placeholder="MAC address" /></Field>
-          </div>
-          <div className="field">
-            <Field label="Site"><input name="site" value={assetForm.site} onChange={handleAssetChange} placeholder="Site" /></Field>
-          </div>
-          <div className="field">
-            <Field label="Location / shelf / zone"><input name="location" value={assetForm.location} onChange={handleAssetChange} placeholder="Location / shelf / zone" /></Field>
-          </div>
-          <div className="field" style={{ gridColumn: "span 3" }}>
-            <Field label="Notes"><input name="notes" value={assetForm.notes} onChange={handleAssetChange} placeholder="Notes" /></Field>
-          </div>
-          <button type="submit" className="primary" disabled={busyAction === "asset:create"}>
-            {busyAction === "asset:create" ? "Saving..." : "Add Asset"}
-          </button>
-        </form>
+        onSubmitAssetAssignment={submitAssetAssignment}
+        onUnassignAsset={unassignAsset}
+        assetCustomerLoading={assetCustomerLoading}
+        assetCustomerResults={assetCustomerResults}
+        onSelectAssetCustomer={(customer) => {
+          setAssetAssignmentForm((current) => ({
+            ...current,
+            customerId: customer._id,
+            customerQuery: `${customer.name} (${customer.accountNumber || "N/A"})`,
+            customerLabel: customer.name || "",
+          }));
+          setAssetCustomerResults([]);
+        }}
+      />
 
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Asset</th>
-                <th>Kind</th>
-                <th>Status</th>
-                <th>Customer</th>
-                <th>Mgmt IP</th>
-                <th>Site</th>
-                <th>Live IPs</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {assets.length ? (
-                assets.map((asset) => {
-                  const badge = statusBadge(asset.status);
-                  return (
-                    <tr key={asset._id}>
-                      <td>
-                        <strong>{asset.assetTag}</strong>
-                        <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{asset.name}</div>
-                      </td>
-                      <td>{formatToken(asset.kind)}</td>
-                      <td>
-                        <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge }}>
-                          {formatToken(asset.status)}
-                        </span>
-                      </td>
-                      <td>
-                        {asset.assignedCustomer ? (
-                          <>
-                            <strong>{asset.assignedCustomer.name}</strong>
-                            <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{asset.assignedCustomer.accountNumber || "-"}</div>
-                          </>
-                        ) : (
-                          "-"
-                        )}
-                      </td>
-                      <td>{asset.managementIp || "-"}</td>
-                      <td>{asset.site || asset.location || "-"}</td>
-                      <td>{asset.activeAssignmentCount || 0}</td>
-                      <td className="actions" style={{ textAlign: "right" }}>
-                        <button
-                          type="button"
-                          className="secondary table-action"
-                          onClick={() =>
-                            setAssetAssignmentForm((current) => ({
-                              ...current,
-                              assetId: asset._id,
-                            }))
-                          }
-                        >
-                          Link Customer
-                        </button>
-                        {asset.assignedCustomer ? (
-                          <button
-                            type="button"
-                            className="secondary table-action"
-                            onClick={() => unassignAsset(asset)}
-                            disabled={busyAction === `asset:unassign:${asset._id}`}
-                          >
-                            {busyAction === `asset:unassign:${asset._id}` ? "Working..." : "Unassign"}
-                          </button>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: "center" }}>No inventory assets yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Asset Assignment" subtitle="Link field assets to customer accounts as they are installed.">
-        <form onSubmit={submitAssetAssignment} className="stacked-form" style={{ padding: 0 }}>
-          <div className="field">
-            <Field label="asset Id"><select name="assetId" value={assetAssignmentForm.assetId} onChange={handleAssignmentChange}>
-              <option value="">Choose asset</option>
-              {assetOptions.map((asset) => (
-                <option key={asset._id} value={asset._id}>
-                  {asset.assetTag} | {asset.name}
-                </option>
-              ))}
-            </select></Field>
-          </div>
-          <div className="field" style={{ position: "relative" }}>
-            <Field label="Search customer by name or account number"><input
-              name="customerQuery"
-              value={assetAssignmentForm.customerQuery}
-              onChange={handleAssignmentChange}
-              placeholder="Search customer by name or account number"
-            /></Field>
-            {assetCustomerLoading ? <div className="help-text">Searching...</div> : null}
-            <CustomerSearchResults
-              results={assetCustomerResults}
-              onSelect={(customer) => {
-                setAssetAssignmentForm((current) => ({
-                  ...current,
-                  customerId: customer._id,
-                  customerQuery: `${customer.name} (${customer.accountNumber || "N/A"})`,
-                  customerLabel: customer.name || "",
-                }));
-                setAssetCustomerResults([]);
-              }}
-            />
-          </div>
-          <div className="field">
-            <Field label="installed At"><input type="date" name="installedAt" value={assetAssignmentForm.installedAt} onChange={handleAssignmentChange} /></Field>
-            <p className="help-text">Optional install date.</p>
-          </div>
-          <div className="field" style={{ gridColumn: "span 2" }}>
-            <Field label="Install or handover notes"><input name="notes" value={assetAssignmentForm.notes} onChange={handleAssignmentChange} placeholder="Install or handover notes" /></Field>
-          </div>
-          <button type="submit" className="primary" disabled={busyAction === "asset:assign"}>
-            {busyAction === "asset:assign" ? "Linking..." : "Link Asset"}
-          </button>
-        </form>
-      </SectionCard>
-
-      <SectionCard title="IP Pools" subtitle="Manage static, management, and infrastructure address pools.">
-        <form onSubmit={submitPool} className="stacked-form" style={{ padding: 0, marginBottom: 18 }}>
-          <div className="field">
-            <Field label="Pool name"><input name="name" value={poolForm.name} onChange={handlePoolChange} placeholder="Pool name" required /></Field>
-          </div>
-          <div className="field">
-            <Field label="CIDR (e.g. 192.168.20.0/24)"><input name="cidr" value={poolForm.cidr} onChange={handlePoolChange} placeholder="CIDR (e.g. 192.168.20.0/24)" required /></Field>
-          </div>
-          <div className="field">
-            <Field label="kind"><select name="kind" value={poolForm.kind} onChange={handlePoolChange}>
-              <option value="static">Static WAN</option>
-              <option value="management">Management</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="pppoe">PPPoE</option>
-              <option value="hotspot">Hotspot</option>
-              <option value="loopback">Loopback</option>
-              <option value="other">Other</option>
-            </select></Field>
-          </div>
-          <div className="field">
-            <Field label="Gateway IP"><input name="gateway" value={poolForm.gateway} onChange={handlePoolChange} placeholder="Gateway IP" /></Field>
-          </div>
-          <div className="field">
-            <Field label="DNS servers (comma separated)"><input name="dnsServers" value={poolForm.dnsServers} onChange={handlePoolChange} placeholder="DNS servers (comma separated)" /></Field>
-          </div>
-          <div className="field">
-            <Field label="VLAN ID"><input name="vlanId" type="number" value={poolForm.vlanId} onChange={handlePoolChange} placeholder="VLAN ID" /></Field>
-          </div>
-          <div className="field">
-            <Field label="Site"><input name="site" value={poolForm.site} onChange={handlePoolChange} placeholder="Site" /></Field>
-          </div>
-          <div className="field">
-            <Field label="status"><select name="status" value={poolForm.status} onChange={handlePoolChange}>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-            </select></Field>
-          </div>
-          <div className="field" style={{ gridColumn: "span 2" }}>
-            <Field label="Notes"><input name="notes" value={poolForm.notes} onChange={handlePoolChange} placeholder="Notes" /></Field>
-          </div>
-          <button type="submit" className="primary" disabled={busyAction === "pool:create"}>
-            {busyAction === "pool:create" ? "Saving..." : "Add Pool"}
-          </button>
-        </form>
-
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Pool</th>
-                <th>Kind</th>
-                <th>Gateway</th>
-                <th>Status</th>
-                <th>Usage</th>
-                <th>Site</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pools.length ? (
-                pools.map((pool) => {
-                  const badge = statusBadge(pool.status);
-                  return (
-                    <tr key={pool._id}>
-                      <td>
-                        <strong>{pool.name}</strong>
-                        <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{poolDescriptor(pool)}</div>
-                      </td>
-                      <td>{formatToken(pool.kind)}</td>
-                      <td>{pool.gateway || "-"}</td>
-                      <td>
-                        <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge }}>
-                          {formatToken(pool.status)}
-                        </span>
-                      </td>
-                      <td>
-                        {pool.usage
-                          ? `${pool.usage.allocatedCount + pool.usage.reservedCount}/${pool.usage.usableHostCount} used | ${pool.usage.freeCount} free`
-                          : "-"}
-                      </td>
-                      <td>{pool.site || "-"}</td>
-                      <td className="actions" style={{ textAlign: "right" }}>
-                        <button
-                          type="button"
-                          className="secondary table-action"
-                          onClick={() =>
-                            setIpForm((current) => ({
-                              ...current,
-                              poolId: pool._id,
-                            }))
-                          }
-                        >
-                          Allocate
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: "center" }}>No IP pools yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="IP Allocation" subtitle="Allocate addresses to customer WANs, device management interfaces, or reserve them for infrastructure.">
-        <form onSubmit={submitIpAllocation} className="stacked-form" style={{ padding: 0 }}>
-          <div className="field">
-            <Field label="pool Id"><select name="poolId" value={ipForm.poolId} onChange={handleIpFormChange}>
-              <option value="">Choose pool</option>
-              {activePoolOptions.map((pool) => (
-                <option key={pool._id} value={pool._id}>
-                  {pool.name} | {poolDescriptor(pool)}
-                </option>
-              ))}
-            </select></Field>
-          </div>
-          <div className="field">
-            <Field label="purpose"><select name="purpose" value={ipForm.purpose} onChange={handleIpFormChange}>
-              <option value="customer-wan">Customer WAN</option>
-              <option value="device-management">Device Management</option>
-              <option value="gateway">Gateway</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="hotspot">Hotspot</option>
-              <option value="reserved">Reserved</option>
-            </select></Field>
-          </div>
-          <div className="field">
-            <Field label="Preferred IP (optional)"><input name="ipAddress" value={ipForm.ipAddress} onChange={handleIpFormChange} placeholder="Preferred IP (optional)" /></Field>
-            <p className="help-text">Leave empty to auto-assign the next free host.</p>
-          </div>
-
-          <div className="field" style={{ position: "relative" }}>
-            <Field label="Customer search (for WAN allocation)"><input
-              name="customerQuery"
-              value={ipForm.customerQuery}
-              onChange={handleIpFormChange}
-              placeholder="Customer search (for WAN allocation)"
-            /></Field>
-            {ipCustomerLoading ? <div className="help-text">Searching...</div> : null}
-            <CustomerSearchResults
-              results={ipCustomerResults}
-              onSelect={(customer) => {
-                setIpForm((current) => ({
-                  ...current,
-                  customerId: customer._id,
-                  customerQuery: `${customer.name} (${customer.accountNumber || "N/A"})`,
-                  customerLabel: customer.name || "",
-                }));
-                setIpCustomerResults([]);
-              }}
-            />
-          </div>
-
-          <div className="field">
-            <Field label="asset Id"><select name="assetId" value={ipForm.assetId} onChange={handleIpFormChange}>
-              <option value="">No asset selected</option>
-              {assetOptions.map((asset) => (
-                <option key={asset._id} value={asset._id}>
-                  {asset.assetTag} | {asset.name}
-                </option>
-              ))}
-            </select></Field>
-            <p className="help-text">Required for device management allocations.</p>
-          </div>
-
-          <div className="field" style={{ gridColumn: "span 2" }}>
-            <Field label="Purpose / reservation note"><input name="note" value={ipForm.note} onChange={handleIpFormChange} placeholder="Purpose / reservation note" /></Field>
-          </div>
-          <button type="submit" className="primary" disabled={busyAction === "ip:allocate"}>
-            {busyAction === "ip:allocate" ? "Allocating..." : "Allocate IP"}
-          </button>
-        </form>
-      </SectionCard>
-
-      <SectionCard title="IP Assignments" subtitle="Review active and recently released address assignments across customers and field assets.">
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>IP Address</th>
-                <th>Pool</th>
-                <th>Purpose</th>
-                <th>Customer</th>
-                <th>Asset</th>
-                <th>Status</th>
-                <th>Allocated</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {assignments.length ? (
-                assignments.map((assignment) => {
-                  const badge = statusBadge(assignment.status);
-                  return (
-                    <tr key={assignment._id}>
-                      <td>
-                        <strong>{assignment.ipAddress}</strong>
-                        {assignment.note ? (
-                          <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{assignment.note}</div>
-                        ) : null}
-                      </td>
-                      <td>
-                        {assignment.pool?.name || "-"}
-                        <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{assignment.pool?.cidr || "-"}</div>
-                      </td>
-                      <td>{formatToken(assignment.purpose)}</td>
-                      <td>
-                        {assignment.customer ? (
-                          <>
-                            <strong>{assignment.customer.name}</strong>
-                            <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{assignment.customer.accountNumber || "-"}</div>
-                          </>
-                        ) : (
-                          "-"
-                        )}
-                      </td>
-                      <td>
-                        {assignment.asset ? (
-                          <>
-                            <strong>{assignment.asset.assetTag}</strong>
-                            <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>{assignment.asset.name || "-"}</div>
-                          </>
-                        ) : (
-                          "-"
-                        )}
-                      </td>
-                      <td>
-                        <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge }}>
-                          {formatToken(assignment.status)}
-                        </span>
-                      </td>
-                      <td>{formatDateTime(assignment.allocatedAt)}</td>
-                      <td className="actions" style={{ textAlign: "right" }}>
-                        {assignment.releasedAt == null ? (
-                          <button
-                            type="button"
-                            className="secondary table-action"
-                            onClick={() => releaseAssignment(assignment)}
-                            disabled={busyAction === `ip:release:${assignment._id}`}
-                          >
-                            {busyAction === `ip:release:${assignment._id}` ? "Releasing..." : "Release"}
-                          </button>
-                        ) : (
-                          <span style={{ color: "#64748b", fontSize: 13 }}>
-                            Released {formatDateTime(assignment.releasedAt)}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: "center" }}>No IP assignments yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {loading ? (
-          <div style={{ marginTop: 12, color: "#64748b", fontSize: 14 }}>Loading service operations data...</div>
-        ) : null}
-        {!loading && !activeAssignments.length ? (
-          <div style={{ marginTop: 12, color: "#64748b", fontSize: 14 }}>
-            No active address assignments yet. Start by creating a pool and allocating your first IP.
-          </div>
-        ) : null}
-      </SectionCard>
+      <IpPoolsSection
+        pools={pools}
+        activePoolOptions={activePoolOptions}
+        assetOptions={assetOptions}
+        assignments={assignments}
+        activeAssignments={activeAssignments}
+        loading={loading}
+        busyAction={busyAction}
+        poolForm={poolForm}
+        onPoolChange={handlePoolChange}
+        onSubmitPool={submitPool}
+        ipForm={ipForm}
+        onIpFormChange={handleIpFormChange}
+        onSelectPoolForAllocation={(poolId) =>
+          setIpForm((current) => ({ ...current, poolId }))
+        }
+        onSubmitIpAllocation={submitIpAllocation}
+        onReleaseAssignment={releaseAssignment}
+        ipCustomerLoading={ipCustomerLoading}
+        ipCustomerResults={ipCustomerResults}
+        onSelectIpCustomer={(customer) => {
+          setIpForm((current) => ({
+            ...current,
+            customerId: customer._id,
+            customerQuery: `${customer.name} (${customer.accountNumber || "N/A"})`,
+            customerLabel: customer.name || "",
+          }));
+          setIpCustomerResults([]);
+        }}
+      />
     </div>
   );
 }
