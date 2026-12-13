@@ -22,7 +22,7 @@
 /* Hamburger (mobile/desktop when sidebar closed) */
 .hamburger{
   position:fixed;top:16px;left:16px;z-index:60;
-  width:42px;height:42px;border-radius:6px;
+  width:42px;height:42px;border-radius:6px;padding:0;
   background:#fff;box-shadow:0 14px 30px rgba(10,31,68,.13);display:grid;place-items:center;
   color:#0A1F44;cursor:pointer;border:1px solid #dfe6ef;
 }
@@ -36,4 +36,11 @@
 .sidebar-backdrop{
   position:fixed;inset:0;background:rgba(10,31,68,.42);backdrop-filter:blur(4px);z-index:50;
 }
+
+.route-loading{
+  padding:32px 24px;
+  color:#5d6b7d;
+  font-size:0.95rem;
+}
+
 

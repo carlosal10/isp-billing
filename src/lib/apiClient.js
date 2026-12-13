@@ -1,6 +1,8 @@
 import axios from "axios";
 import { validateApiResponse } from './apiResponse';
 
+import { getActiveAccessToken, getActiveIspId } from './authSession';
+
 /** ================================
  *  Config
  *  ================================ */
@@ -33,108 +35,8 @@ export const PORTAL_API_BASE = API_BASE.replace(/\/api\/?$/, "/portal-api");
 // Authentication uses explicit bearer headers; ambient cookies are never credentials.
 const USE_COOKIES = false;
 
-/** ================================
- *  Minimal local storage helpers
- *  (kept here so api works before AuthContext mounts)
- *  ================================ */
-const SESSIONS_KEY = "auth.sessions.v1";
-const ACTIVE_SESSION_KEY = "auth.active.tenant";
-const LAST_TENANT_KEY = "auth.last.tenant";
-const PLATFORM_SESSION_KEY = "auth.platform.v1";
-const CUSTOMER_SESSION_KEY = "auth.customer.v1";
-const ACTIVE_MODE_KEY = "auth.active.mode";
-
-const safeParse = (value) => {
-  try {
-    return JSON.parse(value || "null");
-  } catch {
-    return null;
-  }
-};
-
-const loadSessions = () => safeParse(localStorage.getItem(SESSIONS_KEY)) || {};
-const loadPlatformSession = () => safeParse(localStorage.getItem(PLATFORM_SESSION_KEY)) || null;
-const loadCustomerSession = () => safeParse(localStorage.getItem(CUSTOMER_SESSION_KEY)) || null;
-
-const getStoredActiveMode = () => {
-  try {
-    return sessionStorage.getItem(ACTIVE_MODE_KEY) || null;
-  } catch {
-    return null;
-  }
-};
-
-const ensureActiveTenant = (sessions) => {
-  const all = sessions || loadSessions();
-  let tenantId = null;
-  try {
-    tenantId = sessionStorage.getItem(ACTIVE_SESSION_KEY);
-  } catch {}
-  if (tenantId && all[tenantId]) return { tenantId, sessions: all };
-
-  let last = null;
-  try {
-    last = localStorage.getItem(LAST_TENANT_KEY);
-  } catch {}
-  if (last && all[last]) {
-    try {
-      sessionStorage.setItem(ACTIVE_SESSION_KEY, last);
-    } catch {}
-    return { tenantId: last, sessions: all };
-  }
-
-  const keys = Object.keys(all);
-  if (keys.length) {
-    const first = keys[0];
-    try {
-      sessionStorage.setItem(ACTIVE_SESSION_KEY, first);
-      localStorage.setItem(LAST_TENANT_KEY, first);
-    } catch {}
-    return { tenantId: first, sessions: all };
-  }
-
-  return { tenantId: null, sessions: all };
-};
-
-const getActiveTenantSession = () => {
-  const { tenantId, sessions } = ensureActiveTenant();
-  if (!tenantId) return null;
-  const session = sessions[tenantId] || null;
-  return session ? { ...session, ispId: session.ispId ?? tenantId, tenantId } : null;
-};
-
-const getActiveSession = () => {
-  const activeMode = getStoredActiveMode();
-  const tenantSession = getActiveTenantSession();
-  const platformSession = loadPlatformSession();
-  const customerSession = loadCustomerSession();
-
-  if (activeMode === "platform" && platformSession?.accessToken) {
-    return { ...platformSession, mode: "platform" };
-  }
-  if (activeMode === "customer" && customerSession?.accessToken) {
-    return { ...customerSession, mode: "customer" };
-  }
-  if (activeMode === "tenant" && tenantSession?.accessToken) {
-    return { ...tenantSession, mode: "tenant" };
-  }
-  if (tenantSession?.accessToken) {
-    return { ...tenantSession, mode: "tenant" };
-  }
-  if (platformSession?.accessToken) {
-    return { ...platformSession, mode: "platform" };
-  }
-  if (customerSession?.accessToken) {
-    return { ...customerSession, mode: "customer" };
-  }
-  return null;
-};
-
-const getAccess = () => getActiveSession()?.accessToken || null;
-const getIspId = () => {
-  const session = getActiveSession();
-  return session?.mode === "tenant" ? session?.ispId ?? null : null;
-};
+const getAccess = () => getActiveAccessToken();
+const getIspId = () => getActiveIspId();
 
 /** ================================
  *  Axios instances
