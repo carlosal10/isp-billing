@@ -1,119 +1,18 @@
-import { Field } from "../components/ui/Field";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { portalApi } from "../lib/apiClient";
-
-const EMPTY_TICKET_FORM = {
-  title: "",
-  category: "",
-  priority: "medium",
-  assetId: "",
-  description: "",
-  note: "",
-};
-
-const EMPTY_PAYMENT_FORM = {
-  invoiceId: "",
-  phone: "",
-};
-
-const EMPTY_PIN_FORM = {
-  currentPin: "",
-  newPin: "",
-};
-
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "-";
-}
-
-function formatMoney(value, currency = "KES") {
-  const amount = Number(value || 0);
-  return new Intl.NumberFormat("en-KE", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
-
-function formatToken(value) {
-  return String(value || "")
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function badge(value) {
-  const normalized = String(value || "").toLowerCase();
-  if (["paid", "resolved", "closed", "success", "active"].includes(normalized)) {
-    return { background: "#dcfce7", color: "#166534" };
-  }
-  if (["overdue", "critical", "chargeback", "failed"].includes(normalized)) {
-    return { background: "#fee2e2", color: "#991b1b" };
-  }
-  if (["issued", "pending", "open", "investigating", "high"].includes(normalized)) {
-    return { background: "#dbeafe", color: "#1d4ed8" };
-  }
-  if (["scheduled", "monitoring", "partially_paid", "medium"].includes(normalized)) {
-    return { background: "#fef3c7", color: "#92400e" };
-  }
-  return { background: "#e2e8f0", color: "#475569" };
-}
-
-function SummaryCard({ title, value, accent, hint }) {
-  return (
-    <div
-      style={{
-        background: "#fff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 18,
-        padding: 18,
-        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.05)",
-      }}
-    >
-      <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>{title}</div>
-      <div style={{ marginTop: 8, fontSize: 30, fontWeight: 800, color: accent || "#0f172a" }}>{value}</div>
-      {hint ? <div style={{ marginTop: 8, color: "#475569", fontSize: 13 }}>{hint}</div> : null}
-    </div>
-  );
-}
-
-function SectionCard({ title, subtitle, actions, children }) {
-  return (
-    <section
-      style={{
-        background: "#fff",
-        border: "1px solid #e2e8f0",
-        borderRadius: 20,
-        padding: 22,
-        boxShadow: "0 16px 34px rgba(15, 23, 42, 0.07)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: 14,
-          flexWrap: "wrap",
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 20 }}>{title}</h2>
-          {subtitle ? (
-            <p style={{ margin: "6px 0 0", color: "#64748b", fontSize: 14 }}>{subtitle}</p>
-          ) : null}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
+import { SummaryCard } from "../components/service-ops/ServiceOpsPrimitives";
+import { PortalAccountSection } from "../components/customer-portal/PortalAccountSection";
+import { PortalBillingSection } from "../components/customer-portal/PortalBillingSection";
+import { PortalSupportAndIncidents } from "../components/customer-portal/PortalSupportAndIncidents";
+import {
+  EMPTY_PAYMENT_FORM,
+  EMPTY_PIN_FORM,
+  EMPTY_TICKET_FORM,
+  formatMoney,
+  formatToken,
+} from "../components/customer-portal/portalUtils";
 
 async function fetchPortalSnapshot() {
   const [overviewRes, invoicesRes, paymentsRes, ticketsRes, incidentsRes] = await Promise.all([
@@ -394,389 +293,36 @@ export default function CustomerPortal() {
           </div>
         ) : null}
 
-        <SectionCard
-          title="Account Snapshot"
-          subtitle="Your current service, billing preferences, and connection details."
-        >
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }}>
-            <div>
-              <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>Plan</div>
-              <div style={{ marginTop: 6, fontSize: 18, fontWeight: 700 }}>{overview?.customer?.plan?.name || "-"}</div>
-              <div style={{ marginTop: 4, color: "#475569", fontSize: 14 }}>
-                {overview?.customer?.plan?.speed ? `${overview.customer.plan.speed} Mbps` : "Speed not set"}
-              </div>
-            </div>
-            <div>
-              <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>Next Expiry</div>
-              <div style={{ marginTop: 6, fontSize: 18, fontWeight: 700 }}>{formatDateTime(overview?.customer?.expiryDate)}</div>
-              <div style={{ marginTop: 4, color: "#475569", fontSize: 14 }}>
-                Status {formatToken(overview?.customer?.status || "unknown")}
-              </div>
-            </div>
-            <div>
-              <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>Billing Preference</div>
-              <div style={{ marginTop: 6, fontSize: 18, fontWeight: 700 }}>
-                {formatToken(overview?.customer?.billingProfile?.preferredPaymentMethod || "mpesa")}
-              </div>
-              <div style={{ marginTop: 4, color: "#475569", fontSize: 14 }}>
-                Autopay {overview?.customer?.billingProfile?.autopayEnabled ? "enabled" : "disabled"}
-              </div>
-            </div>
-            <div>
-              <div style={{ color: "#64748b", fontSize: 13, fontWeight: 700 }}>Contact</div>
-              <div style={{ marginTop: 6, fontSize: 18, fontWeight: 700 }}>{overview?.customer?.phone || "-"}</div>
-              <div style={{ marginTop: 4, color: "#475569", fontSize: 14 }}>{overview?.customer?.email || "No email on file"}</div>
-            </div>
-          </div>
-        </SectionCard>
+        <PortalAccountSection
+          overview={overview}
+          pinForm={pinForm}
+          onChangePinForm={setPinForm}
+          onSubmitPin={submitPin}
+          busyAction={busyAction}
+        />
 
-        <SectionCard
-          title="Portal Security"
-          subtitle="Manage the PIN you can use for future customer portal sign-ins."
-        >
-          <form onSubmit={submitPin} className="stacked-form" style={{ padding: 0 }}>
-            {overview?.customer?.portalProfile?.hasPin ? (
-              <div className="field">
-                <Field label="Current PIN"><input
-                  value={pinForm.currentPin}
-                  onChange={(event) =>
-                    setPinForm((current) => ({ ...current, currentPin: event.target.value }))
-                  }
-                  placeholder="Current PIN"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  required
-                /></Field>
-              </div>
-            ) : null}
-            <div className="field">
-              <Field label="New PIN (4 to 8 digits)"><input
-                value={pinForm.newPin}
-                onChange={(event) =>
-                  setPinForm((current) => ({ ...current, newPin: event.target.value }))
-                }
-                placeholder="New PIN (4 to 8 digits)"
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                required
-              /></Field>
-            </div>
-            <button type="submit" className="primary" disabled={busyAction === "security:pin"}>
-              {busyAction === "security:pin"
-                ? "Updating..."
-                : overview?.customer?.portalProfile?.hasPin
-                  ? "Change PIN"
-                  : "Set PIN"}
-            </button>
-          </form>
-        </SectionCard>
+        <PortalBillingSection
+          payableInvoices={payableInvoices}
+          invoices={invoices}
+          payments={payments}
+          paymentForm={paymentForm}
+          onChangePaymentForm={setPaymentForm}
+          pendingPayment={pendingPayment}
+          busyAction={busyAction}
+          onSubmitMpesaPayment={submitMpesaPayment}
+          onCheckPendingPayment={checkPendingPayment}
+          onStartInvoicePayment={startInvoicePayment}
+        />
 
-        <SectionCard
-          title="Pay Balance"
-          subtitle="Start an M-Pesa STK request for an open invoice."
-          actions={
-            pendingPayment ? (
-              <button
-                type="button"
-                className="secondary"
-                onClick={checkPendingPayment}
-                disabled={busyAction === "payment:status"}
-              >
-                {busyAction === "payment:status" ? "Checking..." : "Check Payment"}
-              </button>
-            ) : null
-          }
-        >
-          <form onSubmit={submitMpesaPayment} className="stacked-form" style={{ padding: 0 }}>
-            <div className="field">
-              <Field label="Choose open invoice"><select
-                value={paymentForm.invoiceId}
-                onChange={(event) =>
-                  setPaymentForm((current) => ({ ...current, invoiceId: event.target.value }))
-                }
-              >
-                <option value="">Choose open invoice</option>
-                {payableInvoices.map((invoice) => (
-                  <option key={invoice._id} value={invoice._id}>
-                    {invoice.invoiceNumber || "Draft invoice"} | {formatMoney(invoice.balanceDue, invoice.currency)}
-                  </option>
-                ))}
-              </select></Field>
-            </div>
-            <div className="field">
-              <Field label="M-Pesa phone number"><input
-                value={paymentForm.phone}
-                onChange={(event) =>
-                  setPaymentForm((current) => ({ ...current, phone: event.target.value }))
-                }
-                placeholder="M-Pesa phone number"
-              /></Field>
-            </div>
-            <button
-              type="submit"
-              className="primary"
-              disabled={busyAction === "payment:stk" || payableInvoices.length === 0}
-            >
-              {busyAction === "payment:stk" ? "Sending STK..." : "Pay With M-Pesa"}
-            </button>
-          </form>
-          {pendingPayment ? (
-            <div style={{ marginTop: 12, color: "#475569", fontSize: 14 }}>
-              Pending payment {pendingPayment.paymentId}: {formatToken(pendingPayment.status)}
-              {pendingPayment.transactionId ? ` | ${pendingPayment.transactionId}` : ""}
-            </div>
-          ) : null}
-          {!payableInvoices.length ? (
-            <div style={{ marginTop: 12, color: "#475569", fontSize: 14 }}>
-              You do not have an open invoice balance right now.
-            </div>
-          ) : null}
-        </SectionCard>
-
-        {overview?.fairUsage?.length > 0 && <SectionCard title="Data usage and fair usage" subtitle="Your recorded usage and current speed policy."><div>{overview.fairUsage.map(item => <p key={item.id}><strong>{formatToken(item.state)}</strong> · {BigInt(item.consumedBytes).toLocaleString()} bytes used · Current policy: {formatToken(item.confirmed)}{item.periodEnd && <> · Next window boundary: {formatDateTime(item.periodEnd)}</>}</p>)}</div></SectionCard>}
-        <SectionCard title="Invoices" subtitle="Review your recent invoices and outstanding balances.">
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Invoice</th>
-                  <th>Due Date</th>
-                  <th>Status</th>
-                  <th>Total</th>
-                  <th>Balance</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.length ? (
-                  invoices.map((invoice) => {
-                    const pill = badge(invoice.status);
-                    return (
-                      <tr key={invoice._id}>
-                        <td>
-                          <strong>{invoice.invoiceNumber || "Draft invoice"}</strong>
-                          <div style={{ marginTop: 4, color: "#64748b", fontSize: 13 }}>
-                            {formatToken(invoice.billingReason)}
-                          </div>
-                        </td>
-                        <td>{formatDateTime(invoice.dueDate)}</td>
-                        <td>
-                          <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...pill }}>
-                            {formatToken(invoice.status)}
-                          </span>
-                        </td>
-                        <td>{formatMoney(invoice.total, invoice.currency)}</td>
-                        <td>{formatMoney(invoice.balanceDue, invoice.currency)}</td>
-                        <td className="actions" style={{ textAlign: "right" }}>
-                          {Number(invoice.balanceDue || 0) > 0 ? (
-                            <button
-                              type="button"
-                              className="secondary table-action"
-                              onClick={() => startInvoicePayment(invoice)}
-                            >
-                              Pay
-                            </button>
-                          ) : (
-                            "-"
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={6} style={{ textAlign: "center" }}>No invoices available.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
-
-        <SectionCard title="Payments" subtitle="Track recent payments and settlement history.">
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Method</th>
-                  <th>Status</th>
-                  <th>Amount</th>
-                  <th>Reference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.length ? (
-                  payments.map((payment) => {
-                    const pill = badge(payment.status);
-                    return (
-                      <tr key={payment._id}>
-                        <td>{formatDateTime(payment.createdAt)}</td>
-                        <td>{formatToken(payment.method)}</td>
-                        <td>
-                          <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...pill }}>
-                            {formatToken(payment.status)}
-                          </span>
-                        </td>
-                        <td>{formatMoney(payment.amount)}</td>
-                        <td>{payment.transactionId || payment.invoiceNumber || "-"}</td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={5} style={{ textAlign: "center" }}>No payments recorded yet.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20 }}>
-          <SectionCard title="Support Tickets" subtitle="Review open requests and create a new support ticket.">
-            <div className="table-wrapper" style={{ marginBottom: 16 }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Ticket</th>
-                    <th>Status</th>
-                    <th>Priority</th>
-                    <th>Opened</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tickets.length ? (
-                    tickets.map((ticket) => (
-                      <tr key={ticket._id}>
-                        <td>
-                          <strong>{ticket.ticketNumber}</strong>
-                          <div style={{ marginTop: 4, color: "#0f172a", fontSize: 13 }}>{ticket.title}</div>
-                        </td>
-                        <td>
-                          <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge(ticket.status) }}>
-                            {formatToken(ticket.status)}
-                          </span>
-                        </td>
-                        <td>{formatToken(ticket.priority)}</td>
-                        <td>{formatDateTime(ticket.openedAt)}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} style={{ textAlign: "center" }}>No support tickets yet.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <form onSubmit={submitTicket} className="stacked-form" style={{ padding: 0 }}>
-              <div className="field">
-                <Field label="What do you need help with?"><input
-                  value={ticketForm.title}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, title: event.target.value }))}
-                  placeholder="What do you need help with?"
-                  required
-                /></Field>
-              </div>
-              <div className="field">
-                <Field label="Category (billing, outage, install, etc.)"><input
-                  value={ticketForm.category}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, category: event.target.value }))}
-                  placeholder="Category (billing, outage, install, etc.)"
-                /></Field>
-              </div>
-              <div className="field">
-                <Field label="Low"><select
-                  value={ticketForm.priority}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, priority: event.target.value }))}
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                </select></Field>
-              </div>
-              <div className="field">
-                <Field label="No equipment selected"><select
-                  value={ticketForm.assetId}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, assetId: event.target.value }))}
-                >
-                  <option value="">No equipment selected</option>
-                  {assets.map((asset) => (
-                    <option key={asset._id} value={asset._id}>
-                      {asset.assetTag} | {asset.name}
-                    </option>
-                  ))}
-                </select></Field>
-              </div>
-              <div className="field" style={{ gridColumn: "span 3" }}>
-                <Field label="Describe the issue, what you have noticed, and when it started."><textarea
-                  value={ticketForm.description}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, description: event.target.value }))}
-                  rows={3}
-                  placeholder="Describe the issue, what you have noticed, and when it started."
-                /></Field>
-              </div>
-              <div className="field" style={{ gridColumn: "span 2" }}>
-                <Field label="Optional extra note for the support team"><textarea
-                  value={ticketForm.note}
-                  onChange={(event) => setTicketForm((current) => ({ ...current, note: event.target.value }))}
-                  rows={2}
-                  placeholder="Optional extra note for the support team"
-                /></Field>
-              </div>
-              <button type="submit" className="primary" disabled={busyAction === "ticket:create"}>
-                {busyAction === "ticket:create" ? "Submitting..." : "Submit Support Request"}
-              </button>
-            </form>
-          </SectionCard>
-
-          <SectionCard title="Network Incidents" subtitle="See active outages or maintenance affecting your service.">
-            <div style={{ display: "grid", gap: 12 }}>
-              {incidents.length ? (
-                incidents.map((incident) => (
-                  <article
-                    key={incident._id}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 16,
-                      padding: 16,
-                      background: "#f8fafc",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                      <div>
-                        <strong>{incident.incidentNumber}</strong>
-                        <div style={{ marginTop: 6, fontSize: 16, fontWeight: 700 }}>{incident.title}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge(incident.severity) }}>
-                          {formatToken(incident.severity)}
-                        </span>
-                        <span style={{ display: "inline-flex", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, ...badge(incident.status) }}>
-                          {formatToken(incident.status)}
-                        </span>
-                      </div>
-                    </div>
-                    <p style={{ margin: "10px 0 0", color: "#475569", fontSize: 14 }}>
-                      {incident.summary || "The network team is tracking this incident."}
-                    </p>
-                    <div style={{ marginTop: 10, color: "#64748b", fontSize: 13 }}>
-                      {incident.site || "Unknown site"} | Started {formatDateTime(incident.startedAt)}
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <div style={{ color: "#475569", fontSize: 14 }}>
-                  No active incidents are currently affecting your account.
-                </div>
-              )}
-            </div>
-          </SectionCard>
-        </div>
+        <PortalSupportAndIncidents
+          tickets={tickets}
+          incidents={incidents}
+          assets={assets}
+          ticketForm={ticketForm}
+          onChangeTicketForm={setTicketForm}
+          onSubmitTicket={submitTicket}
+          busyAction={busyAction}
+        />
       </div>
     </div>
   );
