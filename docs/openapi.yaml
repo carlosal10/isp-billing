@@ -2023,6 +2023,123 @@ paths:
         '200': { description: Operation queued }
         '403': { description: Insufficient role }
         '404': { description: Retryable operation not found }
+  /network/wireguard/hub:
+    get:
+      summary: Get tenant WireGuard hub settings and tunnel summary
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Success }
+        '403': { description: Insufficient role }
+    put:
+      summary: Create or update tenant WireGuard hub configuration and keys
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: Saved }
+        '400': { description: Invalid hub configuration }
+        '403': { description: Insufficient role }
+  /network/wireguard/hub/config:
+    get:
+      summary: Render tenant WireGuard hub wg0.conf for gateway deployment
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Rendered hub configuration }
+        '403': { description: Insufficient role }
+        '404': { description: WireGuard hub not configured }
+  /network/wireguard/peers:
+    get:
+      summary: List tenant WireGuard peers for MikroTik routers and servers
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Success }
+        '403': { description: Insufficient role }
+    post:
+      summary: Create a WireGuard peer with generated keys and tunnel IP
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '201': { description: Peer created with onboarding scripts }
+        '400': { description: Invalid peer settings }
+        '403': { description: Insufficient role }
+        '409': { description: Duplicate peer name, tunnel IP, or public key }
+  /network/wireguard/peers/{id}:
+    patch:
+      summary: Update WireGuard peer settings, link, enable state, or rotate keys
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: Peer updated }
+        '400': { description: Invalid settings }
+        '403': { description: Insufficient role }
+        '404': { description: Peer not found }
+    delete:
+      summary: Remove a WireGuard peer and unlink associated router or RADIUS server
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Peer removed }
+        '403': { description: Insufficient role }
+        '404': { description: Peer not found }
+  /network/wireguard/peers/{id}/config:
+    get:
+      summary: Render RouterOS 7 script and Linux wg0.conf for a WireGuard peer
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Rendered peer onboarding configs }
+        '403': { description: Insufficient role }
+        '404': { description: Peer or hub not found }
+  /integration/v1/network/wireguard/config:
+    get:
+      summary: Pull rendered WireGuard hub wg0.conf; requires network:wireguard API key scope
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200': { description: Rendered hub configuration and SHA-256 checksum }
+        '403': { description: Missing network:wireguard scope }
+        '404': { description: Hub not configured }
+  /integration/v1/network/wireguard/status:
+    post:
+      summary: Report live peer handshake and traffic telemetry from WireGuard gateway; requires network:wireguard scope
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: Telemetry recorded }
+        '403': { description: Missing network:wireguard scope }
 components:
   securitySchemes:
     bearerAuth:

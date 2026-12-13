@@ -9,6 +9,7 @@ import FupPanel from '../components/FupPanel';
 import NetworkSubscribers from '../components/NetworkSubscribers';
 import { sessionState, counterBytes } from '../lib/networkAccounting';
 import RouterConnectionForm from '../components/RouterConnectionForm';
+import WireGuardPanel from '../components/wireguard/WireGuardPanel';
 import '../network.css';
 const idOf = row => String(row.id || row._id);
 export default function Routers() {
@@ -61,23 +62,24 @@ export default function Routers() {
     return summary;
   }, { total: 0, active: 0, stale: 0, upload: 0n, download: 0n });
   return <main className="workspace-page network-workspace">
-    <header className="workspace-header"><div><span className="eyebrow">NETWORK OPERATIONS</span><h1>Network workspace</h1><p>Manage router connections and inspect subscriber accounting.</p></div>
+    <header className="workspace-header"><div><span className="eyebrow">NETWORK OPERATIONS</span><h1>Network workspace</h1><p>Manage router connections, WireGuard VPN tunnels, and subscriber accounting.</p></div>
       {canManage && <button onClick={() => setEditing({})}>Add router</button>}</header>
-    <nav className="network-tabs" aria-label="Network views">{[['routers', 'Routers'], ['subscribers', 'Subscribers'], ['accounting', 'RADIUS accounting'], ['fup', 'Fair usage'], ...(canManage ? [['operations', 'Operations']] : []), ['guide', 'Connection guide']].map(([key, label]) => <button key={key} className="secondary" aria-pressed={tab === key} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{label}</button>)}</nav>
+    <nav className="network-tabs" aria-label="Network views">{[['routers', 'Routers'], ...(canManage ? [['wireguard', 'WireGuard VPN']] : []), ['subscribers', 'Subscribers'], ['accounting', 'RADIUS accounting'], ['fup', 'Fair usage'], ...(canManage ? [['operations', 'Operations']] : []), ['guide', 'Connection guide']].map(([key, label]) => <button key={key} className="secondary" aria-pressed={tab === key} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{label}</button>)}</nav>
     {error && <div role="alert" className="notice error">{error}</div>}
     {message && <div role="status" className="notice">{message}</div>}
+    {tab === 'wireguard' && canManage && <WireGuardPanel routers={rows} onRoutersChanged={reload} />}
     {tab === 'fup' && <FupPanel canManage={canManage} />}
     {tab === 'operations' && <section className="workspace-card"><h2>Network operations</h2><p>Router provisioning, FUP enforcement, retries, and failed operations are shown here.</p><button className="secondary" onClick={() => setRefresh(value => value + 1)} disabled={loadingOperations}>Refresh</button>{loadingOperations ? <p role="status">Loading operations…</p> : <div className="table-scroll" role="region" aria-label="Network operations" tabIndex={0}><table><thead><tr><th>Operation</th><th>State</th><th>Attempts</th><th>Error</th><th>Action</th></tr></thead><tbody>{operations.map(item => <tr key={item._id}><td>{item.operationType}<small>{new Date(item.createdAt).toLocaleString()}</small></td><td>{item.status}</td><td>{item.attempts}</td><td>{item.lastError || '—'}</td><td>{canManage && ['failed', 'dead-letter'].includes(item.status) && <button className="secondary" disabled={busy} onClick={() => action(() => api.post('/network/assignments/operations/' + item._id + '/retry'), 'Operation queued for retry.')}>Retry</button>}</td></tr>)}</tbody></table></div>}{!loadingOperations && !operations.length && <p className="empty-state">No network operations have been recorded.</p>}</section>}
     {tab === 'subscribers' && <NetworkSubscribers routers={rows} selected={selected} canManage={canManage} />}
     {tab === 'routers' && <section className="workspace-card"><h2>Router inventory</h2><p>A successful test verifies API access from the billing server. A saved address alone does not confirm connectivity.</p>
       {rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Router inventory"><table><thead><tr><th>Router</th><th>Management address</th><th>Connection checks</th><th>Actions</th></tr></thead><tbody>{rows.map(row => <tr key={idOf(row)}>
         <td><strong>{row.name}</strong><small>{row.site || 'No site assigned'}{row.primary ? ' · Default' : ''}</small></td>
-        <td>{row.host}:{row.port}<small>{row.tls ? 'TLS verified on connect' : 'Private network API'}</small></td>
+        <td>{row.host}:{row.port}<small>{row.connectionMode === 'wireguard' ? <span className="wireguard-badge">WireGuard VPN</span> : null}{row.tls ? 'TLS verified on connect' : 'Private network API'}</small></td>
         <td>{(() => { const status = health[idOf(row)]; return status ? <><strong className={status.connected ? 'network-health-ok' : 'network-health-bad'}>{status.connected ? 'Connected' : 'Unavailable'}</strong><small>{status.connected ? [status.identity, status.uptime].filter(Boolean).join(' · ') || 'Router responded' : status.error || 'No response'}</small></> : <small>{row.lastVerifiedAt ? 'Last verified: ' + new Date(row.lastVerifiedAt).toLocaleString() : 'Not yet verified'}</small>; })()}</td>
         <td><div className="network-actions"><button className="secondary" disabled={busy} onClick={() => action(() => api.post('/mikrotik/servers/' + idOf(row) + '/test', {}, { timeout: 20000 }), response => 'Connection verified: ' + response.data.identity)}>Test {row.name}</button>
           <button className="secondary" disabled={healthLoading[idOf(row)]} onClick={() => checkHealth(row)}>{healthLoading[idOf(row)] ? 'Checking…' : 'Health'}</button>
           {canManage && <><button className="secondary" onClick={() => setEditing(row)}>Edit {row.name}</button><button className="secondary" onClick={() => setRemoving(row)}>Remove {row.name}</button></>}</div></td>
-      </tr>)}</tbody></table></div> : <div className="empty-state"><h3>Connect your first router</h3><p>Use its LAN or tunnel address if the billing server has a private route to it.</p><button className="secondary" onClick={() => setTab('guide')}>View connection guide</button></div>}
+      </tr>)}</tbody></table></div> : <div className="empty-state"><h3>Connect your first router</h3><p>Use its LAN or WireGuard VPN tunnel address if the billing server has a private route to it.</p><button className="secondary" onClick={() => setTab(canManage ? 'wireguard' : 'guide')}>{canManage ? 'Configure WireGuard VPN' : 'View connection guide'}</button></div>}
       <div className="form-actions"><Link to="/pppoe">Manage local PPPoE users →</Link></div>
     </section>}
     {tab === 'accounting' && <section className="workspace-card"><h2>RADIUS session accounting</h2><p>Latest 100 session snapshots received from your trusted RADIUS integration. Accounting records report usage; they do not authenticate or disconnect subscribers.</p>
@@ -88,11 +90,11 @@ export default function Routers() {
       <p className="network-note">An active session becomes stale after 15 minutes without a newer event. Stale is not proof of disconnection. Records are retained for 90 days.</p>
     </section>}
     {tab === 'guide' && <section className="workspace-card"><h2>Choose the connection path</h2><div className="network-guide">
-      <article><h3>Private tunnel · recommended</h3><p>The router initiates a VPN connection to your network gateway. Route the billing server to the router tunnel address. This works behind NAT without exposing the router API publicly.</p></article>
-      <article><h3>Local deployment</h3><p>A billing backend on the router network can use its LAN address. Opening the website from your laptop does not put a cloud backend on that LAN.</p></article>
-      <article><h3>Direct management</h3><p>A public address or DDNS name can work with a reachable API port and suitable firewall rules. DDNS names the router; it does not bypass NAT or CGNAT.</p></article>
-    </div><h3>Where RADIUS fits</h3><p>Use FreeRADIUS for subscriber authentication, authorization and accounting. RouterOS sends requests to it. Keep API management over a private route for provisioning and operational checks. Local PPP secrets can take precedence over RADIUS accounts, so migration needs a staged pilot.</p>
-    <p className="network-note">This release accepts accounting snapshots from a trusted exporter. It does not install a VPN or RADIUS server, enable RADIUS authentication, or send disconnect requests.</p></section>}
+      <article><h3>WireGuard VPN · recommended</h3><p>Open the WireGuard VPN tab to configure your Linux VPS hub, auto-generate X25519 keys and tunnel IPs, and copy-paste RouterOS 7 or Linux/RADIUS configs. Works behind CGNAT/NAT without exposing API ports publicly.</p></article>
+      <article><h3>Local deployment</h3><p>A billing backend on the router LAN or WireGuard VPS can connect directly to LAN or 10.77.0.x tunnel addresses. Opening the website from your laptop does not put a cloud backend on that LAN.</p></article>
+      <article><h3>Direct management</h3><p>A public address or DDNS name can work with a reachable API-SSL port and strict firewall rules. DDNS names the router; it does not bypass NAT or CGNAT.</p></article>
+    </div><h3>Where RADIUS fits</h3><p>Use FreeRADIUS for subscriber authentication, authorization and accounting. RouterOS sends requests to it (optionally over the same WireGuard tunnel). Keep API management over a private route for provisioning and operational checks. Local PPP secrets can take precedence over RADIUS accounts, so migration needs a staged pilot.</p>
+    <p className="network-note">Use scripts/sync-wireguard-gateway.js with a network:wireguard API key on your Linux VPS to keep /etc/wireguard/wg0.conf synchronized automatically and stream live peer handshakes into the dashboard.</p></section>}
     <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? 'Edit router' : 'Add router'}>{editing && <RouterConnectionForm key={editing.id || 'new'} initial={editing.id ? editing : undefined} onSaved={text => { setEditing(null); setMessage(text); reload(); }} />}</Modal>
     <Modal open={!!removing} onClose={() => { if (!busy) setRemoving(null); }} title="Remove router"><p>Remove {removing?.name} from this workspace? This removes its saved management connection. It does not reconfigure the router.</p><div className="form-actions"><button disabled={busy} onClick={() => action(async () => { await api.delete('/mikrotik/servers/' + idOf(removing)); setRemoving(null); }, 'Router removed.')}>Confirm removal</button><button className="secondary" onClick={() => setRemoving(null)} disabled={busy}>Cancel</button></div></Modal>
   </main>;

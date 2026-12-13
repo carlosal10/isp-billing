@@ -228,6 +228,24 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     requiredSnippets: ["requireRole('owner', 'admin')"],
     reason: 'Support and work-order operations must be owner/admin only.',
   },
+  {
+    file: 'server/models/WireGuardHub.js',
+    requiredSnippets: ['privateKey: { type: String, required: true, set: encryptField, select: false }'],
+    reason: 'WireGuard hub private keys must be encrypted at rest and excluded from default queries.',
+  },
+  {
+    file: 'server/models/WireGuardPeer.js',
+    requiredSnippets: [
+      'privateKey: { type: String, default: null, set: encryptField, select: false }',
+      'presharedKey: { type: String, default: null, set: encryptField, select: false }',
+    ],
+    reason: 'WireGuard peer private and preshared keys must be encrypted at rest and excluded from default queries.',
+  },
+  {
+    file: 'server/routes/wireguard.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'WireGuard hub and peer management must be owner/admin only.',
+  },
 ]);
 
 function normalizePath(value = '') {

@@ -68,7 +68,8 @@
     "staging:local": "node scripts/local-staging.js",
     "test:browser": "playwright test",
     "security:dependencies": "npm audit --audit-level=high",
-    "test:restore": "node scripts/verify-restore.js"
+    "test:restore": "node scripts/verify-restore.js",
+    "wireguard:sync": "node scripts/sync-wireguard-gateway.js"
   },
   "browserslist": {
     "production": [

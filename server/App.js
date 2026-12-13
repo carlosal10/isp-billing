@@ -157,6 +157,7 @@ const networkAssignmentsRoutes = require("./routes/networkAssignments");
 const radiusServersRoutes = require("./routes/radiusServers");
 const networkUsageRoutes = require("./routes/networkUsage");
 const fupPoliciesRoutes = require("./routes/fupPolicies");
+const wireguardRoutes = require("./routes/wireguard");
 const statsRoutes = require("./routes/Stats");
 
 // Auth (HYBRID SPLIT)
@@ -315,6 +316,7 @@ app.use("/api/network/assignments", authenticate, attachTenant, networkAssignmen
 app.use("/api/network/radius-servers", authenticate, attachTenant, radiusServersRoutes);
 app.use("/api/network/usage", authenticate, attachTenant, networkUsageRoutes);
 app.use("/api/network/fup-policies", authenticate, attachTenant, fupPoliciesRoutes);
+app.use("/api/network/wireguard", authenticate, attachTenant, wireguardRoutes);
 app.use("/api/stats", authenticate, attachTenant, statsRoutes);
 app.use("/api/tenant", authenticate, attachTenant, tenantRoutes);
 app.use("/api/account", authenticate, attachTenant, accountRoutes);

@@ -15,6 +15,7 @@ const API_KEY_SCOPES = [
   { key: 'support:write', label: 'Write Support', description: 'Create support tickets or customer service requests.' },
   { key: 'network:read', label: 'Read Network', description: 'Read service/network status for operational integrations.' },
   { key: 'network:accounting', label: 'Write RADIUS Accounting', description: 'Submit trusted RADIUS session snapshots. Does not authorize subscribers or change billing.' },
+  { key: 'network:wireguard', label: 'Sync WireGuard Gateway', description: 'Fetch rendered WireGuard hub wg0.conf and post live peer handshake telemetry from a gateway host.' },
 ];
 
 const DEFAULT_SCOPES = ['customers:read', 'invoices:read', 'payments:read'];

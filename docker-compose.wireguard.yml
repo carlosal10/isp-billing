@@ -1,0 +1,55 @@
+# Self-hosted VPS deployment with WireGuard VPN gateway + SwiftBridge ISP Billing API
+#
+# Run on any Ubuntu/Debian VPS with a public IP and UDP port 51820 open:
+#   1. Copy server/.env.example -> server/.env and fill MONGO_URI, JWT_SECRET, DATA_ENCRYPTION_KEY, etc.
+#   2. Create a WireGuard Hub in Network > WireGuard VPN and an API key with scope `network:wireguard`.
+#   3. Export ISP_WIREGUARD_API_KEY and run:
+#        docker compose -f docker-compose.wireguard.yml up -d
+#
+# Both containers share the Linux host network namespace (`network_mode: host`), so the Node.js
+# billing API reaches MikroTik routers and Linux/RADIUS servers directly via their WireGuard
+# tunnel IPs (for example 10.77.0.2:8728 or 10.77.0.2:8729).
+
+services:
+  isp-billing-api:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-5000}
+      JOBS_ENABLED: "true"
+      SERVE_CLIENT: ${SERVE_CLIENT:-false}
+    volumes:
+      - ./:/app
+    command: ["node", "server/App.js"]
+
+  wireguard-sync:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    network_mode: host
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+    environment:
+      ISP_API_URL: ${ISP_API_URL:-http://127.0.0.1:5000/api}
+      ISP_WIREGUARD_API_KEY: ${ISP_WIREGUARD_API_KEY:?Set ISP_WIREGUARD_API_KEY with network:wireguard scope}
+      WG_CONFIG_DIR: /etc/wireguard
+      WG_SYNC_INTERVAL_SEC: ${WG_SYNC_INTERVAL_SEC:-30}
+      WG_AGENT_LABEL: ${WG_AGENT_LABEL:-vps-wg-hub}
+    volumes:
+      - ./:/app:ro
+      - /etc/wireguard:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        apt-get update -qq && apt-get install -y -qq wireguard-tools iproute2 >/dev/null
+        exec node /app/scripts/sync-wireguard-gateway.js

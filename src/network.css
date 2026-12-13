@@ -32,4 +32,7 @@
 .network-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .network-tabs button[aria-pressed=true] { background: #1d4ed8; color: white; border-color: #1d4ed8; }
 .network-select { max-width: 360px; margin-bottom: 18px; }
+.wireguard-badge { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #1e40af; background: #dbeafe; border: 1px solid #bfdbfe; }
+.wireguard-key { padding: 2px 6px; border-radius: 6px; background: #f1f5f9; border: 1px solid #cbd5e1; font-size: 12px; word-break: break-all; color: #0f172a; }
+.wireguard-code { margin: 0; padding: 14px; border-radius: 10px; background: #0f172a; color: #f8fafc; font-size: 12px; line-height: 1.55; overflow-x: auto; max-height: 360px; white-space: pre; }
 @media (max-width: 700px) { .network-form-grid, .network-guide, .network-metrics { grid-template-columns: minmax(0, 1fr); } .network-workspace .workspace-header { flex-direction: column; gap: 14px; } }

@@ -62,6 +62,27 @@ router.post('/v1/network/accounting', requireApiKeyScope('network:accounting'), 
   }
 });
 
+const wireguardSyncLimiter = require('express-rate-limit')({ windowMs: 60000, limit: 120, keyGenerator: req => String(req.apiKey._id), standardHeaders: true, legacyHeaders: false });
+router.get('/v1/network/wireguard/config', requireApiKeyScope('network:wireguard'), wireguardSyncLimiter, async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const agent = req.headers['x-wireguard-agent'] || req.apiKey?.label || `api-key:${req.apiKey?.prefix || 'unknown'}`;
+    const rendered = await require('../services/wireguardService').renderTenantHubConfig(req.tenantId, { agentLabel: String(agent) });
+    res.json({ ok: true, ...rendered });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to load WireGuard gateway config.' });
+  }
+});
+router.post('/v1/network/wireguard/status', requireApiKeyScope('network:wireguard'), wireguardSyncLimiter, async (req, res) => {
+  try {
+    const agent = req.headers['x-wireguard-agent'] || req.apiKey?.label || `api-key:${req.apiKey?.prefix || 'unknown'}`;
+    const result = await require('../services/wireguardService').ingestGatewayStatus(req.tenantId, req.body || {}, String(agent));
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Unable to record WireGuard status.' });
+  }
+});
+
 router.get('/v1/health', (req, res) => {
   res.json({
     ok: true,

@@ -14,7 +14,7 @@ function connectionDiagnostic(error) {
   if (/ENOTFOUND|EAI_AGAIN|DNS/i.test(text)) return { code: 'dns', message: 'The billing server could not resolve this hostname. Check DNS or use the router tunnel address.' };
   if (/ECONNREFUSED|refused/i.test(text)) return { code: 'refused', message: 'The connection was refused. Check the API service, port and firewall rules for the billing server.' };
   if (/QUEUE|busy/i.test(text)) return { code: 'busy', message: 'The router has pending operations. Wait for them to finish and retry.' };
-  if (/timeout|TIMEDOUT|EHOST|ENET|ECONN|closed/i.test(text)) return { code: 'unreachable', message: 'The billing server could not reach the router. For a private or CGNAT address, establish a VPN route from the server to the router. Cloud/DDNS alone does not create this route.' };
+  if (/timeout|TIMEDOUT|EHOST|ENET|ECONN|closed/i.test(text)) return { code: 'unreachable', message: 'The billing server could not reach the router. For a private or CGNAT address, establish a WireGuard VPN route from the server to the router under Network > WireGuard VPN and verify the tunnel handshake. Cloud/DDNS alone does not create this route.' };
   return { code: 'router-error', message: 'The router did not complete the operation. Check API permissions, router configuration and the selected profile.' };
 }
 module.exports = { validRouterHost, connectionDiagnostic };

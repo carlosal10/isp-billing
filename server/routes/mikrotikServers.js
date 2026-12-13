@@ -12,6 +12,8 @@ const CreateBody = z.object({
   username: z.string().trim().min(1).max(128), password: z.string().min(1).max(512),
   tls: z.boolean().optional(), primary: z.boolean().optional(),
   site: z.string().trim().max(120).optional(), tags: z.array(z.string().max(60)).max(20).optional(),
+  connectionMode: z.enum(['direct', 'wireguard']).optional(),
+  wireguardPeerId: z.string().trim().nullable().optional(),
 });
 function report(res, error) {
   if (error?.code === 11000) return res.status(409).json({ ok: false, error: 'A router with this name or address already exists.' });
@@ -30,7 +32,8 @@ router.get('/', async (req, res) => {
   try {
     const rows = await Router.find({ tenant: req.tenantId }).select('-password -username').sort({ primary: -1, name: 1 }).lean();
     res.json({ ok: true, servers: rows.map(r => ({ id: String(r._id), name: r.name, host: r.host, port: r.port, tls: r.tls,
-      primary: r.primary, site: r.site, tags: r.tags, lastVerifiedAt: r.lastVerifiedAt || null })) });
+      primary: r.primary, site: r.site, tags: r.tags, connectionMode: r.connectionMode || 'direct',
+      wireguardPeerId: r.wireguardPeerId ? String(r.wireguardPeerId) : null, lastVerifiedAt: r.lastVerifiedAt || null })) });
   } catch (error) { report(res, error); }
 });
 router.post('/', requireRole('owner', 'admin'), async (req, res) => {

@@ -15,6 +15,8 @@ const schema = new mongoose.Schema({
   interimAccountingInterval: { type: Number, default: 300, min: 60, max: 86400 },
   enabled: { type: Boolean, default: true, index: true },
   fupIntegration: { type: String, enum: ['disabled', 'rest'], default: 'disabled' },
+  connectionMode: { type: String, enum: ['direct', 'wireguard'], default: 'direct' },
+  wireguardPeerId: { type: mongoose.Schema.Types.ObjectId, ref: 'WireGuardPeer', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true, versionKey: false });
