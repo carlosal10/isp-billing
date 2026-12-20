@@ -58,6 +58,8 @@ jobs:
           node --check server/scripts/restore-mongo.js
           node --check server/scripts/encrypt-configuration-secrets.js
           node --check server/scripts/reissue-tokens.js
+          node --check scripts/sync-wireguard-gateway.js
+          node --check server/utils/structuredLogger.js
       - name: Run server tests
         run: npm run test:server
       - name: Run database integration checks

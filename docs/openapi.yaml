@@ -2538,6 +2538,54 @@ paths:
         - bearerAuth: []
       responses:
         '200': { description: OLT script and optical health classification }
+  /tenant/me:
+    get:
+      summary: Read current tenant profile, subdomain, static IP pool, and white-label branding
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Tenant profile }
+  /tenant/branding:
+    put:
+      summary: Update tenant white-label branding (logo, colors, support contacts, receipt footer)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Branding updated }
+  /account/email:
+    put:
+      summary: Update signed-in staff display name and email
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Profile updated }
+  /stats:
+    get:
+      summary: Tenant dashboard operational statistics
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Dashboard summary counts }
+  /hotspot-plans:
+    get:
+      summary: List configured hotspot plans
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Hotspot plans list }
+    post:
+      summary: Create a hotspot plan
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Hotspot plan created }
+  /hotspot/available-plans:
+    get:
+      summary: List available hotspot plans for tenant staff
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Available hotspot plans }
 components:
   securitySchemes:
     bearerAuth:

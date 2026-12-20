@@ -1,8 +1,9 @@
 // src/hooks/useStats.js
 import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../lib/apiClient";
 
 export default function useStats({
-  endpoint = "https://isp-billing-uq58.onrender.com/api/stats",
+  endpoint = "/stats",
   intervalMs = 60000,
   enabled = true, // turn fetching on/off from the caller
 } = {}) {
@@ -17,13 +18,11 @@ export default function useStats({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const r = await fetch(endpoint, { signal: ctrl.signal });
-      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-      const data = await r.json();
+      const { data } = await api.get(endpoint, { signal: ctrl.signal });
       setStats(data || {});
       setError(null);
     } catch (e) {
-      if (e.name !== "AbortError") setError(e);
+      if (e.name !== "AbortError" && e.code !== "ERR_CANCELED") setError(e);
     } finally {
       setLoading(false);
     }
