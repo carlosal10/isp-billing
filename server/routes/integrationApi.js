@@ -156,4 +156,36 @@ router.post('/v1/support/tickets', requireApiKeyScope('support:write'), async (r
   }
 });
 
+const {
+  authorizeRadiusUser,
+  authenticateRadiusUser,
+} = require('../services/radiusAaaService');
+
+router.post('/v1/radius/authorize', requireApiKeyScope('network:radius'), async (req, res) => {
+  try {
+    const username = req.body?.username || req.body?.['User-Name'] || req.query.username;
+    const result = await authorizeRadiusUser({ tenantId: req.tenantId, username });
+    if (!result.allowed) {
+      return res.status(result.statusCode || 401).json({ error: result.reason });
+    }
+    return res.status(200).json(result.attributes);
+  } catch (err) {
+    return handleRouteError(res, err, 'RADIUS authorization failed');
+  }
+});
+
+router.post('/v1/radius/authenticate', requireApiKeyScope('network:radius'), async (req, res) => {
+  try {
+    const username = req.body?.username || req.body?.['User-Name'];
+    const password = req.body?.password || req.body?.['User-Password'];
+    const result = await authenticateRadiusUser({ tenantId: req.tenantId, username, password });
+    if (!result.allowed) {
+      return res.status(result.statusCode || 401).json({ error: result.reason });
+    }
+    return res.status(200).json(result.attributes);
+  } catch (err) {
+    return handleRouteError(res, err, 'RADIUS authentication failed');
+  }
+});
+
 module.exports = router;

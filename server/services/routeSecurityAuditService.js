@@ -315,6 +315,11 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     requiredSnippets: ['configEncrypted: { type: String, required: true, set: encryptField, select: false }'],
     reason: 'MikroTik configuration backups must be encrypted at rest and excluded from default queries.',
   },
+  {
+    file: 'server/routes/networkAdvanced.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'RADIUS CoA, RouterOS health polling, GenieACS TR-069, and OLT provisioning must be owner/admin only.',
+  },
 ]);
 
 function normalizePath(value = '') {

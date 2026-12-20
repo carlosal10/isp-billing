@@ -22,6 +22,11 @@ const MikroTikConnectionSchema = new mongoose.Schema(
     tags: { type: [String], default: [] },
     connectionMode: { type: String, enum: ['direct', 'wireguard'], default: 'direct' },
     wireguardPeerId: { type: mongoose.Schema.Types.ObjectId, ref: 'WireGuardPeer', default: null },
+    location: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      towerName: { type: String, trim: true, default: '' },
+    },
     // optional metadata
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

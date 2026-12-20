@@ -16,6 +16,7 @@ const API_KEY_SCOPES = [
   { key: 'network:read', label: 'Read Network', description: 'Read service/network status for operational integrations.' },
   { key: 'network:accounting', label: 'Write RADIUS Accounting', description: 'Submit trusted RADIUS session snapshots. Does not authorize subscribers or change billing.' },
   { key: 'network:wireguard', label: 'Sync WireGuard Gateway', description: 'Fetch rendered WireGuard hub wg0.conf and post live peer handshake telemetry from a gateway host.' },
+  { key: 'network:radius', label: 'RADIUS AAA (rlm_rest)', description: 'Authorize and authenticate PPPoE/Hotspot subscribers via FreeRADIUS rlm_rest.' },
 ];
 
 const DEFAULT_SCOPES = ['customers:read', 'invoices:read', 'payments:read'];

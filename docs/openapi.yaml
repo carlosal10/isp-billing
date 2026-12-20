@@ -2470,6 +2470,74 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Backup diff }
+  /integration/v1/radius/authorize:
+    post:
+      summary: FreeRADIUS rlm_rest authorize callback; requires network:radius scope
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200': { description: RADIUS control and reply attributes }
+        '401': { description: Subscriber suspended, expired, or blocked }
+  /integration/v1/radius/authenticate:
+    post:
+      summary: FreeRADIUS rlm_rest authenticate callback; requires network:radius scope
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200': { description: Authenticated reply attributes }
+        '401': { description: Invalid credentials or blocked subscriber }
+  /network/advanced/radius/coa:
+    post:
+      summary: Send RFC 5176 UDP CoA-Request or Disconnect-Request (port 3799) to MikroTik/NAS
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: CoA/Disconnect reply }
+  /network/advanced/routers/{id}/poll:
+    post:
+      summary: Poll RouterOS CPU/RAM/active sessions/interfaces and auto-open NOC incident on outage
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Metric snapshot recorded }
+  /network/advanced/routers/{id}/metrics:
+    get:
+      summary: Historical RouterOS CPU, RAM, and interface telemetry snapshots
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Telemetry history }
+  /network/advanced/topology/map:
+    get:
+      summary: Tower/router geo coordinates and latest live health status for map visualization
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Geo topology nodes }
+  /network/advanced/acs/task:
+    post:
+      summary: Dispatch a GenieACS TR-069 CPE management task (reboot, setParameterValues, refreshObject)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: TR-069 task dispatched }
+  /network/advanced/olt/script:
+    post:
+      summary: Generate Huawei/ZTE/VSOL OLT ONU provisioning CLI script and classify optical Rx power
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: OLT script and optical health classification }
 components:
   securitySchemes:
     bearerAuth:
