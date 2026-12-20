@@ -36,6 +36,7 @@ const PortalSetup = lazy(() => import("./pages/PortalSetup"));
 const NocOperations = lazy(() => import("./pages/NocOperations"));
 const OperationsHealth = lazy(() => import("./pages/OperationsHealth"));
 const PayLink = lazy(() => import("./pages/PayLink"));
+const HotspotPortal = lazy(() => import("./pages/HotspotPortal"));
 const PlatformGatewayEvents = lazy(() => import("./pages/PlatformGatewayEvents"));
 const Register = lazy(() => import("./pages/Register"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
@@ -87,12 +88,30 @@ export default function App() {
     );
   }
 
+  const isPublicHotspotRoute =
+    typeof window !== "undefined" && /^\/hotspot(?:\/|$)/.test(window.location.pathname);
+  if (isPublicHotspotRoute) {
+    return (
+      <Router>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/hotspot/:tenantSlug" element={<HotspotPortal />} />
+            <Route path="/hotspot" element={<HotspotPortal />} />
+            <Route path="*" element={<HotspotPortal />} />
+          </Routes>
+        </Suspense>
+      </Router>
+    );
+  }
+
   if (!isAuthed) {
     return (
       <Router>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/pay" element={<PayLink />} />
+            <Route path="/hotspot/:tenantSlug" element={<HotspotPortal />} />
+            <Route path="/hotspot" element={<HotspotPortal />} />
             <Route path="/invite/accept" element={<InviteAccept />} />
             <Route path="/portal" element={<Navigate to="/login?mode=customer" replace />} />
             <Route path="/login" element={<Login />} />

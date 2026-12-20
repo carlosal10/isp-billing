@@ -1,0 +1,81 @@
+import React from "react";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import HotspotPortal from "./HotspotPortal";
+import { api } from "../lib/apiClient";
+
+vi.mock("../lib/apiClient", () => ({
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}));
+
+describe("HotspotPortal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.get.mockResolvedValue({
+      data: {
+        tenant: {
+          name: "SwiftFiber Wi-Fi",
+          slug: "swiftfiber",
+          primaryColor: "#0f766e",
+          supportPhone: "0700123456",
+          portalWelcome: "Instant Wi-Fi access",
+        },
+        plans: [
+          {
+            _id: "plan-1",
+            name: "2 Hours Express",
+            price: 50,
+            duration: "2h",
+            speed: "5M/2M",
+            deviceLimit: 2,
+          },
+        ],
+      },
+    });
+  });
+
+  it("renders tenant branding, plans, and redeems a voucher with MikroTik login form", async () => {
+    api.post.mockResolvedValueOnce({
+      data: {
+        ok: true,
+        voucherCode: "SF-ABCD-1234",
+        username: "VCH998877",
+        password: "PASS1234",
+        plan: { name: "2 Hours Express", duration: "2h", speed: "5M/2M" },
+        expiresAt: new Date(Date.now() + 7200000).toISOString(),
+      },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/hotspot/swiftfiber?mac=AA:BB:CC:DD:EE:FF&link-login-only=http://10.5.50.1/login&dst=https://example.com",
+        ]}
+      >
+        <Routes>
+          <Route path="/hotspot/:tenantSlug" element={<HotspotPortal />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("SwiftFiber Wi-Fi")).toBeTruthy();
+    expect(screen.getByText("2 Hours Express")).toBeTruthy();
+    expect(screen.getByText(/AA:BB:CC:DD:EE:FF/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Redeem Voucher" }));
+    fireEvent.change(screen.getByLabelText("Voucher Code"), {
+      target: { value: "SF-ABCD-1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Redeem Voucher/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("VCH998877")).toBeTruthy();
+    });
+    expect(screen.getByText("PASS1234")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect to Internet Now" })).toBeTruthy();
+  });
+});

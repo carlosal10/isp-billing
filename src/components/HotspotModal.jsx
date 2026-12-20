@@ -7,10 +7,12 @@ import { AiOutlineEdit } from "react-icons/ai";
 import { RiDeleteBinLine } from "react-icons/ri";
 import "./HotspotModal.css";
 import { api } from "../lib/apiClient";
+import HotspotVouchersPanel from "./hotspot/HotspotVouchersPanel";
 
 
 export default function HotspotModal({ isOpen = false, onClose, standalone = false }) {
   const visible = standalone || isOpen;
+  const [activeTab, setActiveTab] = useState("plans");
   const [plans, setPlans] = useState([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -23,6 +25,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
     server: "",
     profile: "",
     secret: "",
+    deviceLimit: "1",
   });
 
 
@@ -64,6 +67,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
         server: form.server.trim(),
         profile: form.profile.trim(),
         secret: form.secret.trim(),
+        deviceLimit: Number(form.deviceLimit || 1),
       };
 
       const { data } = await api.post("/hotspot-plans", payload, {
@@ -79,6 +83,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
         server: "",
         profile: "",
         secret: "",
+        deviceLimit: "1",
       });
       await loadPlans();
     } catch (e) {
@@ -118,6 +123,27 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
         ) : null}
 
         <h2>Configure Hotspot Plan</h2>
+        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={activeTab === "plans" ? "btn-primary" : "btn-secondary"}
+            onClick={() => setActiveTab("plans")}
+          >
+            Hotspot Plans
+          </button>
+          <button
+            type="button"
+            className={activeTab === "vouchers" ? "btn-primary" : "btn-secondary"}
+            onClick={() => setActiveTab("vouchers")}
+          >
+            Vouchers, Promos &amp; Captive Kit
+          </button>
+        </div>
+
+        {activeTab === "vouchers" ? (
+          <HotspotVouchersPanel plans={plans} />
+        ) : (
+        <>
         {msg && <p className="status-msg">{msg}</p>}
 
         <form id="hotspotPlanForm" onSubmit={handleSubmit}>
@@ -239,6 +265,8 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
   );
 

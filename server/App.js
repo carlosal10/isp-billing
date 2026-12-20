@@ -185,6 +185,8 @@ const staticCandidatesRoutes = require("./routes/staticCandidates");
 
 // Hotspot
 const hotspotPlansRoutes = require("./routes/hotspotPlans");
+const hotspotVouchersRoutes = require("./routes/hotspotVouchers");
+const publicHotspotRoutes = require("./routes/publicHotspot");
 const hotspotRoutes = require("./routes/hotspot");
 
 // Payments
@@ -287,6 +289,7 @@ app.use("/portal-api", customerPortalRoutes);
 
 // Public paylink endpoints (must be before any generic /api auth wrappers)
 app.use("/api/paylink", paylinkRoutes);
+app.use("/api/public/hotspot", publicHotspotRoutes);
 // Public payment provider callbacks (support both singular/plural path variations)
 app.use("/api/payment/callback", paymentCallbackRoutes);
 app.use("/api/payments/callback", paymentCallbackRoutes);
@@ -350,6 +353,7 @@ app.use("/api/static", authenticate, attachTenant, staticControlRoutes);
 
 // Hotspot
 app.use("/api/hotspot-plans", authenticate, attachTenant, hotspotPlansRoutes);
+app.use("/api/hotspot/vouchers", authenticate, attachTenant, hotspotVouchersRoutes);
 app.use("/api/hotspot", authenticate, attachTenant, hotspotRoutes);
 
 // Payments & M-Pesa

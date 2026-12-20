@@ -14,6 +14,11 @@ function toModelFields(body, tenantId) {
     mikrotikServer: body.mikrotikServer ?? body.server,
     mikrotikProfile: body.mikrotikProfile ?? body.profile,
     sharedSecret: body.sharedSecret ?? body.secret ?? '',
+    description: body.description ?? '',
+    deviceLimit: body.deviceLimit !== undefined ? Number(body.deviceLimit) : 1,
+    macBinding: body.macBinding !== undefined ? Boolean(body.macBinding) : true,
+    dataCapMb: body.dataCapMb !== undefined ? Number(body.dataCapMb) : 0,
+    isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
   };
 }
 
@@ -30,6 +35,11 @@ function toUiShape(doc) {
     server: d.mikrotikServer,
     profile: d.mikrotikProfile,
     secret: d.sharedSecret,
+    description: d.description || '',
+    deviceLimit: d.deviceLimit ?? 1,
+    macBinding: d.macBinding !== false,
+    dataCapMb: d.dataCapMb ?? 0,
+    isActive: d.isActive !== false,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
   };

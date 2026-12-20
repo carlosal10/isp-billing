@@ -2140,6 +2140,96 @@ paths:
       responses:
         '200': { description: Telemetry recorded }
         '403': { description: Missing network:wireguard scope }
+  /hotspot/vouchers/batches:
+    get:
+      summary: List hotspot voucher batches with usage statistics
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Voucher batch list }
+    post:
+      summary: Generate a new prepaid hotspot voucher batch
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Voucher batch created }
+        '403': { description: Insufficient role }
+  /hotspot/vouchers/batches/{id}/cards:
+    get:
+      summary: Render printable HTML/PDF voucher cards for a batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Printable voucher cards HTML }
+  /hotspot/vouchers/batches/{id}/export.csv:
+    get:
+      summary: Export a voucher batch as CSV
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Voucher CSV file }
+  /hotspot/vouchers/promos:
+    get:
+      summary: List hotspot promo codes
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Promo codes list }
+    post:
+      summary: Create a hotspot promo code
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Promo code created }
+  /hotspot/vouchers/captive-kit:
+    get:
+      summary: Generate MikroTik Hotspot login.html and walled-garden RouterOS script
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Captive portal kit }
+  /public/hotspot/{tenantSlug}/portal:
+    get:
+      summary: Public hotspot captive portal branding and active plans
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Tenant branding and active plans }
+        '404': { description: Portal not found }
+  /public/hotspot/{tenantSlug}/redeem:
+    post:
+      summary: Public rate-limited hotspot voucher redemption
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Hotspot credentials issued }
+        '409': { description: Voucher already redeemed }
+  /public/hotspot/{tenantSlug}/checkout/stk:
+    post:
+      summary: Public rate-limited M-Pesa STK checkout from hotspot captive portal
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: STK push initiated or free access granted }
 components:
   securitySchemes:
     bearerAuth:

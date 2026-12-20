@@ -23,6 +23,10 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
     reason: 'Customer portal API is guarded by requirePortalAuth inside the route module.',
   },
   'USE /api/paylink': { access: 'public-paylink', reason: 'Public customer payment starter.' },
+  'USE /api/public/hotspot': {
+    access: 'public-captive-portal',
+    reason: 'Public hotspot captive portal for plan listing, voucher redemption, and STK checkout.',
+  },
   'USE /api/payment/callback': { access: 'provider-callback', reason: 'M-Pesa callback compatibility path.' },
   'USE /api/payments/callback': { access: 'provider-callback', reason: 'M-Pesa callback canonical path.' },
   'USE /api/payment/stripe': { access: 'provider-callback', reason: 'Stripe webhook receiver.' },
@@ -245,6 +249,22 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     file: 'server/routes/wireguard.js',
     requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
     reason: 'WireGuard hub and peer management must be owner/admin only.',
+  },
+  {
+    file: 'server/routes/publicHotspot.js',
+    requiredSnippets: [
+      "router.post('/:tenantSlug/redeem', paymentInitiationLimiter",
+      "router.post('/:tenantSlug/checkout/stk', paymentInitiationLimiter",
+    ],
+    reason: 'Public hotspot voucher redemption and STK checkout must be rate-limited.',
+  },
+  {
+    file: 'server/routes/hotspotVouchers.js',
+    requiredSnippets: [
+      "router.post('/batches', requireRole('owner', 'admin')",
+      "router.post('/promos', requireRole('owner', 'admin')",
+    ],
+    reason: 'Voucher batch and promo code mutations must be owner/admin only.',
   },
 ]);
 

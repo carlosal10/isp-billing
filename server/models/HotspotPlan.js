@@ -12,6 +12,11 @@ const HotspotPlanSchema = new mongoose.Schema(
     mikrotikServer: { type: String, required: true },
     mikrotikProfile: { type: String, required: true },
     sharedSecret: { type: String, default: '' },
+    description: { type: String, default: '', trim: true },
+    deviceLimit: { type: Number, default: 1, min: 1, max: 20 },
+    macBinding: { type: Boolean, default: true },
+    dataCapMb: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true },
     createdAt: { type: Date, default: Date.now }
   },
   { timestamps: true }
