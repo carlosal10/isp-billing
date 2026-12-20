@@ -2409,6 +2409,67 @@ paths:
         - bearerAuth: []
       responses:
         '200': { description: VAT return summary }
+  /payment-rails/initiate:
+    post:
+      summary: Initiate payment via Airtel Money, KopoKopo, Paystack, Pesapal, or Flutterwave
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Payment initiated }
+  /payment-rails/mpesa/reversal:
+    post:
+      summary: Initiate M-Pesa Daraja TransactionReversal for automated customer refunds
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Reversal queued }
+  /network/maintenance/routers/{id}/drift-audit:
+    post:
+      summary: Audit billing assignments vs live MikroTik router state to detect drift
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Drift audit report }
+  /network/maintenance/routers/{id}/backups:
+    post:
+      summary: Capture an encrypted MikroTik RouterOS snapshot backup with SHA-256 checksum
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Encrypted backup created }
+  /network/maintenance/backups:
+    get:
+      summary: List router configuration backups
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Backup list }
+  /network/maintenance/backups/diff/{fromId}/{toId}:
+    get:
+      summary: Compute line-by-line diff between two encrypted router backups
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: fromId
+          required: true
+          schema: { type: string }
+        - in: path
+          name: toId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Backup diff }
 components:
   securitySchemes:
     bearerAuth:

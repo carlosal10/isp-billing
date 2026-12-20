@@ -161,6 +161,8 @@ const wireguardRoutes = require("./routes/wireguard");
 const subscriberImportRoutes = require("./routes/subscriberImport");
 const resellersRoutes = require("./routes/resellers");
 const taxComplianceRoutes = require("./routes/taxCompliance");
+const paymentRailsRoutes = require("./routes/paymentRails");
+const routerMaintenanceRoutes = require("./routes/routerMaintenance");
 const statsRoutes = require("./routes/Stats");
 
 // Auth (HYBRID SPLIT)
@@ -326,9 +328,11 @@ app.use("/api/network/radius-servers", authenticate, attachTenant, radiusServers
 app.use("/api/network/usage", authenticate, attachTenant, networkUsageRoutes);
 app.use("/api/network/fup-policies", authenticate, attachTenant, fupPoliciesRoutes);
 app.use("/api/network/wireguard", authenticate, attachTenant, wireguardRoutes);
+app.use("/api/network/maintenance", authenticate, attachTenant, routerMaintenanceRoutes);
 app.use("/api/import", authenticate, attachTenant, subscriberImportRoutes);
 app.use("/api/resellers", authenticate, attachTenant, resellersRoutes);
 app.use("/api/tax", authenticate, attachTenant, taxComplianceRoutes);
+app.use("/api/payment-rails", authenticate, attachTenant, paymentRailsRoutes);
 app.use("/api/stats", authenticate, attachTenant, statsRoutes);
 app.use("/api/tenant", authenticate, attachTenant, tenantRoutes);
 app.use("/api/account", authenticate, attachTenant, accountRoutes);

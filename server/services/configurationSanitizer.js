@@ -13,15 +13,28 @@ const PAYMENT_PROVIDER_FIELDS = Object.freeze({
     'payMethod',
     'paybillPasskey',
     'paybillShortcode',
+    'initiatorName',
+    'securityCredential',
+    'callbackUrl',
   ],
   paypal: ['clientId', 'clientSecret'],
   stripe: ['publishableKey', 'secretKey'],
+  airtel_money: ['clientId', 'clientSecret', 'environment', 'country', 'currency', 'callbackUrl'],
+  kopokopo: ['clientId', 'clientSecret', 'apiKey', 'webhookSecret', 'tillNumber', 'environment', 'callbackUrl'],
+  paystack: ['publishableKey', 'secretKey', 'webhookSecret', 'currency', 'callbackUrl'],
+  pesapal: ['consumerKey', 'consumerSecret', 'apiKey', 'environment', 'callbackUrl'],
+  flutterwave: ['publishableKey', 'secretKey', 'webhookSecret', 'currency', 'callbackUrl'],
 });
 
 const PAYMENT_SAFE_FIELDS = Object.freeze({
-  mpesa: ['businessName', 'buyGoodsTill', 'environment', 'payMethod', 'paybillShortcode'],
+  mpesa: ['businessName', 'buyGoodsTill', 'environment', 'payMethod', 'paybillShortcode', 'initiatorName', 'callbackUrl'],
   paypal: [],
   stripe: ['publishableKey'],
+  airtel_money: ['environment', 'country', 'currency', 'callbackUrl'],
+  kopokopo: ['tillNumber', 'environment', 'callbackUrl'],
+  paystack: ['publishableKey', 'currency', 'callbackUrl'],
+  pesapal: ['environment', 'callbackUrl'],
+  flutterwave: ['publishableKey', 'currency', 'callbackUrl'],
 });
 
 function plainObject(value) {

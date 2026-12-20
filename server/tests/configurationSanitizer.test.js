@@ -52,6 +52,7 @@ test('payment configuration serializer returns status without returning credenti
     consumerSecret: true,
     paybillPasskey: true,
     buyGoodsPasskey: false,
+    securityCredential: false,
   });
   const serialized = JSON.stringify(response);
   assert.doesNotMatch(serialized, /consumer-secret|consumer-key|passkey|tenant-a/);

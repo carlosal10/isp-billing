@@ -300,6 +300,21 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     requiredSnippets: ['etimsApiKey: { type: String, set: encryptField, select: false }'],
     reason: 'Tenant eTIMS API keys must be encrypted at rest and excluded from default queries.',
   },
+  {
+    file: 'server/routes/paymentRails.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))", 'paymentInitiationLimiter'],
+    reason: 'Multi-rail payment initiation and M-Pesa reversals must be owner/admin only and rate-limited.',
+  },
+  {
+    file: 'server/routes/routerMaintenance.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'Router drift audits and encrypted configuration backups must be owner/admin only.',
+  },
+  {
+    file: 'server/models/RouterConfigBackup.js',
+    requiredSnippets: ['configEncrypted: { type: String, required: true, set: encryptField, select: false }'],
+    reason: 'MikroTik configuration backups must be encrypted at rest and excluded from default queries.',
+  },
 ]);
 
 function normalizePath(value = '') {

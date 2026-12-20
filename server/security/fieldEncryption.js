@@ -6,9 +6,14 @@ const ENCRYPTED_PREFIX = 'enc:v1:';
 const FIELD_AAD_PREFIX = 'swiftbridge-field-v1';
 
 const PAYMENT_SECRET_FIELDS = Object.freeze({
-  mpesa: ['consumerKey', 'consumerSecret', 'paybillPasskey', 'buyGoodsPasskey'],
+  mpesa: ['consumerKey', 'consumerSecret', 'paybillPasskey', 'buyGoodsPasskey', 'securityCredential'],
   paypal: ['clientId', 'clientSecret'],
   stripe: ['secretKey'],
+  airtel_money: ['clientId', 'clientSecret'],
+  kopokopo: ['clientId', 'clientSecret', 'apiKey', 'webhookSecret'],
+  paystack: ['secretKey', 'webhookSecret'],
+  pesapal: ['consumerKey', 'consumerSecret', 'apiKey'],
+  flutterwave: ['secretKey', 'webhookSecret'],
 });
 const SMS_SECRET_PATHS = Object.freeze([
   'twilio.accountSid',
