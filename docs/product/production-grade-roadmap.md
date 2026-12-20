@@ -23,7 +23,7 @@ this document tracks executable batches and their acceptance evidence.
 | F03 | P0 | Reject unverified tax acknowledgements | Missing live endpoint, rejected result, missing receipt/signature cannot report submission; simulations explicitly identified and excluded from verified counts | Implemented; 7 database-backed tests pass |
 | F03b | P0 | Complete tax submission lifecycle | Durable claims, adapter idempotency/status recovery, invoice/ledger and discount/exclusive-price consistency; provider acceptance | Planned; required before live enablement |
 | F01a | P0 | Repair blockers exposed by restored checks | API mounts all routes; explicit invoice tax is added unless inclusive pricing is selected | Implemented; 40 integration tests and 250 server tests pass |
-| F04 | P0 | Enforce release promotion gates | Full CI required by hosting configuration; failed check blocks release; exact deployed revision verified | Planned; hosting settings require inspection |
+| F04 | P0 | Enforce release promotion gates | Full CI required by hosting configuration; failed check blocks release; exact deployed revision verified | Repository gates implemented; live hosting settings/revision acceptance outstanding |
 | F05 | P0 | Accept deployed payment-to-access journey | Dedicated subscriber completes payment, activation, expiry, suspension and renewal; interruption/recovery and cleanup verified on supported router/provider | Live acceptance required |
 | F06 | P0 | Rehearse production recovery | Off-host backups and separate key recovery; production-sized restore timed; ledger/provider events reconciled; agreed RPO/RTO met | Live acceptance required |
 | R01 | P1 | Paginate lists and aggregate dashboard summaries | Bounded customer/payment responses; complete totals independent of list pages; measured query/browser performance at agreed tenant sizes | Planned |
@@ -111,3 +111,29 @@ reconciliation, not blind retries. Preserve financial evidence during recovery.
   `6eb4fc9` before this final evidence update. No merge or production rollout was
   performed. Next work: F03b tax lifecycle and F04 release promotion, followed by
   R01 bounded list/dashboard APIs; F05/F06 require deployment-specific acceptance.
+
+## 21 December 2026: deployment and release gate batch
+
+- The supplied Render log matches the function-import defect still present on
+  `origin/main` at `102ad50`. Foundation commit `68687af` already fixes all nine
+  imports on the published working branch. Successful builds did not prove API
+  startup, and the logged Yarn install did not follow the committed npm lock.
+- npm is declared in package metadata and enforced by a preinstall guard. Keep
+  `package-lock.json`. No dependency versions were upgraded in this batch.
+- `verify:startup` imports the actual API without listening, connecting MongoDB
+  or running jobs. The Blueprint's API build uses a production-only install and
+  this check. Invalid required configuration now throws before route imports;
+  production JWT secrets shorter than 32 characters are rejected.
+- Both Blueprint services request Node 22 and CI-gated deployment. The manual
+  workflow reuses the full CI workflow, restricts deployment to main and a
+  production environment, and pins its request to the verified commit. Actual
+  hosting synchronization and environment protections require separate acceptance.
+- CI now runs on working branches too and pins disposable MongoDB to 8.2.6,
+  skipping the unrelated install-time binary download.
+- Local verification: server CI passed with 257 tests. Fourteen focused tests
+  cover environment policy, real production imports, npm enforcement and pinned
+  deploy requests. An isolated `npm ci --omit=dev` installed 202 packages and
+  successfully imported the production API without Vitest or MongoMemoryServer.
+- Production secret values were not read, generated, replaced or published.
+  The deployment runbook describes restoring existing encryption keys, JWT
+  session invalidation and correcting manually configured Render settings.

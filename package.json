@@ -2,6 +2,7 @@
   "name": "isp-billing",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@10.9.2",
   "dependencies": {
     "@paypal/checkout-server-sdk": "^1.0.3",
     "@testing-library/dom": "^10.4.1",
@@ -35,6 +36,8 @@
     "zod": "^4.1.5"
   },
   "scripts": {
+    "preinstall": "node scripts/require-npm.cjs",
+    "verify:startup": "node server/scripts/verify-startup.js",
     "verify:deployment": "node scripts/verify-deployment.cjs",
     "start": "vite --host 127.0.0.1",
     "build": "vite build",
