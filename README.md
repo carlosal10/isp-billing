@@ -47,12 +47,21 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 - Privacy redaction, masking, and retention policy controls are documented in `docs/runbooks/privacy-compliance.md`
 - Customer privacy exports and anonymization plans are available to owner/admin users under `/api/customers/:id/privacy/*`
 
-## Billing And Finance
+## Application Routes
 
 Staff hotspot administration lives at `/network/hotspot`. Public captive portal
 links remain `/hotspot` and `/hotspot/:tenantSlug`, including for signed-in staff.
 Route transitions use the active React Router location so public and staff
 experiences remain correct without a page reload.
+
+Browser acceptance (`npm run test:browser`) builds the current frontend with
+same-origin `/api` before starting a disposable database and server. This prevents
+local API URL settings or an old build from directing test requests to another
+deployment. On machines with a cached MongoDB binary, set `MONGOMS_SYSTEM_BINARY`
+and its matching `MONGOMS_VERSION`; set `MONGOMS_DISABLE_POSTINSTALL=1` during
+dependency installation to skip an unnecessary MongoDB download.
+
+## Billing And Finance
 
 - Payments now settle against invoices first, then customer credit balances
 - The finance core persists invoice allocations, credit notes, and ledger entries for auditability
