@@ -22,6 +22,7 @@ this document tracks executable batches and their acceptance evidence.
 | F02 | P0 | Separate public hotspot and staff administration routes | Direct loads and client-side navigation preserve public links and reach staff setup; payment routes remain isolated | Implemented; 5 routing regressions pass |
 | F03 | P0 | Reject unverified tax acknowledgements | Missing live endpoint, rejected result, missing receipt/signature cannot report submission; simulations explicitly identified and excluded from verified counts | Implemented; 7 database-backed tests pass |
 | F03b | P0 | Complete tax submission lifecycle | Durable claims, adapter idempotency/status recovery, invoice/ledger and discount/exclusive-price consistency; provider acceptance | Planned; required before live enablement |
+| F01a | P0 | Repair blockers exposed by restored checks | API mounts all routes; explicit invoice tax is added unless inclusive pricing is selected | Implemented; 40 integration tests and 250 server tests pass |
 | F04 | P0 | Enforce release promotion gates | Full CI required by hosting configuration; failed check blocks release; exact deployed revision verified | Planned; hosting settings require inspection |
 | F05 | P0 | Accept deployed payment-to-access journey | Dedicated subscriber completes payment, activation, expiry, suspension and renewal; interruption/recovery and cleanup verified on supported router/provider | Live acceptance required |
 | F06 | P0 | Rehearse production recovery | Off-host backups and separate key recovery; production-sized restore timed; ledger/provider events reconciled; agreed RPO/RTO met | Live acceptance required |
@@ -81,3 +82,10 @@ reconciliation, not blind retries. Preserve financial evidence during recovery.
   back to sandbox. Sequential confirmed replay is rejected. Seven tests passed
   with cached MongoDB 8.2.6. See `docs/runbooks/tax-submission.md` for the adapter
   contract, historical records, rollback and remaining lifecycle gates.
+- F01a: corrected nine route imports of the function-exported role middleware;
+  the mounted API previously failed at startup. Invoice pricing now defaults to
+  additive explicit tax; inclusive prices require their existing explicit mode.
+  Three model regressions cover repeated validation, balances and untaxed totals.
+  Current full server suite: 250 passed; database integration suite: 40 passed.
+- Browser acceptance now builds current source against local `/api` before
+  disposable staging, avoiding stale builds and developer API URL overrides.

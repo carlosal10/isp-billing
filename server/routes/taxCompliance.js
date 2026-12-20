@@ -2,7 +2,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { requireRole } = require('../middleware/requireRole');
+const requireRole = require('../middleware/requireRole');
 const Tenant = require('../models/Tenant');
 const {
   isValidKraPin,
