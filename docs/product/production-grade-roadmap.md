@@ -18,7 +18,7 @@ this document tracks executable batches and their acceptance evidence.
 
 | ID | Priority | Work | Acceptance / exit evidence | Status |
 | --- | --- | --- | --- | --- |
-| F01 | P0 | Restore reproducible local verification | Clean lockfile install; current server/client/build and applicable contract gates recorded | Local install/CI restored; browser acceptance in progress |
+| F01 | P0 | Restore reproducible local verification | Clean lockfile install; current server/client/build and applicable contract gates recorded | Complete locally; evidence below |
 | F02 | P0 | Separate public hotspot and staff administration routes | Direct loads and client-side navigation preserve public links and reach staff setup; payment routes remain isolated | Implemented; 5 routing regressions pass |
 | F03 | P0 | Reject unverified tax acknowledgements | Missing live endpoint, rejected result, missing receipt/signature cannot report submission; simulations explicitly identified and excluded from verified counts | Implemented; 7 database-backed tests pass |
 | F03b | P0 | Complete tax submission lifecycle | Durable claims, adapter idempotency/status recovery, invoice/ledger and discount/exclusive-price consistency; provider acceptance | Planned; required before live enablement |
@@ -97,3 +97,17 @@ reconciliation, not blind retries. Preserve financial evidence during recovery.
   disposable restore passed for 15 collections with KES debit/credit 5000/5000.
 - Browser suite includes a real staff hotspot navigation/reload/public-portal
   regression in addition to the five component-level routing regressions.
+- Final browser acceptance: 16 tests passed in installed Edge against disposable
+  local staging, including responsive/accessibility workflows at 360, 768, 1024,
+  1440 and 1920px. The launcher rebuilt the current frontend with `/api`.
+- API contract audit: 183 paths / 74 mounts / 26 exemptions; route policy audit:
+  all 74 mounts classified and 47 module policies checked. These are baseline
+  gates, not complete operation-contract or production-security certification.
+- Secret-pattern check passed after refreshing tracked build assets (709 files;
+  high-confidence patterns only). Git whitespace checks passed.
+- Implementation and generated assets are committed on
+  `timon/production-readiness-foundation`. GitHub DNS failures interrupted early
+  pushes; connectivity recovered and the remote branch was verified through
+  `6eb4fc9` before this final evidence update. No merge or production rollout was
+  performed. Next work: F03b tax lifecycle and F04 release promotion, followed by
+  R01 bounded list/dashboard APIs; F05/F06 require deployment-specific acceptance.
