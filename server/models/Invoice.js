@@ -88,7 +88,7 @@ const invoiceSchema = new mongoose.Schema(
     etims: {
       status: {
         type: String,
-        enum: ['not_submitted', 'submitted', 'failed'],
+        enum: ['not_submitted', 'simulated', 'submitted', 'failed'],
         default: 'not_submitted',
       },
       cuInvoiceNumber: { type: String, trim: true, default: '' },
