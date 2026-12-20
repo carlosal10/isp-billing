@@ -1,0 +1,74 @@
+# Production readiness and competitive delivery roadmap
+
+Created 20 December 2026 (Africa/Nairobi). This is an implementation backlog,
+not production approval. The market-readiness roadmap remains the product strategy;
+this document tracks executable batches and their acceptance evidence.
+
+## Delivery rules
+
+- Deliver complete frontend/backend workflows in small commits and push each batch.
+- Record current test results rather than relying on historical passing counts.
+- Keep implementation, automated verification, and live acceptance separate.
+- Do not change production data, provider accounts, or routers as part of local checks.
+- Each batch needs observable acceptance criteria, recovery behaviour, and rollback notes.
+- Require the full release pipeline before production promotion. Pushing a branch
+  does not authorize changing the production deployment.
+
+## Ordered backlog
+
+| ID | Priority | Work | Acceptance / exit evidence | Status |
+| --- | --- | --- | --- | --- |
+| F01 | P0 | Restore reproducible local verification | Clean lockfile install; current server/client/build and applicable contract gates recorded | In progress |
+| F02 | P0 | Separate public hotspot and staff administration routes | Direct loads and client-side navigation preserve public links and reach staff setup; payment routes remain isolated | Planned |
+| F03 | P0 | Reject unverified tax acknowledgements | Missing live endpoint, rejected result, missing receipt/signature cannot report submission; simulations explicitly identified and excluded from verified counts | Planned |
+| F04 | P0 | Enforce release promotion gates | Full CI required by hosting configuration; failed check blocks release; exact deployed revision verified | Planned; hosting settings require inspection |
+| F05 | P0 | Accept deployed payment-to-access journey | Dedicated subscriber completes payment, activation, expiry, suspension and renewal; interruption/recovery and cleanup verified on supported router/provider | Live acceptance required |
+| F06 | P0 | Rehearse production recovery | Off-host backups and separate key recovery; production-sized restore timed; ledger/provider events reconciled; agreed RPO/RTO met | Live acceptance required |
+| R01 | P1 | Paginate lists and aggregate dashboard summaries | Bounded customer/payment responses; complete totals independent of list pages; measured query/browser performance at agreed tenant sizes | Planned |
+| R02 | P1 | Define API and worker deployment model | Independent worker shutdown/restart; router command ownership, lease recovery, tenant fairness and multi-instance events tested | Planned |
+| R03 | P1 | Monitor business outcomes | Alerts for unapplied payments, paid-but-offline customers, stale accounting, old queued work, failed backups and reconciliation exceptions; owners/runbooks assigned | Planned |
+| R04 | P1 | Strengthen privileged access and permissions | Staff/platform MFA; finance/support/technician/read-only capability matrix enforced by API and reflected in navigation | Planned |
+| R05 | P1 | Complete provider support contracts | Per-provider initiation/callback/settlement/reconciliation/recovery evidence; partial/full refund boundaries published | Planned |
+| R06 | P1 | Strengthen API contracts | Operation-level request/response validation; exemptions reviewed; version/deprecation and integration recovery guidance documented | Planned |
+| U01 | P1 | Complete customer workspace and activation timeline | Search to diagnosis to recovery without module hunting; timestamps and confirmed vs requested state visible | Planned |
+| U02 | P1 | Complete UI recovery and accessibility | Page error recovery, stale/offline state, form preservation, keyboard/mobile/slow-network acceptance across critical journeys | Planned |
+| P01 | P1 | Introduce independently billable services | Customer owns multiple service/location subscriptions; plan, expiry, invoice and assignment policies scoped per service; backward-compatible migration | Design required |
+| P02 | P1 | Define billing policy | Fixed-duration vs calendar cycles, plan versions, proration, scheduled changes, pauses and charges specified and tested | Design required |
+| P03 | P1 | Complete external RADIUS lifecycle | Authorization helpers connected to lifecycle adapter; suspend/resume, CoA, accounting and interruption accepted in lab | Planned |
+| P04 | P2 | Expand customer self-service | Statements/receipts, service usage, plan-change requests, ticket replies and outage/activation status | Planned |
+| P05 | P2 | Deepen field service and inventory | Technician identity/calendar/checklists/evidence, asset custody and stock movements, offline synchronization | Planned |
+| P06 | P2 | Add actionable management reporting | Defined recurring revenue/churn/collections/site metrics; correct period/currency handling; export permissions and reconciliation | Planned |
+| P07 | P2 | Improve onboarding and public buying journey | Migration preview/reconciliation, guided setup, supported integrations, trial/pricing/support terms, documentation/status/legal links | Planned |
+| P08 | P2 | Expand hotspot and platform operations | Location-specific portal/settings; captive-browser acceptance; tenant lifecycle/quotas/support history | Planned |
+
+## Competitive outcomes
+
+Benchmark workflow outcomes against Splynx, Sonar, VISP and Powerlynx rather than
+counting modules. Current vendor capability research is not independent reliability
+evidence. Target Kenya/East Africa MikroTik operators first; broaden only after
+the supported core is accepted.
+
+Measure payment-confirmation-to-access time, paid-but-offline exceptions, diagnosis
+time, onboarding time, migration discrepancies, repeat faults and task completion
+on ordinary phones. Establish pilot baselines before publishing numerical promises.
+
+## Verification and rollout
+
+Local: clean install, server/client tests, build, API/role/privacy audits, database
+integration, browser journeys and restore checks as applicable. Staging: realistic
+data volume, provider sandbox and dedicated router with interruption/recovery.
+Production: approved configuration, backups/keys, gated promotion, exact revision
+verification, dedicated smoke-test tenant and observed pilot.
+
+Roll back code batches by reverting their commits. Schema changes require a
+backward-compatible deployment plan; external submissions require provider status
+reconciliation, not blind retries. Preserve financial evidence during recovery.
+
+## Batch evidence
+
+- Initial inspection: branch starts from `102ad50`, matching `origin/main`.
+- Initial local checks were blocked by missing installed dependencies; this is an
+  environment limitation, not evidence that application assertions fail.
+- API mount audit passed with 183 documented paths, 74 mounts and 26 exemptions;
+  it does not establish operation/schema correctness.
+- No production account, database or router has been exercised for this roadmap.
