@@ -198,6 +198,8 @@ const paymentConfigRoutes = require("./routes/paymentConfig");
 const mpesaC2BRoutes = require("./routes/mpesaC2B");
 const mpesaSettingsRoutes = require("./routes/mpesaSettings");
 const smsRoutes = require("./routes/sms");
+const messagingChannelsRoutes = require("./routes/messagingChannels");
+const whatsappWebhookRoutes = require("./routes/whatsappWebhook");
 const paylinkRoutes = require("./routes/paylink");
 const paylinkAdminRoutes = require("./routes/paylinkAdmin");
 const healthDetailRoutes = require("./routes/health");
@@ -296,6 +298,7 @@ app.use("/api/public/hotspot", publicHotspotRoutes);
 app.use("/api/payment/callback", paymentCallbackRoutes);
 app.use("/api/payments/callback", paymentCallbackRoutes);
 app.use("/api/mpesa/c2b", mpesaC2BRoutes);
+app.use("/api/webhooks/whatsapp", whatsappWebhookRoutes);
 app.use("/api/integration", integrationApiRoutes);
 
 // Now mount generic '/api' stacks and protected APIs
@@ -366,6 +369,7 @@ app.use("/api/payment-config", authenticate, attachTenant, paymentConfigRoutes);
 app.use("/api/mpesa-settings", authenticate, attachTenant, mpesaSettingsRoutes);
 // SMS settings/templates (tenant)
 app.use("/api/sms", authenticate, attachTenant, smsRoutes);
+app.use("/api/channels", authenticate, attachTenant, messagingChannelsRoutes);
 // Admin/protected paylink helpers
 app.use("/api/paylink/admin", authenticate, attachTenant, paylinkAdminRoutes);
 

@@ -2317,6 +2317,59 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Ledger entries }
+  /channels/settings:
+    get:
+      summary: Read redacted omnichannel settings (WhatsApp Cloud API, SMTP Email, Advanta, Celcom, HostPinnacle)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Redacted channel configuration }
+    put:
+      summary: Save omnichannel messaging credentials (encrypted at rest)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Settings saved }
+  /channels/whatsapp/send:
+    post:
+      summary: Send a WhatsApp Cloud API text or template message
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: WhatsApp message dispatched }
+  /channels/email/send:
+    post:
+      summary: Send an SMTP email message
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Email dispatched }
+  /channels/sms/send:
+    post:
+      summary: Send SMS through Kenyan SMS adapters (Advanta, Celcom, HostPinnacle)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: SMS dispatched }
+  /webhooks/whatsapp/{tenantSlug}:
+    get:
+      summary: Meta WhatsApp Cloud API webhook verification handshake
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Challenge echoed }
+    post:
+      summary: Inbound WhatsApp self-service command processor (BALANCE, PAY, RECONNECT, SUPPORT)
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Messages processed }
 components:
   securitySchemes:
     bearerAuth:

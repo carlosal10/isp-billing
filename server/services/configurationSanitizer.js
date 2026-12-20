@@ -95,7 +95,7 @@ function sanitizeSmsSettingsInput(input = {}) {
   copyString('defaultLanguage', input.defaultLanguage, { max: 16 });
   copyString('senderId', input.senderId, { max: 64 });
   copyString('autoTemplateType', input.autoTemplateType, { max: 64 });
-  if (['twilio', 'africastalking', 'textsms'].includes(input.primaryProvider)) {
+  if (['twilio', 'africastalking', 'textsms', 'advanta', 'celcom', 'hostpinnacle'].includes(input.primaryProvider)) {
     output.primaryProvider = input.primaryProvider;
   }
 
@@ -110,6 +110,41 @@ function sanitizeSmsSettingsInput(input = {}) {
   copyString('textsms.partnerId', input.textsms?.partnerId, { allowBlank: false, max: 128 });
   copyString('textsms.sender', input.textsms?.sender, { max: 64 });
   copyString('textsms.baseUrl', input.textsms?.baseUrl, { max: 512 });
+
+  copyString('advanta.apiKey', input.advanta?.apiKey, { allowBlank: false });
+  copyString('advanta.partnerId', input.advanta?.partnerId, { allowBlank: false, max: 128 });
+  copyString('advanta.shortcode', input.advanta?.shortcode, { max: 64 });
+  copyString('advanta.baseUrl', input.advanta?.baseUrl, { max: 512 });
+
+  copyString('celcom.apiKey', input.celcom?.apiKey, { allowBlank: false });
+  copyString('celcom.partnerId', input.celcom?.partnerId, { allowBlank: false, max: 128 });
+  copyString('celcom.shortcode', input.celcom?.shortcode, { max: 64 });
+  copyString('celcom.baseUrl', input.celcom?.baseUrl, { max: 512 });
+
+  copyString('hostpinnacle.apiKey', input.hostpinnacle?.apiKey, { allowBlank: false });
+  copyString('hostpinnacle.userId', input.hostpinnacle?.userId, { allowBlank: false, max: 128 });
+  copyString('hostpinnacle.password', input.hostpinnacle?.password, { allowBlank: false });
+  copyString('hostpinnacle.senderId', input.hostpinnacle?.senderId, { max: 64 });
+  copyString('hostpinnacle.baseUrl', input.hostpinnacle?.baseUrl, { max: 512 });
+
+  copyBoolean('whatsapp.enabled', input.whatsapp?.enabled);
+  copyString('whatsapp.phoneNumberId', input.whatsapp?.phoneNumberId, { max: 128 });
+  copyString('whatsapp.businessAccountId', input.whatsapp?.businessAccountId, { max: 128 });
+  copyString('whatsapp.accessToken', input.whatsapp?.accessToken, { allowBlank: false, max: 1024 });
+  copyString('whatsapp.verifyToken', input.whatsapp?.verifyToken, { allowBlank: false, max: 256 });
+  copyString('whatsapp.apiVersion', input.whatsapp?.apiVersion, { max: 32 });
+
+  copyBoolean('email.enabled', input.email?.enabled);
+  copyString('email.host', input.email?.host, { max: 256 });
+  const emailPort = Number(input.email?.port);
+  if (Number.isFinite(emailPort) && emailPort >= 1 && emailPort <= 65535) {
+    output['email.port'] = emailPort;
+  }
+  copyBoolean('email.secure', input.email?.secure);
+  copyString('email.user', input.email?.user, { max: 256 });
+  copyString('email.password', input.email?.password, { allowBlank: false, max: 512 });
+  copyString('email.fromName', input.email?.fromName, { max: 128 });
+  copyString('email.fromEmail', input.email?.fromEmail, { max: 256 });
 
   copyBoolean('schedule.reminder5Days', input.schedule?.reminder5Days);
   copyBoolean('schedule.reminder3Days', input.schedule?.reminder3Days);
@@ -146,6 +181,43 @@ function serializeSmsSettings(value) {
       baseUrl: source.textsms?.baseUrl || '',
       apiKeyConfigured: Boolean(source.textsms?.apiKey),
       partnerIdConfigured: Boolean(source.textsms?.partnerId),
+    },
+    advanta: {
+      shortcode: source.advanta?.shortcode || '',
+      baseUrl: source.advanta?.baseUrl || '',
+      apiKeyConfigured: Boolean(source.advanta?.apiKey),
+      partnerIdConfigured: Boolean(source.advanta?.partnerId),
+    },
+    celcom: {
+      shortcode: source.celcom?.shortcode || '',
+      baseUrl: source.celcom?.baseUrl || '',
+      apiKeyConfigured: Boolean(source.celcom?.apiKey),
+      partnerIdConfigured: Boolean(source.celcom?.partnerId),
+    },
+    hostpinnacle: {
+      senderId: source.hostpinnacle?.senderId || '',
+      baseUrl: source.hostpinnacle?.baseUrl || '',
+      apiKeyConfigured: Boolean(source.hostpinnacle?.apiKey),
+      userIdConfigured: Boolean(source.hostpinnacle?.userId),
+      passwordConfigured: Boolean(source.hostpinnacle?.password),
+    },
+    whatsapp: {
+      enabled: source.whatsapp?.enabled === true,
+      phoneNumberId: source.whatsapp?.phoneNumberId || '',
+      businessAccountId: source.whatsapp?.businessAccountId || '',
+      apiVersion: source.whatsapp?.apiVersion || 'v21.0',
+      accessTokenConfigured: Boolean(source.whatsapp?.accessToken),
+      verifyTokenConfigured: Boolean(source.whatsapp?.verifyToken),
+    },
+    email: {
+      enabled: source.email?.enabled === true,
+      host: source.email?.host || '',
+      port: Number(source.email?.port ?? 587),
+      secure: source.email?.secure === true,
+      user: source.email?.user || '',
+      fromName: source.email?.fromName || '',
+      fromEmail: source.email?.fromEmail || '',
+      passwordConfigured: Boolean(source.email?.password),
     },
     schedule: {
       reminder5Days: source.schedule?.reminder5Days !== false,

@@ -31,6 +31,10 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
   'USE /api/payments/callback': { access: 'provider-callback', reason: 'M-Pesa callback canonical path.' },
   'USE /api/payment/stripe': { access: 'provider-callback', reason: 'Stripe webhook receiver.' },
   'USE /api/mpesa/c2b': { access: 'provider-callback', reason: 'M-Pesa C2B webhook receiver.' },
+  'USE /api/webhooks/whatsapp': {
+    access: 'provider-callback',
+    reason: 'Meta WhatsApp Cloud API verification and inbound self-service message webhook.',
+  },
   'USE /api/integration': {
     access: 'api-key-auth',
     reason: 'Integration API is guarded by API key middleware inside the route module.',
@@ -275,6 +279,16 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     file: 'server/routes/resellers.js',
     requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
     reason: 'Reseller float wallet and voucher batch issuance must be owner/admin only.',
+  },
+  {
+    file: 'server/routes/messagingChannels.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))", 'serializeSmsSettings'],
+    reason: 'Omnichannel messaging credentials must be owner/admin only and redacted in responses.',
+  },
+  {
+    file: 'server/routes/whatsappWebhook.js',
+    requiredSnippets: ["router.post('/:tenantSlug', paymentInitiationLimiter"],
+    reason: 'Public WhatsApp inbound webhook must be rate-limited.',
   },
 ]);
 

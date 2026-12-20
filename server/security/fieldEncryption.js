@@ -17,6 +17,16 @@ const SMS_SECRET_PATHS = Object.freeze([
   'africastalking.username',
   'textsms.apiKey',
   'textsms.partnerId',
+  'advanta.apiKey',
+  'advanta.partnerId',
+  'celcom.apiKey',
+  'celcom.partnerId',
+  'hostpinnacle.apiKey',
+  'hostpinnacle.userId',
+  'hostpinnacle.password',
+  'whatsapp.accessToken',
+  'whatsapp.verifyToken',
+  'email.password',
 ]);
 
 function decodeKeyMaterial(value) {
