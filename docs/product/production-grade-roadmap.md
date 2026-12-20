@@ -19,7 +19,7 @@ this document tracks executable batches and their acceptance evidence.
 | ID | Priority | Work | Acceptance / exit evidence | Status |
 | --- | --- | --- | --- | --- |
 | F01 | P0 | Restore reproducible local verification | Clean lockfile install; current server/client/build and applicable contract gates recorded | In progress |
-| F02 | P0 | Separate public hotspot and staff administration routes | Direct loads and client-side navigation preserve public links and reach staff setup; payment routes remain isolated | Planned |
+| F02 | P0 | Separate public hotspot and staff administration routes | Direct loads and client-side navigation preserve public links and reach staff setup; payment routes remain isolated | Implemented; 5 routing regressions pass |
 | F03 | P0 | Reject unverified tax acknowledgements | Missing live endpoint, rejected result, missing receipt/signature cannot report submission; simulations explicitly identified and excluded from verified counts | Planned |
 | F04 | P0 | Enforce release promotion gates | Full CI required by hosting configuration; failed check blocks release; exact deployed revision verified | Planned; hosting settings require inspection |
 | F05 | P0 | Accept deployed payment-to-access journey | Dedicated subscriber completes payment, activation, expiry, suspension and renewal; interruption/recovery and cleanup verified on supported router/provider | Live acceptance required |
@@ -72,3 +72,6 @@ reconciliation, not blind retries. Preserve financial evidence during recovery.
 - API mount audit passed with 183 documented paths, 74 mounts and 26 exemptions;
   it does not establish operation/schema correctness.
 - No production account, database or router has been exercised for this roadmap.
+- F02: `/network/hotspot` is the staff route; existing public URLs are preserved.
+  One BrowserRouter and reactive location selection cover direct entry and
+  client-side transitions. `npm test -- src/App.test.jsx`: 5 tests passed.

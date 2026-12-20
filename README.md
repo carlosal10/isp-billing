@@ -11,7 +11,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 
 ## Key Entry Points
 
-- Frontend app shell: `src/App.js`
+- Frontend app shell: `src/App.jsx`
 - Main dashboard: `src/pages/Dashboard.jsx`
 - Backend server: `server/App.js`
 - API contract snapshot: `docs/openapi.yaml`
@@ -19,6 +19,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 ## Product And Design Planning
 
 - Market-readiness phases and release gates: `docs/product/market-readiness-roadmap.md`
+- Production delivery backlog and current batch evidence: `docs/product/production-grade-roadmap.md`
 - Engineering delivery and release workflow: `docs/product/delivery-workflow.md`
 - Phase 1 security implementation status and deployment sequence: `docs/product/phase-1-security-status.md`
 - UI direction, tokens, interaction rules, and accessibility baseline: `docs/design/ui-foundations.md`
@@ -26,7 +27,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 ## Development Notes
 
 - `npm start` runs the React client
-- `npm test -- --watch=false` runs the current frontend test suite
+- `npm test` runs the current frontend test suite
 - `npm run test:server` runs the finance and backend unit tests
 - `npm run build` creates a production client build
 - `npm run start:server` starts the Express/Socket.IO API from `server/App.js`
@@ -47,6 +48,11 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 - Customer privacy exports and anonymization plans are available to owner/admin users under `/api/customers/:id/privacy/*`
 
 ## Billing And Finance
+
+Staff hotspot administration lives at `/network/hotspot`. Public captive portal
+links remain `/hotspot` and `/hotspot/:tenantSlug`, including for signed-in staff.
+Route transitions use the active React Router location so public and staff
+experiences remain correct without a page reload.
 
 - Payments now settle against invoices first, then customer credit balances
 - The finance core persists invoice allocations, credit notes, and ledger entries for auditability

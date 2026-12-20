@@ -44,7 +44,7 @@ const navigationGroups = [
     items: [
       { to: "/routers", label: "Routers", icon: MdRouter },
       { to: "/pppoe", label: "PPPoE", icon: MdLan },
-      { to: "/hotspot", label: "Hotspot", icon: FaWifi },
+      { to: "/network/hotspot", label: "Hotspot", icon: FaWifi },
       { to: "/static-ip", label: "Static IP", icon: MdSecurity },
       { to: "/mikrotik/connect", label: "Connect router", icon: MdCable },
       { to: "/mikrotik/terminal", label: "Terminal", icon: MdTerminal },
