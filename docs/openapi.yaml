@@ -2230,6 +2230,43 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: STK push initiated or free access granted }
+  /import/mikrotik/preview:
+    post:
+      summary: Read-only scan of MikroTik PPPoE secrets, profiles, and simple queues for zero-downtime import preview
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Discovered subscribers and plan mapping suggestions }
+        '403': { description: Insufficient role }
+  /import/mikrotik/commit:
+    post:
+      summary: Import selected MikroTik subscribers as Customers and linked NetworkAssignments with zero router writes
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Import summary }
+        '403': { description: Insufficient role }
+  /import/csv/preview:
+    post:
+      summary: Validate a bulk subscriber CSV and detect duplicates before import
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Row-by-row validation preview }
+  /import/csv/commit:
+    post:
+      summary: Import validated CSV subscribers into tenant Customers and optional linked NetworkAssignments
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: CSV import summary }
+  /import/csv/template:
+    get:
+      summary: Download starter CSV template for bulk subscriber import
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: CSV template file }
 components:
   securitySchemes:
     bearerAuth:

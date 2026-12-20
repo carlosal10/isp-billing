@@ -266,6 +266,11 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     ],
     reason: 'Voucher batch and promo code mutations must be owner/admin only.',
   },
+  {
+    file: 'server/routes/subscriberImport.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'Bulk MikroTik and CSV subscriber imports must be owner/admin only.',
+  },
 ]);
 
 function normalizePath(value = '') {
