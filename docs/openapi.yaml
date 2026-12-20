@@ -2267,6 +2267,56 @@ paths:
         - bearerAuth: []
       responses:
         '200': { description: CSV template file }
+  /resellers:
+    get:
+      summary: List hotspot/ISP resellers and their prepaid float balances
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Reseller list }
+    post:
+      summary: Create a new reseller / hotspot agent
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Reseller created }
+  /resellers/{id}/topup:
+    post:
+      summary: Credit a reseller's prepaid float wallet and record a ledger entry
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Float credited }
+  /resellers/{id}/vouchers/purchase:
+    post:
+      summary: Debit a reseller's float wallet (net of commission) and issue a prepaid voucher batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Voucher batch issued }
+        '402': { description: Insufficient reseller float balance }
+  /resellers/{id}/ledger:
+    get:
+      summary: List reseller float wallet ledger entries
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Ledger entries }
 components:
   securitySchemes:
     bearerAuth:

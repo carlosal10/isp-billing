@@ -13,16 +13,27 @@ const TenantSchema = new mongoose.Schema(
   // available IP addresses here. When creating a new static customer without
   // specifying an IP, the system will allocate the next free IP from this
   // pool. IP addresses should be strings (e.g. "192.168.10.10").
-  staticIpPool: {
-    type: [String],
-    default: [],
-    validate: {
-      validator: function (arr) {
-        return Array.isArray(arr) && arr.every((item) => typeof item === 'string');
+    staticIpPool: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: function (arr) {
+          return Array.isArray(arr) && arr.every((item) => typeof item === 'string');
+        },
+        message: 'staticIpPool must be an array of strings',
       },
-      message: 'staticIpPool must be an array of strings',
     },
-  },
+    branding: {
+      logoUrl: { type: String, trim: true, default: '' },
+      primaryColor: { type: String, trim: true, default: '#0f766e' },
+      accentColor: { type: String, trim: true, default: '#0284c7' },
+      supportPhone: { type: String, trim: true, default: '' },
+      supportWhatsapp: { type: String, trim: true, default: '' },
+      supportEmail: { type: String, trim: true, default: '' },
+      customDomain: { type: String, trim: true, lowercase: true, default: '' },
+      portalWelcome: { type: String, trim: true, default: '' },
+      receiptFooter: { type: String, trim: true, default: '' },
+    },
   },
   { timestamps: true }
 );

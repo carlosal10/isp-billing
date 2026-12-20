@@ -271,6 +271,11 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
     reason: 'Bulk MikroTik and CSV subscriber imports must be owner/admin only.',
   },
+  {
+    file: 'server/routes/resellers.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'Reseller float wallet and voucher batch issuance must be owner/admin only.',
+  },
 ]);
 
 function normalizePath(value = '') {

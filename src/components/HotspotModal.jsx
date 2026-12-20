@@ -8,6 +8,7 @@ import { RiDeleteBinLine } from "react-icons/ri";
 import "./HotspotModal.css";
 import { api } from "../lib/apiClient";
 import HotspotVouchersPanel from "./hotspot/HotspotVouchersPanel";
+import ResellerPanel from "./resellers/ResellerPanel";
 
 
 export default function HotspotModal({ isOpen = false, onClose, standalone = false }) {
@@ -138,10 +139,19 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
           >
             Vouchers, Promos &amp; Captive Kit
           </button>
+          <button
+            type="button"
+            className={activeTab === "resellers" ? "btn-primary" : "btn-secondary"}
+            onClick={() => setActiveTab("resellers")}
+          >
+            Resellers &amp; Agents
+          </button>
         </div>
 
         {activeTab === "vouchers" ? (
           <HotspotVouchersPanel plans={plans} />
+        ) : activeTab === "resellers" ? (
+          <ResellerPanel plans={plans} />
         ) : (
         <>
         {msg && <p className="status-msg">{msg}</p>}

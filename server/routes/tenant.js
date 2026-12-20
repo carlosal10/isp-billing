@@ -6,6 +6,7 @@ const {
   getLegacyStaticIpPool,
   isValidIPv4,
 } = require('../utils/staticIpPool');
+const { requireRole } = require('../middleware/requireRole');
 const router = express.Router();
 
 // GET /api/tenant/me - current tenant info from req.tenantId
@@ -28,7 +29,18 @@ router.get("/me", async (req, res) => {
       name: t?.name || "",
       subdomain: t?.subdomain ?? null,
       accountPrefix: t?.accountPrefix || "",
-      staticIpPool
+      staticIpPool,
+      branding: {
+        logoUrl: t?.branding?.logoUrl || "",
+        primaryColor: t?.branding?.primaryColor || "#0f766e",
+        accentColor: t?.branding?.accentColor || "#0284c7",
+        supportPhone: t?.branding?.supportPhone || "",
+        supportWhatsapp: t?.branding?.supportWhatsapp || "",
+        supportEmail: t?.branding?.supportEmail || "",
+        customDomain: t?.branding?.customDomain || "",
+        portalWelcome: t?.branding?.portalWelcome || "",
+        receiptFooter: t?.branding?.receiptFooter || "",
+      },
     });
   } catch {
     return res.status(500).json({ ok:false, error:"Failed to load tenant" });
@@ -121,6 +133,39 @@ router.put('/static/ip-pool', async (req, res) => {
     });
   } catch (e) {
     return res.status(500).json({ ok: false, error: 'Failed to save static IP pool' });
+  }
+});
+
+// ---- White-label tenant branding ----
+// PUT /api/tenant/branding
+router.put('/branding', requireRole('owner', 'admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const hexColor = (v, fallback) =>
+      /^#[0-9a-fA-F]{3,8}$/.test(String(v || '').trim()) ? String(v).trim() : fallback;
+    const clean = (v, max = 300) => String(v || '').trim().slice(0, max);
+
+    const branding = {
+      logoUrl: clean(body.logoUrl, 500),
+      primaryColor: hexColor(body.primaryColor, '#0f766e'),
+      accentColor: hexColor(body.accentColor, '#0284c7'),
+      supportPhone: clean(body.supportPhone, 40),
+      supportWhatsapp: clean(body.supportWhatsapp, 40),
+      supportEmail: clean(body.supportEmail, 120),
+      customDomain: clean(body.customDomain, 160).toLowerCase(),
+      portalWelcome: clean(body.portalWelcome, 300),
+      receiptFooter: clean(body.receiptFooter, 300),
+    };
+
+    const updated = await Tenant.findByIdAndUpdate(
+      req.tenantId,
+      { $set: { branding } },
+      { new: true }
+    ).lean();
+
+    return res.json({ ok: true, branding: updated?.branding || branding });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Failed to save tenant branding' });
   }
 });
 

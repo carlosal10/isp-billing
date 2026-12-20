@@ -30,6 +30,21 @@ export default function AccountSettings() {
   const [poolMsg, setPoolMsg] = useState("");
   const [savingPool, setSavingPool] = useState(false);
 
+  // White-label branding
+  const [branding, setBranding] = useState({
+    logoUrl: "",
+    primaryColor: "#0f766e",
+    accentColor: "#0284c7",
+    supportPhone: "",
+    supportWhatsapp: "",
+    supportEmail: "",
+    customDomain: "",
+    portalWelcome: "",
+    receiptFooter: "",
+  });
+  const [brandingMsg, setBrandingMsg] = useState("");
+  const [savingBranding, setSavingBranding] = useState(false);
+
   async function saveProfile(e) {
     e.preventDefault();
     setMsgEmail("");
@@ -73,6 +88,9 @@ export default function AccountSettings() {
         setPrefix(data?.accountPrefix || "");
         const list = Array.isArray(data?.staticIpPool) ? data.staticIpPool : [];
         setPoolText(list.join("\n"));
+        if (data?.branding) {
+          setBranding((prev) => ({ ...prev, ...data.branding }));
+        }
         setSubMsg("");
       } catch (e) {
         setSubMsg(e?.message || "Failed to load tenant");
@@ -80,6 +98,20 @@ export default function AccountSettings() {
     }
     loadTenant();
   }, []);
+
+  async function saveBranding(e) {
+    e.preventDefault();
+    setSavingBranding(true);
+    setBrandingMsg("");
+    try {
+      await api.put("/tenant/branding", branding);
+      setBrandingMsg("Branding saved.");
+    } catch (e) {
+      setBrandingMsg(`Failed: ${e?.response?.data?.error || e?.message || "Save error"}`);
+    } finally {
+      setSavingBranding(false);
+    }
+  }
 
   async function saveSubdomain(e) {
     e.preventDefault();
@@ -170,6 +202,93 @@ export default function AccountSettings() {
         <button type="submit">Save prefix</button>
         {prefixMsg && (
           <div className="helper-text" style={{ color: prefixMsg.startsWith('Failed') ? '#ef4444' : '#16a34a' }}>{prefixMsg}</div>
+        )}
+      </form>
+
+      <form onSubmit={saveBranding} className="space-y-3" aria-label="White-Label Branding">
+        <h3 style={{ margin: 0 }}>White-Label Branding</h3>
+        <p className="helper-text">
+          Customize how your ISP appears on the Hotspot Captive Portal, Customer Portal, PayLinks, and printed vouchers/receipts.
+        </p>
+        <Field label="Logo URL">
+          <input
+            type="url"
+            value={branding.logoUrl}
+            onChange={(e) => setBranding((b) => ({ ...b, logoUrl: e.target.value }))}
+            placeholder="https://cdn.example.com/logo.png"
+          />
+        </Field>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <Field label="Primary Color">
+            <input
+              type="color"
+              value={branding.primaryColor}
+              onChange={(e) => setBranding((b) => ({ ...b, primaryColor: e.target.value }))}
+            />
+          </Field>
+          <Field label="Accent Color">
+            <input
+              type="color"
+              value={branding.accentColor}
+              onChange={(e) => setBranding((b) => ({ ...b, accentColor: e.target.value }))}
+            />
+          </Field>
+        </div>
+        <Field label="Support Phone">
+          <input
+            type="tel"
+            value={branding.supportPhone}
+            onChange={(e) => setBranding((b) => ({ ...b, supportPhone: e.target.value }))}
+            placeholder="+254700123456"
+          />
+        </Field>
+        <Field label="Support WhatsApp">
+          <input
+            type="tel"
+            value={branding.supportWhatsapp}
+            onChange={(e) => setBranding((b) => ({ ...b, supportWhatsapp: e.target.value }))}
+            placeholder="+254700123456"
+          />
+        </Field>
+        <Field label="Support Email">
+          <input
+            type="email"
+            value={branding.supportEmail}
+            onChange={(e) => setBranding((b) => ({ ...b, supportEmail: e.target.value }))}
+            placeholder="support@yourisp.co.ke"
+          />
+        </Field>
+        <Field label="Custom Domain (optional)">
+          <input
+            type="text"
+            value={branding.customDomain}
+            onChange={(e) => setBranding((b) => ({ ...b, customDomain: e.target.value.toLowerCase() }))}
+            placeholder="portal.yourisp.co.ke"
+          />
+        </Field>
+        <Field label="Portal Welcome Message">
+          <input
+            type="text"
+            value={branding.portalWelcome}
+            onChange={(e) => setBranding((b) => ({ ...b, portalWelcome: e.target.value }))}
+            placeholder="Fast, reliable fiber & Wi-Fi."
+          />
+        </Field>
+        <Field label="Receipt / Invoice Footer">
+          <input
+            type="text"
+            value={branding.receiptFooter}
+            onChange={(e) => setBranding((b) => ({ ...b, receiptFooter: e.target.value }))}
+            placeholder="Thank you for choosing our network."
+          />
+        </Field>
+        <button type="submit" disabled={savingBranding}>
+          {savingBranding ? "Saving…" : "Save branding"}
+        </button>
+        {brandingMsg && (
+          <div className="helper-text" style={{ color: brandingMsg.startsWith("Failed") ? "#ef4444" : "#16a34a" }}>
+            {brandingMsg}
+          </div>
         )}
       </form>
 
