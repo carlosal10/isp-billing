@@ -7,6 +7,7 @@ const customerSchema = new mongoose.Schema({
   email: String,
   phone: String,
   address: String,
+  kraPin: { type: String, trim: true, uppercase: true, default: '' },
   routerIp: { type: String, default: null },
   status: { type: String, default: 'active' },
   networkWorkflowVersion: { type: Number, default: 1 },

@@ -78,6 +78,25 @@ const invoiceSchema = new mongoose.Schema(
     subtotal: { type: Number, default: 0, min: 0 },
     discountTotal: { type: Number, default: 0, min: 0 },
     taxTotal: { type: Number, default: 0, min: 0 },
+    taxBreakdown: {
+      taxableAmount: { type: Number, default: 0, min: 0 },
+      vatRatePercent: { type: Number, default: 0, min: 0 },
+      pricingMode: { type: String, enum: ['inclusive', 'exclusive'], default: 'inclusive' },
+      supplierKraPin: { type: String, trim: true, uppercase: true, default: '' },
+      customerKraPin: { type: String, trim: true, uppercase: true, default: '' },
+    },
+    etims: {
+      status: {
+        type: String,
+        enum: ['not_submitted', 'submitted', 'failed'],
+        default: 'not_submitted',
+      },
+      cuInvoiceNumber: { type: String, trim: true, default: '' },
+      receiptSignature: { type: String, trim: true, default: '' },
+      qrUrl: { type: String, trim: true, default: '' },
+      submittedAt: { type: Date, default: null },
+      lastError: { type: String, trim: true, default: '' },
+    },
     total: { type: Number, default: 0, min: 0 },
     amountPaid: { type: Number, default: 0, min: 0 },
     amountCredited: { type: Number, default: 0, min: 0 },
@@ -135,10 +154,13 @@ invoiceSchema.pre('validate', function normalizeInvoice() {
   }
 
   const subtotalFromLines = roundMoney(items.reduce((sum, item) => sum + Number(item.amount || 0), 0));
-  this.subtotal = subtotalFromLines;
+  const isInclusiveTax = this.taxBreakdown?.pricingMode === 'inclusive' && Number(this.taxTotal || 0) > 0;
+  this.subtotal = isInclusiveTax ? roundMoney(Math.max(0, subtotalFromLines - Number(this.taxTotal || 0))) : subtotalFromLines;
   this.discountTotal = roundMoney(this.discountTotal);
   this.taxTotal = roundMoney(this.taxTotal);
-  this.total = roundMoney(subtotalFromLines - this.discountTotal + this.taxTotal);
+  this.total = isInclusiveTax
+    ? roundMoney(subtotalFromLines - this.discountTotal)
+    : roundMoney(subtotalFromLines - this.discountTotal + this.taxTotal);
   this.amountPaid = roundMoney(this.amountPaid);
   this.amountCredited = roundMoney(this.amountCredited);
   this.balanceDue = roundMoney(Math.max(0, this.total - this.amountPaid - this.amountCredited));

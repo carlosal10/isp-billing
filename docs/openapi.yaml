@@ -2370,6 +2370,45 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Messages processed }
+  /tax/profile:
+    get:
+      summary: Read tenant KRA PIN, VAT settings, and redacted eTIMS configuration
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Tax profile }
+    put:
+      summary: Update tenant KRA PIN, 16% VAT mode, and encrypted eTIMS OSCU/VSCU settings
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Tax profile saved }
+  /tax/calculate:
+    post:
+      summary: Calculate KRA VAT inclusive/exclusive breakdown
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: VAT breakdown }
+  /tax/invoices/{id}/etims/submit:
+    post:
+      summary: Submit an invoice to KRA eTIMS (sandbox, OSCU, or VSCU) and persist CU invoice number and QR URL
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Invoice signed by eTIMS }
+  /tax/summary:
+    get:
+      summary: Generate KRA iTax VAT3 period return summary
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: VAT return summary }
 components:
   securitySchemes:
     bearerAuth:

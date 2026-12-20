@@ -290,6 +290,16 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     requiredSnippets: ["router.post('/:tenantSlug', paymentInitiationLimiter"],
     reason: 'Public WhatsApp inbound webhook must be rate-limited.',
   },
+  {
+    file: 'server/routes/taxCompliance.js',
+    requiredSnippets: ["router.use(requireRole('owner', 'admin'))"],
+    reason: 'KRA VAT and eTIMS configuration and submissions must be owner/admin only.',
+  },
+  {
+    file: 'server/models/Tenant.js',
+    requiredSnippets: ['etimsApiKey: { type: String, set: encryptField, select: false }'],
+    reason: 'Tenant eTIMS API keys must be encrypted at rest and excluded from default queries.',
+  },
 ]);
 
 function normalizePath(value = '') {

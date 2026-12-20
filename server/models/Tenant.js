@@ -1,6 +1,7 @@
 // server/models/Tenant.js
 
 const mongoose = require("mongoose");
+const { encryptField } = require("../security/fieldEncryption");
 const TenantSchema = new mongoose.Schema(
   {
     name: { type: String, unique: true, required: true, index: true },
@@ -33,6 +34,18 @@ const TenantSchema = new mongoose.Schema(
       customDomain: { type: String, trim: true, lowercase: true, default: '' },
       portalWelcome: { type: String, trim: true, default: '' },
       receiptFooter: { type: String, trim: true, default: '' },
+    },
+    taxProfile: {
+      kraPin: { type: String, trim: true, uppercase: true, default: '' },
+      vatEnabled: { type: Boolean, default: false },
+      vatRatePercent: { type: Number, default: 16, min: 0, max: 100 },
+      pricingMode: { type: String, enum: ['inclusive', 'exclusive'], default: 'inclusive' },
+      etimsEnabled: { type: Boolean, default: false },
+      etimsMode: { type: String, enum: ['sandbox', 'oscu', 'vscu'], default: 'sandbox' },
+      etimsEndpoint: { type: String, trim: true, default: '' },
+      etimsBranchId: { type: String, trim: true, default: '00' },
+      etimsDeviceSerial: { type: String, trim: true, default: '' },
+      etimsApiKey: { type: String, set: encryptField, select: false },
     },
   },
   { timestamps: true }

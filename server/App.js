@@ -160,6 +160,7 @@ const fupPoliciesRoutes = require("./routes/fupPolicies");
 const wireguardRoutes = require("./routes/wireguard");
 const subscriberImportRoutes = require("./routes/subscriberImport");
 const resellersRoutes = require("./routes/resellers");
+const taxComplianceRoutes = require("./routes/taxCompliance");
 const statsRoutes = require("./routes/Stats");
 
 // Auth (HYBRID SPLIT)
@@ -327,6 +328,7 @@ app.use("/api/network/fup-policies", authenticate, attachTenant, fupPoliciesRout
 app.use("/api/network/wireguard", authenticate, attachTenant, wireguardRoutes);
 app.use("/api/import", authenticate, attachTenant, subscriberImportRoutes);
 app.use("/api/resellers", authenticate, attachTenant, resellersRoutes);
+app.use("/api/tax", authenticate, attachTenant, taxComplianceRoutes);
 app.use("/api/stats", authenticate, attachTenant, statsRoutes);
 app.use("/api/tenant", authenticate, attachTenant, tenantRoutes);
 app.use("/api/account", authenticate, attachTenant, accountRoutes);
