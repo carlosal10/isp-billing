@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
-import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { GiHamburgerMenu } from "react-icons/gi";
 import "./App.css";
 import "./theme.css";
@@ -54,6 +54,11 @@ function RouteFallback() {
 }
 
 export default function App() {
+  return <Router><AppRoutes /></Router>;
+}
+
+function AppRoutes() {
+  const { pathname } = useLocation();
   const { isAuthed, authMode, role } = useAuth();
   const isPlatformAdmin = role === "platform-admin" || authMode === "platform";
   const isCustomerPortal = role === "customer" || authMode === "customer";
@@ -74,25 +79,25 @@ export default function App() {
 
   const toggleSidebar = () => setSidebarOpen((open) => !open);
   const isPayRoute =
-    typeof window !== "undefined" && /^\/pay(?:\/|$)/.test(window.location.pathname);
+    /^\/pay(?:\/|$)/.test(pathname);
   if (isPayRoute) {
     return (
-      <Router>
+      <>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/pay" element={<PayLink />} />
             <Route path="*" element={<Navigate to="/pay" replace />} />
           </Routes>
         </Suspense>
-      </Router>
+      </>
     );
   }
 
   const isPublicHotspotRoute =
-    typeof window !== "undefined" && /^\/hotspot(?:\/|$)/.test(window.location.pathname);
+    /^\/hotspot(?:\/|$)/.test(pathname);
   if (isPublicHotspotRoute) {
     return (
-      <Router>
+      <>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/hotspot/:tenantSlug" element={<HotspotPortal />} />
@@ -100,13 +105,13 @@ export default function App() {
             <Route path="*" element={<HotspotPortal />} />
           </Routes>
         </Suspense>
-      </Router>
+      </>
     );
   }
 
   if (!isAuthed) {
     return (
-      <Router>
+      <>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/pay" element={<PayLink />} />
@@ -124,12 +129,12 @@ export default function App() {
             <Route path="*" element={<Landing />} />
           </Routes>
         </Suspense>
-      </Router>
+      </>
     );
   }
 
   return (
-    <Router>
+    <>
       <div className={`app-container ${sidebarOpen ? "sidebar-open" : ""}`}>
         {!isCustomerPortal ? (
           <button
@@ -198,7 +203,7 @@ export default function App() {
                   <Route path="/customers" element={<ClientsModal standalone />} />
                   <Route path="/plans" element={<SubscriptionPlansModal standalone />} />
                   <Route path="/pppoe" element={<PppoeSetupModal standalone />} />
-                  <Route path="/hotspot" element={<HotspotSetupModal standalone />} />
+                  <Route path="/network/hotspot" element={<HotspotSetupModal standalone />} />
                   <Route path="/payments" element={<PaymentsModal standalone />} />
                   <Route path="/finance-recovery" element={<FinanceRecovery />} />
                   <Route path="/payment-settings" element={<PaymentIntegrationModal standalone />} />
@@ -215,6 +220,6 @@ export default function App() {
           </Suspense>
         </div>
       </div>
-    </Router>
+    </>
   );
 }

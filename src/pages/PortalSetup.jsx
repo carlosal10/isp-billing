@@ -11,7 +11,10 @@ export default function PortalSetup() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const field = (name) => ({ value: form[name], onChange: e => setForm({ ...form, [name]: e.target.value }) });
+  const field = (name) => ({ value: form[name], onChange: e => {
+    const value = e.target.value;
+    setForm(current => ({ ...current, [name]: value }));
+  } });
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError('');
     try {

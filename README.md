@@ -11,7 +11,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 
 ## Key Entry Points
 
-- Frontend app shell: `src/App.js`
+- Frontend app shell: `src/App.jsx`
 - Main dashboard: `src/pages/Dashboard.jsx`
 - Backend server: `server/App.js`
 - API contract snapshot: `docs/openapi.yaml`
@@ -19,6 +19,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 ## Product And Design Planning
 
 - Market-readiness phases and release gates: `docs/product/market-readiness-roadmap.md`
+- Production delivery backlog and current batch evidence: `docs/product/production-grade-roadmap.md`
 - Engineering delivery and release workflow: `docs/product/delivery-workflow.md`
 - Phase 1 security implementation status and deployment sequence: `docs/product/phase-1-security-status.md`
 - UI direction, tokens, interaction rules, and accessibility baseline: `docs/design/ui-foundations.md`
@@ -26,7 +27,7 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 ## Development Notes
 
 - `npm start` runs the React client
-- `npm test -- --watch=false` runs the current frontend test suite
+- `npm test` runs the current frontend test suite
 - `npm run test:server` runs the finance and backend unit tests
 - `npm run build` creates a production client build
 - `npm run start:server` starts the Express/Socket.IO API from `server/App.js`
@@ -45,6 +46,20 @@ Multi-tenant ISP billing and network operations platform for managing customers,
 - Deployment topology and release steps are documented in `docs/runbooks/deployment.md`
 - Privacy redaction, masking, and retention policy controls are documented in `docs/runbooks/privacy-compliance.md`
 - Customer privacy exports and anonymization plans are available to owner/admin users under `/api/customers/:id/privacy/*`
+
+## Application Routes
+
+Staff hotspot administration lives at `/network/hotspot`. Public captive portal
+links remain `/hotspot` and `/hotspot/:tenantSlug`, including for signed-in staff.
+Route transitions use the active React Router location so public and staff
+experiences remain correct without a page reload.
+
+Browser acceptance (`npm run test:browser`) builds the current frontend with
+same-origin `/api` before starting a disposable database and server. This prevents
+local API URL settings or an old build from directing test requests to another
+deployment. On machines with a cached MongoDB binary, set `MONGOMS_SYSTEM_BINARY`
+and its matching `MONGOMS_VERSION`; set `MONGOMS_DISABLE_POSTINSTALL=1` during
+dependency installation to skip an unnecessary MongoDB download.
 
 ## Billing And Finance
 
