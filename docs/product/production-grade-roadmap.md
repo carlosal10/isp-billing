@@ -137,3 +137,38 @@ reconciliation, not blind retries. Preserve financial evidence during recovery.
 - Production secret values were not read, generated, replaced or published.
   The deployment runbook describes restoring existing encryption keys, JWT
   session invalidation and correcting manually configured Render settings.
+
+## 23 December 2026: CI recovery and dependency maintenance
+
+- The first Linux client run passed 15 browser journeys and exposed a portal
+  enrollment failure. Its saved snapshot showed the workspace field empty after
+  account entry. PortalSetup now uses functional state updates so batched edits
+  preserve workspace/account and code/PIN values. A regression fails on the old
+  updater and passes on the replacement. The browser scenario also asserts the
+  challenge HTTP status and response shape for actionable failure evidence.
+- Dependency advisories updated since the prior baseline blocked the next CI
+  audit. Maintained fixes were selected without `npm audit fix --force` or a
+  cross-major transitive override:
+
+| Dependency | Previous resolved copy | Replacement | Scope |
+| --- | --- | --- | --- |
+| axios | 1.20.0 | 1.21.0 | Browser API client and backend provider requests |
+| jsdom / parse5 | 26.1.0 / 7.3.0 | 27.4.0 / 8.1.1 | Frontend test environment; omitted from production API install |
+| semver | 6.3.1 and 7.8.5 | 6.3.2 and 7.8.6 | Babel tooling and runtime/test transitive dependencies; existing major lines retained |
+
+Advisory sources: [Axios GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc),
+[parse5 GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84),
+and [semver GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+
+- A clean disposable checkout passed the dependency audit with zero reported
+  vulnerabilities, 257 server tests, 40 integration tests, 64 frontend tests and
+  the production build. Focused isolated before/after probes exercised the
+  affected Axios cleanup and HTML parsing boundaries alongside ordinary inputs;
+  these establish library behaviour, not production attack-path reachability.
+- The DOM upgrade required a focused async test lookup for the platform queue's
+  claim button; visibility, action and API assertions remain in place.
+- All resolved dependency downloads remain on the npm registry. Package and
+  lockfile changes stay together; CI's dependency gate remains enabled.
+- PR #19 contains the branch work and its current remote CI evidence. This is a
+  checkout repair; production acceptance still requires the corrected revision,
+  Render settings and original encryption keyring described in the runbook.
