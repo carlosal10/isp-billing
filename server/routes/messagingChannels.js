@@ -2,6 +2,7 @@
 
 const express = require('express');
 const router = express.Router();
+const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
 const { requireRole } = require('../middleware/requireRole');
 const SmsSettings = require('../models/SmsSettings');
 const {
@@ -13,7 +14,7 @@ const {
   sendCelcomSms,
   sendHostPinnacleSms,
   sendWhatsAppMessage,
-  sendEmailMessage,
+  sendTenantEmail,
   loadDecryptedChannelSettings,
 } = require('../services/omnichannelMessagingService');
 
@@ -46,7 +47,7 @@ router.put('/settings', async (req, res) => {
   }
 });
 
-router.post('/whatsapp/send', async (req, res) => {
+router.post('/whatsapp/send', paymentInitiationLimiter, async (req, res) => {
   try {
     const settings = await loadDecryptedChannelSettings(req.tenantId);
     if (!settings?.whatsapp?.enabled) {
@@ -68,32 +69,17 @@ router.post('/whatsapp/send', async (req, res) => {
   }
 });
 
-router.post('/email/send', async (req, res) => {
+router.post('/email/send', paymentInitiationLimiter, async (req, res) => {
   try {
     const settings = await loadDecryptedChannelSettings(req.tenantId);
-    if (!settings?.email?.enabled) {
-      return res.status(400).json({ error: 'SMTP Email channel is disabled.' });
-    }
-    const result = await sendEmailMessage({
-      host: settings.email.host,
-      port: settings.email.port,
-      secure: settings.email.secure,
-      user: settings.email.user,
-      password: settings.email.password,
-      fromName: settings.email.fromName,
-      fromEmail: settings.email.fromEmail,
-      to: req.body?.to,
-      subject: req.body?.subject,
-      text: req.body?.text,
-      html: req.body?.html,
-    });
+    const result = await sendTenantEmail({settings:settings?.email,to:req.body?.to,subject:req.body?.subject,text:req.body?.text,html:req.body?.html});
     return res.json({ ok: true, result });
   } catch (err) {
     return sendErr(res, err, 'Failed to send email');
   }
 });
 
-router.post('/sms/send', async (req, res) => {
+router.post('/sms/send', paymentInitiationLimiter, async (req, res) => {
   try {
     const settings = await loadDecryptedChannelSettings(req.tenantId);
     if (!settings?.enabled) return res.status(400).json({error:'SMS channel is disabled'});

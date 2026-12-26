@@ -104,16 +104,8 @@ router.post('/calculate', (req, res) => {
   return res.json(result);
 });
 
-router.post('/invoices/:id/etims/submit', async (req, res) => {
-  try {
-    const result = await submitInvoiceToEtims({
-      tenantId: req.tenantId,
-      invoiceId: req.params.id,
-    });
-    return res.json({ ok: true, ...result });
-  } catch (err) {
-    return sendErr(res, err, 'eTIMS submission failed');
-  }
+router.post('/invoices/:id/etims/submit', async (req,res)=>{
+  return res.status(503).json({error:'eTIMS submission requires tax-at-issuance ledger reconciliation and verified provider acceptance. Use the VAT calculator for now.'});
 });
 
 router.get('/summary', async (req, res) => {

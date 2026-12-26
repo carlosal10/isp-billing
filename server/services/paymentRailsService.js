@@ -19,6 +19,8 @@ function normalizePhone(phone) {
 async function defaultHttpJson(url, { method = 'POST', headers = {}, body } = {}) {
   const res = await fetch(url, {
     method,
+    redirect:'error',
+    signal:AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
   });
@@ -30,7 +32,7 @@ async function defaultHttpJson(url, { method = 'POST', headers = {}, body } = {}
     // non-json response
   }
   if (!res.ok) {
-    throw httpError(res.status, `Gateway HTTP ${res.status}: ${typeof data === 'string' ? data : JSON.stringify(data)}`);
+    throw httpError(502, 'Payment gateway rejected request ('+res.status+')');
   }
   return data;
 }

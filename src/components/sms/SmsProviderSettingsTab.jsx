@@ -370,6 +370,25 @@ export function SmsProviderSettingsTab({ settings, onChangeSettings, onSave }) {
         </div>
       </div>
 
+      {[
+        {key:"email",title:"Transactional email (HTTPS)",fields:[["fromEmail","Verified sender email"],["fromName","Sender name"],["apiKey","Resend API key",true]]},
+        {key:"whatsapp",title:"WhatsApp Cloud API",fields:[["phoneNumberId","Phone number ID"],["businessAccountId","Business account ID"],["accessToken","Access token",true],["verifyToken","Webhook verification token",true],["appSecret","Meta app secret",true],["apiVersion","API version"]]}
+      ].map(({key,title,fields})=>(
+        <div className="sms-card" key={key}>
+          <h3 className="sms-card-title">{title}</h3>
+          <label className="sms-check"><input type="checkbox" checked={!!settings[key]?.enabled}
+            onChange={e=>onChangeSettings(s=>({...s,[key]:{...s[key],enabled:e.target.checked,...(key==="email"?{transport:"resend"}:{})}}))}/>Enable {key}</label>
+          {key==="email"&&settings.email?.transport==="smtp"&&<p className="sms-muted">Legacy SMTP is disabled on shared cloud. Select enable to switch to HTTPS email.</p>}
+          <div className="ps-grid">{fields.map(([field,label,secret])=>(
+            <Field label={label} key={field}>
+              <input className="ps-input" type={secret?"password":"text"} autoComplete={secret?"new-password":"off"}
+                placeholder={secret&&settings[key]?.[field+"Configured"]?"Configured — enter to replace":label}
+                value={settings[key]?.[field]||""}
+                onChange={e=>onChangeSettings(s=>({...s,[key]:{...s[key],...(key==="email"?{transport:"resend"}:{}),[field]:e.target.value}}))}/>
+            </Field>
+          ))}</div>
+        </div>
+      ))}
       <button onClick={onSave} className="ps-submit" type="button">
         Save
       </button>

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const requireRole = require('../middleware/requireRole');
+const {paymentInitiationLimiter}=require('../middleware/riskRateLimits');
 const SmsSettings = require('../models/SmsSettings');
 const SmsTemplate = require('../models/SmsTemplate');
 const { renderTemplate, buildTemplateVariables } = require('../utils/template');
@@ -25,22 +26,11 @@ const {
   sendCampaign,
 } = require('../services/messageCampaignService');
 
-const FALLBACK_PAYBILL =
-  process.env.MPESA_SHORTCODE ||
-  process.env.MPESA_TILL ||
-  process.env.PAYBILL_SHORTCODE ||
-  null;
-
 async function resolveTenantPaybill(tenantId) {
-  if (!tenantId) return { paybillShortcode: FALLBACK_PAYBILL, tillNumber: null };
-  const config = await PaymentConfig.findOne({ ispId: String(tenantId), provider: 'mpesa' }).lean();
-  const payMethod = (config?.payMethod || '').toLowerCase();
-  const tillNumber = config?.buyGoodsTill || null;
-  const paybillShortcode =
-    payMethod === 'buygoods'
-      ? tillNumber || config?.paybillShortcode || FALLBACK_PAYBILL
-      : config?.paybillShortcode || tillNumber || FALLBACK_PAYBILL;
-  return { paybillShortcode: paybillShortcode || FALLBACK_PAYBILL, tillNumber };
+  if(!tenantId)return {paybillShortcode:null,tillNumber:null};
+  const config=await PaymentConfig.findOne({ispId:String(tenantId),provider:'mpesa'}).lean();
+  const tillNumber=config?.buyGoodsTill||null;
+  return {paybillShortcode:config?.payMethod==='buygoods'?tillNumber:config?.paybillShortcode||null,tillNumber};
 }
 
 async function recordSmsAttempt({
@@ -229,7 +219,7 @@ router.post('/preview', async (req, res) => {
 });
 
 // Send a test SMS using a template and a sample customer/plan (or custom body)
-router.post('/send-test', async (req, res) => {
+router.post('/send-test', requireRole('owner','admin'), paymentInitiationLimiter, async (req, res) => {
   let audit = null;
   try {
     const { to, templateType = 'payment-link', language = 'en', body: overrideBody, variables } = req.body || {};
@@ -239,31 +229,9 @@ router.post('/send-test', async (req, res) => {
     const tmpl = await SmsTemplate.findOne({ tenantId: req.tenantId, type: templateType, language, active: true }).lean();
     const body = overrideBody || tmpl?.body || 'Dear Customer your internet subscription plan [Plan Name] will expire on [Expiry Date].\\nRenew early to stay connected.\\n\\nKindly make payments through our PayBill [PayBill Shortcode] your account number [Customer\'s Account Number] or click on the payment link below: [Payment Link]';
 
-    // pick a random or first customer+plan for preview; but allow override via req
-    const customer = await Customer.findOne({ tenantId: req.tenantId }).lean();
-    const plan = customer?.plan ? await Plan.findOne({ _id: customer.plan, tenantId: req.tenantId }).lean() : await Plan.findOne({ tenantId: req.tenantId }).lean();
-    const dueAt = new Date(Date.now() + 5 * 24 * 3600 * 1000);
-
-    const { url } = await createPayLink({ tenantId: req.tenantId, customerId: customer?._id, planId: plan?._id, dueAt });
-
-    const { paybillShortcode, tillNumber } = await resolveTenantPaybill(req.tenantId);
-    const baseVariables = buildTemplateVariables({
-      customer,
-      plan,
-      expiryDate: dueAt,
-      paymentLink: url,
-      paybillShortcode,
-      tillNumber,
-    });
-    const rendered = renderTemplate(body, { ...baseVariables, ...(variables || {}) });
-    audit = {
-      ...audit,
-      body: rendered,
-      customerId: customer?._id || null,
-      planId: plan?._id || null,
-      context: { mode: 'test', templateType, language },
-    };
-
+    // No live customer lookup, payment token or real account in test messages.
+    const rendered = renderTemplate(body, {name:'Sample Customer',plan_name:'Sample Plan',amount:1000,expiry_date:'Sample date',payment_link:'https://example.invalid/test',paybill_shortcode:'000000',account_number:'TEST',...(variables||{})});
+    audit = {...audit,body:rendered,customerId:null,planId:null,context:{mode:'test',templateType,language}};
     const resp = await sendSms(req.tenantId, to, rendered);
     const delivery = await recordSmsAttempt({
       tenantId: req.tenantId,

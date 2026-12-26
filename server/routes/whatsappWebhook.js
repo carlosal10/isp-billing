@@ -1,6 +1,9 @@
 'use strict';
 
 const express = require('express');
+const crypto=require('crypto');
+const InboundMessageReceipt=require('../models/InboundMessageReceipt');
+const {equalToken,verifySignature,authorizedMessages}=require('../security/whatsappWebhookAuth');
 const router = express.Router();
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
 const { resolvePublicTenant } = require('../services/hotspotVoucherService');
@@ -22,7 +25,8 @@ router.get('/:tenantSlug', async (req, res) => {
     if (
       mode === 'subscribe' &&
       settings?.whatsapp?.verifyToken &&
-      token === settings.whatsapp.verifyToken
+      settings.whatsapp.enabled && settings.whatsapp.appSecret &&
+      equalToken(token,settings.whatsapp.verifyToken)
     ) {
       return res.status(200).send(String(challenge || ''));
     }
@@ -37,37 +41,25 @@ router.post('/:tenantSlug', paymentInitiationLimiter, async (req, res) => {
   try {
     const tenant = await resolvePublicTenant(req.params.tenantSlug);
     const settings = await loadDecryptedChannelSettings(tenant._id);
-    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
-    const processed = [];
-
-    for (const entry of entries) {
-      for (const change of entry?.changes || []) {
-        const messages = change?.value?.messages || [];
-        for (const msg of messages) {
-          if (msg?.type !== 'text' || !msg?.from) continue;
-          const result = await handleInboundWhatsAppCommand({
-            tenantId: tenant._id,
-            fromPhone: msg.from,
-            text: msg.text?.body || '',
-          });
-
-          if (settings?.whatsapp?.enabled && settings?.whatsapp?.phoneNumberId && settings?.whatsapp?.accessToken) {
-            await sendWhatsAppMessage({
-              phoneNumberId: settings.whatsapp.phoneNumberId,
-              accessToken: settings.whatsapp.accessToken,
-              apiVersion: settings.whatsapp.apiVersion || 'v21.0',
-              to: msg.from,
-              body: result.replyText,
-            }).catch(() => null);
-          }
-          processed.push({ from: msg.from, command: result.command });
-        }
-      }
+    const config=settings?.whatsapp;
+    if(!config?.enabled||!config.accessToken||!verifySignature(req.rawWhatsAppBody,req.get('X-Hub-Signature-256'),config.appSecret))return res.sendStatus(403);
+    const messages=authorizedMessages(req.body,config);
+    let processed=0;
+    for(const msg of messages){
+      // Claim before external dispatch. At-most-once on ambiguous provider
+      // acceptance rather than a duplicate message charged to a workspace.
+      const id=crypto.createHash('sha256').update(String(tenant._id)+':'+msg.id).digest('hex');
+      try{await InboundMessageReceipt.create({_id:id,expiresAt:new Date(Date.now()+7*86400000)});}
+      catch(err){if(err?.code===11000)continue;throw err;}
+      try{
+        const result=await handleInboundWhatsAppCommand({tenantId:tenant._id,fromPhone:msg.from,text:msg.text.body});
+        await sendWhatsAppMessage({phoneNumberId:config.phoneNumberId,accessToken:config.accessToken,apiVersion:config.apiVersion||'v21.0',to:msg.from,body:result.replyText});
+        processed++;
+      }catch{ /* do not leak customer identifiers or retry an uncertain dispatch */ }
     }
-
-    return res.json({ ok: true, processed });
+    return res.json({ok:true,processed});
   } catch (err) {
-    return res.status(err?.statusCode || 500).json({ error: err?.message || 'Webhook failed' });
+    return res.status(err?.statusCode || 500).json({ error: 'Webhook failed' });
   }
 });
 

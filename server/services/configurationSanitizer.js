@@ -144,10 +144,13 @@ function sanitizeSmsSettingsInput(input = {}) {
   copyString('whatsapp.phoneNumberId', input.whatsapp?.phoneNumberId, { max: 128 });
   copyString('whatsapp.businessAccountId', input.whatsapp?.businessAccountId, { max: 128 });
   copyString('whatsapp.accessToken', input.whatsapp?.accessToken, { allowBlank: false, max: 1024 });
+  copyString('whatsapp.appSecret', input.whatsapp?.appSecret, { allowBlank: false, max: 256 });
   copyString('whatsapp.verifyToken', input.whatsapp?.verifyToken, { allowBlank: false, max: 256 });
   copyString('whatsapp.apiVersion', input.whatsapp?.apiVersion, { max: 32 });
 
   copyBoolean('email.enabled', input.email?.enabled);
+  if (['smtp','resend'].includes(input.email?.transport)) output['email.transport']=input.email.transport;
+  copyString('email.apiKey', input.email?.apiKey, { allowBlank: false, max: 512 });
   copyString('email.host', input.email?.host, { max: 256 });
   const emailPort = Number(input.email?.port);
   if (Number.isFinite(emailPort) && emailPort >= 1 && emailPort <= 65535) {
@@ -221,9 +224,12 @@ function serializeSmsSettings(value) {
       apiVersion: source.whatsapp?.apiVersion || 'v21.0',
       accessTokenConfigured: Boolean(source.whatsapp?.accessToken),
       verifyTokenConfigured: Boolean(source.whatsapp?.verifyToken),
+      appSecretConfigured: Boolean(source.whatsapp?.appSecret),
     },
     email: {
       enabled: source.email?.enabled === true,
+      transport: source.email?.transport || 'smtp',
+      apiKeyConfigured: Boolean(source.email?.apiKey),
       host: source.email?.host || '',
       port: Number(source.email?.port ?? 587),
       secure: source.email?.secure === true,

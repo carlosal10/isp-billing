@@ -205,18 +205,18 @@ export default function MessagingModal({ isOpen = false, onClose, defaults, stan
     try {
       if (channel === "sms") {
         await api.post("/sms/send-test", { to: recipient.trim(), body: message.trim() });
-        setResp("✅ SMS sent successfully.");
+        setResp("✅ SMS accepted by provider.");
       } else if (channel === "email") {
-        await api.post("/email/send-test", { to: recipient.trim(), subject: "Notification", html: message.trim() });
-        setResp("✅ Email sent successfully.");
+        await api.post("/channels/email/send", { to: recipient.trim(), subject: "Notification", text: message.trim() });
+        setResp("✅ Email accepted by provider.");
       } else {
-        await api.post("/whatsapp/send-test", { to: recipient.trim(), body: message.trim() });
-        setResp("✅ WhatsApp message sent successfully.");
+        await api.post("/channels/whatsapp/send", { to: recipient.trim(), body: message.trim() });
+        setResp("✅ WhatsApp message accepted by provider.");
       }
       setRecipient("");
       setMessage("");
     } catch (err) {
-      setResp(`❌ Failed to send via ${channel.toUpperCase()}: ${err?.response?.data?.message || err?.message || "error"}`);
+      setResp(`❌ Failed to send via ${channel.toUpperCase()}: ${err?.response?.data?.error || err?.response?.data?.message || err?.message || "error"}`);
     } finally {
       setLoading(false);
     }

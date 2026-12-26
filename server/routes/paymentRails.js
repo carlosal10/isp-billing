@@ -29,6 +29,7 @@ router.post('/initiate', paymentInitiationLimiter, async (req, res) => {
     }
 
     const config = await loadProviderConfig(req.tenantId, provider);
+    if(config.environment!=='sandbox'||process.env.PAYMENT_RAILS_SANDBOX_ENABLED!=='true')return res.status(503).json({error:'This rail requires sandbox reconciliation acceptance before live checkout'});
     let result;
     if (provider === 'airtel_money') {
       result = await initiateAirtelMoneyCollection({
@@ -82,23 +83,8 @@ router.post('/initiate', paymentInitiationLimiter, async (req, res) => {
 });
 
 router.post('/mpesa/reversal', paymentInitiationLimiter, async (req, res) => {
-  try {
-    const { transactionId, amount, remarks, occasion } = req.body || {};
-    if (!transactionId || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-      return res.status(400).json({ error: 'transactionId and positive amount are required.' });
-    }
-    const config = await loadProviderConfig(req.tenantId, 'mpesa');
-    const result = await initiateMpesaReversal({
-      config,
-      transactionId,
-      amount: Number(amount),
-      remarks,
-      occasion,
-    });
-    return res.status(201).json({ ok: true, ...result });
-  } catch (err) {
-    return sendErr(res, err, 'M-Pesa reversal failed');
-  }
+  return res.status(503).json({error:'Provider reversal requires an independently verified original ledger transaction and settlement workflow'});
+
 });
 
 module.exports = router;

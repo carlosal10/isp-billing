@@ -159,3 +159,38 @@ actual supported HTTPS API callback; use `STRIPE_PLATFORM_TENANT_ID` or
 operation. True per-tenant Stripe merchant routing, verified C2B reconciliation,
 paid-hotspot entitlement orchestration, and tenant transactional email remain
 follow-up work. No changes to live Render, VPS, router, or database were made.
+
+## Third pass: communications and release-gate verification
+
+The [first normal-runner CI result](https://github.com/carlosal10/isp-billing/actions/runs/52012723373)
+confirmed **273/273 server unit tests passed** on the second-pass commit.
+Database integration passed 42/43 (including staff recovery). The remaining
+assertion used a VAT-exclusive expected amount on an invoice defaulting to
+VAT-inclusive pricing. The test fixture now explicitly tests both documented
+pricing modes without changing the invoice calculation to satisfy a stale
+assertion; a new no-database test independently confirms both amounts. Run
+the full CI again against this commit.
+
+- Staff compose form now calls the actual email and WhatsApp routes.
+  Tenant transactional email uses a fixed HTTPS Resend endpoint with a
+  tenant-specific encrypted API key and verified sender. Acceptance (not
+  delivery) is shown only after the provider returns a message ID. Arbitrary
+  tenant-provided SMTP host connections are not enabled in shared cloud.
+- WhatsApp webhook verifies the untouched request bytes and metadata using
+  per-workspace configuration, uses atomic expiring message claims to avoid
+  duplicate replies, and returns no customer details. Provider setup is in
+  the messaging settings UI. See [Meta webhook validation](https://developers.facebook.com/docs/graph-api/webhooks/getting-started).
+- Test SMS uses sample data rather than a real subscriber or live payment
+  link. Scheduled, campaign and composed SMS template payment references
+  no longer fall back to a platform merchant.
+- Additional payment rail checkout is sandbox-only with explicit
+  `PAYMENT_RAILS_SANDBOX_ENABLED=true`; provider reversal and eTIMS
+  submission remain fail-closed until verified reconciliation and
+  tax-at-invoice-issuance preserve ledger and provider totals. Calculation
+  and existing adapter tests remain available, not a production certification.
+
+Third pass locally: frontend 64/64 and build passed; backend 257/277 passed,
+20 blocked by local MongoDB startup, 4 new messaging/rounding tests passed.
+The normal runner will exercise the new database duplicate-claim test.
+Contract, route classification and credential-pattern audits also passed.
+No real payment, email, SMS, webhook, router or tax submission was performed.

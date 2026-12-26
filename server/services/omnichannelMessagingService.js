@@ -158,12 +158,26 @@ async function sendWhatsAppMessage({
     body: payload,
   });
 
+  if(!res?.messages?.[0]?.id)throw httpError(502,'WhatsApp provider did not confirm acceptance');
   return {
     provider: 'whatsapp_cloud',
     to: recipient,
     messageId: res?.messages?.[0]?.id || null,
     response: res,
   };
+}
+
+async function sendTenantEmail({settings,to,subject,text,html,httpPost=defaultHttpPost}){
+  if(!settings?.enabled||settings.transport!=='resend'||!settings.apiKey)throw httpError(503,'Configure a verified HTTPS email sender for this workspace');
+  const email=/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
+  if(typeof to!=='string'||!email.test(to)||to.length>254||!email.test(String(settings.fromEmail||''))||typeof subject!=='string'||!subject.trim()||subject.length>200||/[\r\n]/.test(subject))throw httpError(400,'Valid recipient, verified sender and subject required');
+  const name=String(settings.fromName||'').trim();
+  if(name.length>128||/[\r\n<>"]/g.test(name))throw httpError(400,'Invalid sender name');
+  if(typeof text!=='string'&&typeof html!=='string')throw httpError(400,'Message required');
+  if(String(text||'').length+String(html||'').length>50000)throw httpError(400,'Message too long');
+  const data=await httpPost('https://api.resend.com/emails',{headers:{Authorization:'Bearer '+settings.apiKey},body:{from:name?name+' <'+settings.fromEmail+'>':settings.fromEmail,to:[to],subject,...(typeof text==='string'?{text}:{}),...(typeof html==='string'?{html}:{})}});
+  if(typeof data?.id!=='string'||!data.id)throw httpError(502,'Email provider did not confirm acceptance');
+  return {provider:'resend',messageId:data.id,status:'accepted'};
 }
 
 async function sendEmailMessage({
@@ -322,6 +336,7 @@ module.exports = {
   sendHostPinnacleSms,
   sendWhatsAppMessage,
   sendEmailMessage,
+  sendTenantEmail,
   handleInboundWhatsAppCommand,
   loadDecryptedChannelSettings,
 };

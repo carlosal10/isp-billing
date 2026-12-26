@@ -31,6 +31,8 @@ const SMS_SECRET_PATHS = Object.freeze([
   'hostpinnacle.password',
   'whatsapp.accessToken',
   'whatsapp.verifyToken',
+  'whatsapp.appSecret',
+  'email.apiKey',
   'email.password',
 ]);
 

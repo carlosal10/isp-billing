@@ -1,9 +1,5 @@
 const DEFAULT_CURRENCY = process.env.SMS_DEFAULT_CURRENCY || process.env.DEFAULT_CURRENCY || 'KES';
-const FALLBACK_PAYBILL =
-  process.env.MPESA_SHORTCODE ||
-  process.env.MPESA_TILL ||
-  process.env.PAYBILL_SHORTCODE ||
-  '';
+
 
 function renderTemplate(template, variables) {
   let result = String(template || '');
@@ -15,9 +11,9 @@ function renderTemplate(template, variables) {
       const curly = new RegExp(`\\{\\{\\s*${escapeRegExp(variant)}\\s*\\}}`, 'gi');
       const singleCurly = new RegExp(`\\{\\s*${escapeRegExp(variant)}\\s*\\}`, 'gi');
       const square = new RegExp(`\\[\\s*${escapeRegExp(variant)}\\s*\\]`, 'gi');
-      result = result.replace(curly, value);
-      result = result.replace(singleCurly, value);
-      result = result.replace(square, value);
+      result = result.replace(curly, () => value);
+      result = result.replace(singleCurly, () => value);
+      result = result.replace(square, () => value);
     }
   }
   return result;
@@ -56,7 +52,7 @@ function buildTemplateVariables({
       ? paybillShortcode.trim()
       : typeof tillNumber === 'string' && tillNumber.trim()
       ? tillNumber.trim()
-      : FALLBACK_PAYBILL;
+      : '';
 
   const summaryParts = [planName, amountFormatted, speed, durationText].filter(Boolean);
   const planSummary = summaryParts.join(' • ');

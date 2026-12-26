@@ -42,8 +42,11 @@ test('real invoice creation resolves IDs and populated documents, posts correct 
     await assert.rejects(finance.issueInvoiceForPlan({ tenantId: f.tenantId, customerId: f.customer, planId }), /not found/);
   }
   const invoice = new Invoice({ tenantId: f.tenantId, customer: f.customer._id, plan: f.plan._id, dueDate: new Date(),
-    lineItems: [{ description: 'Rounded service', quantity: 3, unitPrice: 33.335 }], discountTotal: 10, taxTotal: 14.4 });
+    lineItems: [{ description: 'Rounded service', quantity: 3, unitPrice: 33.335 }], discountTotal: 10, taxTotal: 14.4, taxBreakdown:{pricingMode:'exclusive'} });
   await invoice.validate(); assert.equal(invoice.total, 104.41);
+  invoice.taxBreakdown.pricingMode='inclusive';
+  await invoice.validate(); assert.equal(invoice.total,90.01);
+  assert.equal(invoice.taxTotal,14.4);
 });
 test('partial payment, overpayment credit, application and reversal preserve invoice and ledger balances', async () => {
   const f = await fixture(), first = await pay(f, 1000);

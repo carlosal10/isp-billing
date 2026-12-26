@@ -60,10 +60,13 @@ const SmsSettingsSchema = new mongoose.Schema(
       businessAccountId: String,
       accessToken: { type: String, set: encryptField },
       verifyToken: { type: String, set: encryptField },
+      appSecret: { type: String, set: encryptField },
       apiVersion: { type: String, default: 'v21.0' },
     },
     email: {
       enabled: { type: Boolean, default: false },
+      transport: { type: String, enum: ['resend','smtp'], default: 'smtp' },
+      apiKey: { type: String, set: encryptField },
       host: String,
       port: { type: Number, default: 587 },
       secure: { type: Boolean, default: false },

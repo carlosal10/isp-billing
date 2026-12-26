@@ -15,11 +15,7 @@ const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 500;
 const DEFAULT_TEMPLATE =
   'Hi {{name}}, important update from your ISP: {{message}}';
-const FALLBACK_PAYBILL =
-  process.env.MPESA_SHORTCODE ||
-  process.env.MPESA_TILL ||
-  process.env.PAYBILL_SHORTCODE ||
-  null;
+
 
 function serviceError(statusCode, message) {
   const err = new Error(message);
@@ -139,15 +135,10 @@ function serializeCampaign(campaign = {}) {
 }
 
 async function resolveTenantPaybill(tenantId) {
-  if (!tenantId) return { paybillShortcode: FALLBACK_PAYBILL, tillNumber: null };
-  const config = await PaymentConfig.findOne({ ispId: String(tenantId), provider: 'mpesa' }).lean();
-  const payMethod = (config?.payMethod || '').toLowerCase();
-  const tillNumber = config?.buyGoodsTill || null;
-  const paybillShortcode =
-    payMethod === 'buygoods'
-      ? tillNumber || config?.paybillShortcode || FALLBACK_PAYBILL
-      : config?.paybillShortcode || tillNumber || FALLBACK_PAYBILL;
-  return { paybillShortcode: paybillShortcode || FALLBACK_PAYBILL, tillNumber };
+  if(!tenantId)return {paybillShortcode:null,tillNumber:null};
+  const config=await PaymentConfig.findOne({ispId:String(tenantId),provider:'mpesa'}).lean();
+  const tillNumber=config?.buyGoodsTill||null;
+  return {paybillShortcode:config?.payMethod==='buygoods'?tillNumber:config?.paybillShortcode||null,tillNumber};
 }
 
 async function loadTemplateBody(tenantId, templateType, language, fallbackBody) {

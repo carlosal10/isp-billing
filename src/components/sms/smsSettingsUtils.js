@@ -9,6 +9,8 @@ export const DEFAULT_SMS_SETTINGS = {
   advanta:{apiKey:"",partnerId:"",shortcode:""},
   celcom:{apiKey:"",partnerId:"",shortcode:""},
   hostpinnacle:{apiKey:"",userId:"",password:"",senderId:""},
+  email:{enabled:false,transport:"resend",apiKey:"",fromName:"",fromEmail:""},
+  whatsapp:{enabled:false,phoneNumberId:"",businessAccountId:"",accessToken:"",appSecret:"",verifyToken:"",apiVersion:"v21.0"},
   schedule: { reminder5Days: true, reminder3Days: true, dueWarnHours: 4 },
   autoSendOnCreate: false,
   autoSendOnPlanChange: false,
@@ -56,6 +58,8 @@ export function normalizeSmsSettings(value = {}) {
     advanta:{...DEFAULT_SMS_SETTINGS.advanta,...(value.advanta||{})},
     celcom:{...DEFAULT_SMS_SETTINGS.celcom,...(value.celcom||{})},
     hostpinnacle:{...DEFAULT_SMS_SETTINGS.hostpinnacle,...(value.hostpinnacle||{})},
+    email:{...DEFAULT_SMS_SETTINGS.email,...(value.email||{})},
+    whatsapp:{...DEFAULT_SMS_SETTINGS.whatsapp,...(value.whatsapp||{})},
     schedule: { ...DEFAULT_SMS_SETTINGS.schedule, ...(value.schedule || {}) },
   };
 }
