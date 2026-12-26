@@ -1,5 +1,11 @@
 # Network acceptance checkpoint
 
+## 26 December 2026 update
+
+Cloud-to-router **read-only** reachability is now verified through the running Render backend, restricted SSH VPS relay, and existing WireGuard tunnel. The full SwiftBridge dashboard showed the expected router identity, uptime and 15 active sessions; scheduled jobs remain disabled. This supersedes the earlier cloud reachability blocker, not the remaining write, FUP, accounting or pilot acceptance gates. The deployed static staging branch is unchanged by the separate managed-multitenant feature work. Do not enable automated jobs or subscriber writes until isolated live acceptance and rollback are approved.
+
+## Historical October checkpoint
+
 Checked 10 October 2026, Africa/Nairobi. Deployed RouterOS fix verified at
 `f97fd963813343a0029098a5c022d45efade3dab`. Dedicated lab tooling was subsequently
 pushed as `4c08cf1705ac0658fca34f4f3fdd17a726bc9360` on `main`.

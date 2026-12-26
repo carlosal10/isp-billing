@@ -4,7 +4,11 @@ import { Field } from './ui/Field';
 import '../network.css';
 
 export default function RouterConnectionForm({ initial, onSaved }) {
-  const [form, setForm] = useState({ name: '', site: '', host: '', port: 8729, username: '', password: '', tls: true, primary: false, connectionMode: 'direct', ...initial });
+  const [form, setForm] = useState(() => {
+    const values = { name: '', site: '', host: '', port: 8729, username: '', password: '', tls: true, primary: false, connectionMode: 'direct', ...initial };
+    for (const field of ['name', 'site', 'host', 'username', 'password']) values[field] = String(values[field] ?? '');
+    return values;
+  });
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
   const change = event => {
     const { name, value, checked, type } = event.target;
@@ -55,7 +59,7 @@ export default function RouterConnectionForm({ initial, onSaved }) {
       <label><input name="tls" type="checkbox" checked={form.tls} onChange={change} /> Verify TLS certificate (API-SSL)</label>
       <label><input name="primary" type="checkbox" checked={form.primary} onChange={change} /> Default router for this workspace</label>
     </div>
-    <p className="network-note">{form.tls ? 'The certificate must be trusted by the billing server and match the management address.' : form.connectionMode === 'wireguard' ? 'Traffic is encrypted end-to-end by WireGuard. Use port 8728 (plain API) or enable API-SSL (8729) for defense-in-depth.' : 'Plain API sends credentials without TLS. Use it only across a trusted private network or an encrypted VPN.'}</p>
+    <p className="network-note">{form.tls ? 'The certificate must be trusted by the billing server and match the management address.' : form.connectionMode === 'wireguard' ? 'Use port 8728 only across a verified private encrypted route. API-SSL (8729) adds defense-in-depth where supported.' : 'Plain API sends credentials without TLS. Use it only across a trusted private network or an encrypted VPN.'}</p>
     {error && <div className="notice error" role="alert">{error}</div>}
     {message && <div className="notice" role="status">{message}</div>}
     <div className="form-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save router settings' : 'Save and test router'}</button></div>

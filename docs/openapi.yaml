@@ -1133,6 +1133,37 @@ paths:
         '403': { description: Platform super administrator required }
         '404': { description: Managed relay disabled }
         '409': { description: Conflicting binding or invalid saved router }
+  /platform-api/managed-wireguard/routes/pending:
+    get:
+      summary: List pending managed router enrollments (platform super administrator)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Pending enrollments }
+        '403': { description: Forbidden }
+  /platform-api/managed-wireguard/routes/{id}/approve:
+    post:
+      summary: Approve allocated router enrollment (platform super administrator)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Approved }
+        '403': { description: Forbidden }
+        '409': { description: Saved router address or enrollment changed }
+  /gateway-api/managed-wireguard/peers:
+    get:
+      summary: Fetch approved public peer inventory (dedicated gateway bearer credential only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Approved public keys and isolated tunnel addresses }
+        '401': { description: Invalid gateway credential }
+        '503': { description: Inventory unavailable }
   /platform-api/managed-wireguard/routes/{id}/revoke:
     post:
       summary: Revoke an approved binding without releasing its reserved address (super administrator only)
@@ -2074,6 +2105,47 @@ paths:
         '200': { description: Operation queued }
         '403': { description: Insufficient role }
         '404': { description: Retryable operation not found }
+  /network/wireguard/managed/enrollments:
+    get:
+      summary: List this tenant's managed WireGuard enrollments
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Enrollment status and public gateway configuration }
+        '403': { description: Owner or administrator required }
+    post:
+      summary: Request a unique tunnel address for a saved tenant router
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [routerId, peerPublicKey]
+              properties:
+                routerId: { type: string }
+                peerPublicKey: { type: string }
+      responses:
+        '201': { description: Pending enrollment and allocated address }
+        '200': { description: Idempotent existing enrollment }
+        '409': { description: Conflicting reservation or invalid saved router }
+  /network/wireguard/managed/enrollments/{id}/revoke:
+    post:
+      summary: Revoke a managed enrollment owned by the current tenant
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Revoked }
+        '403': { description: Owner or administrator required }
+        '404': { description: Enrollment not found }
   /network/wireguard/hub:
     get:
       summary: Get tenant WireGuard hub settings and tunnel summary

@@ -27,7 +27,7 @@ async function selectManagedRelay(tenantId, cfg, env = process.env, lookup = fin
   if (!id(tenantId) || !id(cfg.id) || cfg.connectionMode !== 'wireguard' || cfg.tls || Number(cfg.port) !== 8728) throw failure('WG_RELAY_NOT_ALLOWED');
   const binding = await lookup(String(tenantId), String(cfg.id));
   if (!binding || String(binding.tenantId) !== String(tenantId) || String(binding.routerId) !== String(cfg.id) ||
-      binding.enabled !== true || binding.revokedAt || binding.tunnelHost !== cfg.host ||
+      binding.enabled !== true || !id(binding.approvedBy) || binding.revokedAt || binding.tunnelHost !== cfg.host ||
       !validTunnel(binding.tunnelHost,config) || !key(binding.peerPublicKey)) throw failure('WG_RELAY_NOT_ALLOWED');
   return { managed: true, tenantId: String(tenantId), routerId: String(cfg.id), tunnelHost: binding.tunnelHost,
     peerPublicKey: binding.peerPublicKey, relayHost: config.host, relayPort: config.port };

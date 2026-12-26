@@ -158,6 +158,9 @@ export default function Sidebar({ open, toggleSidebar }) {
               <MdPayments />
               <span>Gateway events</span>
             </NavLink>
+            <NavLink className={navClassName} to="/platform/managed-routers" onClick={handleNavigate}>
+              <MdWifiTethering /><span>Managed routers</span>
+            </NavLink>
           </section>
         ) : (
           navigationGroups.map((group) => (

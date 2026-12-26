@@ -11,20 +11,27 @@ export default function ResetPassword() {
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [done, setDone] = useState(false);
 
-  const canSubmit = pw1.length >= 8 && pw1 === pw2 && token;
+  const canSubmit = pw1.length >= 8 && pw1 === pw2 && token && !done;
 
   async function submit(e) {
     e.preventDefault();
     setMsg("");
+    setFailed(false);
     if (!canSubmit) return;
     setBusy(true);
     try {
       await api.post("/auth/reset-password", { token, password: pw1 });
       setMsg("Password has been reset. You can now log in.");
+      setDone(true); setPw1(""); setPw2("");
     } catch (e) {
-      // Keep the same message (avoids leaking token state)
-      setMsg("Password has been reset. You can now log in.");
+      setFailed(true);
+      const status = e?.response?.status;
+      setMsg(status === 400 || status === 410 ? "This reset link is invalid or expired. Request a new link." :
+        status === 404 || status === 503 ? "Password recovery is currently unavailable. Contact your platform administrator." :
+        "Unable to reset your password. Please try again later.");
     } finally {
       setBusy(false);
     }
@@ -106,7 +113,7 @@ export default function ResetPassword() {
             </button>
 
             {msg && (
-              <div className="alert success" role="status" aria-live="polite">
+              <div className={failed ? "alert error" : "alert success"} role={failed ? "alert" : "status"} aria-live="polite">
                 {msg}
               </div>
             )}

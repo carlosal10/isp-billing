@@ -304,7 +304,7 @@ export default function Login() {
                 id="password"
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+                placeholder="Enter password"
                 type="password"
                 required
                 autoComplete="current-password"

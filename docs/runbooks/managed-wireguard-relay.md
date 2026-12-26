@@ -7,10 +7,11 @@ mode removes its per-router Render deployment/SSH port configuration. One privat
 SSH forwarding destination serves many independent tenant/router pairs; a
 platform-approved binding is looked up from MongoDB for every operation.
 
-This is the **database-backed authorization and transport foundation**, not yet a
-production self-service WireGuard provisioning service. It does not allocate IPs,
-create peers, modify firewall rules, migrate existing peers, import subscribers,
-or enable RouterOS writes. Never run the existing per-tenant
+This branch includes database-backed authorization, globally allocated tenant
+enrollment reservations, a platform approval UI, and an opt-in dedicated
+gateway peer lifecycle agent. It is not yet production-approved: real peer
+isolation and two-tenant validation are still required. It does not modify
+firewall rules, migrate existing peers, import subscribers, or enable RouterOS writes. Never run the existing per-tenant
 `sync-wireguard-gateway.js` against the live wg-easy interface: it can replace
 other tenants' peers. No changes to any existing gateway are required to run the
 tests.
@@ -161,14 +162,86 @@ restart the known-working gateway for this experiment.
    JSON and credentials. Stop only the managed test relay and observer. Do not
    stop or restart the existing working wg-easy or static relay.
 
+## Optional tenant enrollment and incremental provisioning
+
+Enable this only after preparing an isolated platform-owned gateway with
+peer-to-peer forwarding denied; the working wg-easy is **not** the deployment
+target. Set the following additional Render environment variables once:
+
+```text
+WG_MANAGED_ENROLLMENT_ENABLED=true
+WG_MANAGED_PUBLIC_HOST=<public-test-gateway-host>
+WG_MANAGED_HUB_PUBLIC_KEY=<actual-dedicated-hub-public-key>
+WG_MANAGED_UDP_PORT=<dedicated-hub-UDP-port>
+WG_MANAGED_GATEWAY_TOKEN_FILE=/etc/secrets/managed-gateway-token
+WG_MANAGED_RESERVED_IPS=<optional-comma-separated-existing-reservations>
+```
+
+Generate a second, independent random 32-byte canonical Base64 credential for
+the gateway inventory API (not the SSH key or grant secret). Save it on Render
+and on the operator-owned gateway host as protected files. The endpoint
+`/gateway-api/managed-wireguard/peers` accepts only that credential over HTTPS;
+it returns approved enrollment public keys and tunnel addresses, not tenant
+credentials, private keys or existing externally provisioned peers.
+
+Tenant owner/admins can open Network → WireGuard and reserve a unique tunnel
+address using the public key generated locally on their MikroTik. The database
+allocates the next unused address and a unique workspace slot (50 enrollment
+reservations per workspace, including revoked records until a separately
+reviewed recycle process is built). Public keys and tunnel addresses are
+reserved globally; concurrent conflicts retry without handing out the same
+address. The new entry remains pending and cannot use the relay.
+
+Set the saved router management address to its allocated address using the
+explicit UI action. Configure the router's own dedicated WireGuard interface
+locally. The platform super-admin can review and approve pending enrollments in
+Platform → Managed routers; the backend checks that the exact tenant-owned
+router has the allocated address, WireGuard mode and port 8728 before enabling
+the binding. Approval retains an audit actor; self-revocation by the owning
+workspace and operator revocation retain the IP/key reservation and remove the
+desired peer from the gateway inventory.
+
+On a **dedicated** gateway interface whose name starts with `sbwg-`, and with
+the expected hub public key pinned, run the incremental lifecycle agent. Start
+in dry-run mode (it does not change even a dedicated interface), inspect its
+plan, then enable its explicit apply/watch flags only in an isolated test.
+Examples use placeholders, not active deployment values:
+
+```sh
+python3 scripts/wg-relay/enrollment_agent.py \
+ --api https://<test-api-host> --token-file <protected-gateway-token-file> \
+ --interface sbwg-test --hub-key <verified-hub-public-key> \
+ --subnet <isolated-private-cidr> --hub-address <hub-tunnel-ip> \
+ --state <operator-private-directory>/owned-peers.json
+```
+
+The agent uses a one-way read-only HTTPS inventory credential and validates
+the gateway identity, subnet and all desired/actual peers. Its optional
+`--apply --watch` mode adds only missing approved /32 peers and removes only
+keys previously recorded as agent-owned; unexpected routes, conflicting
+addresses, unowned existing keys, changed interface public key and unknown
+ownership state fail closed. It never calls `wg syncconf`, modifies unrelated
+peers or automatically adopts an existing peer with the same key. A crash
+between adding a peer and recording ownership requires operator review; never
+silently adopt it. Existing externally provisioned router bindings are never
+mutated by the lifecycle agent. Keep the peer observation watcher running on
+the same verified dedicated interface; its snapshot is required for actual
+RouterOS grants.
+
+A platform admin still approves enrollments during staged rollout; no per-router
+environment changes, SSH permit changes, redeploy or manual gateway commands
+are needed after the dedicated infrastructure is initialized. End-to-end
+multi-tenant network isolation, actual peer creation/removal, and entitlement
+policy must pass before allowing external ISPs to self-approve.
+
 ## Next release gates
 
-- Self-service tenant enrollment: platform-issued globally unique tunnel leases
-  and per-router keys, pending approval/ownership handshake, isolated shared
-  gateway agent that adds/removes only managed peer keys and never replaces
-  unrelated configuration. Device enrollment must not trust arbitrary public
-  keys/IPs submitted by tenants. Build a user-facing onboarding flow and operator
-  approval/health UI.
+- Verify the implemented tenant enrollment/approval workflow with two real test
+  routers and a dedicated gateway. Automated approval is intentionally deferred
+  until platform entitlement, ownership verification and isolation are proven.
+  Requested keys do not confer access before approval; tenant-entered addresses
+  are never used for allocation. Add agent health/error reporting to operations
+  monitoring and real cross-tenant traffic acceptance evidence.
 - Production write modes and background jobs need a separate authorization
   design plus per-tenant action audit, explicit least-privilege RouterOS
   policies, test subscriber data, rollback and real-device verification.

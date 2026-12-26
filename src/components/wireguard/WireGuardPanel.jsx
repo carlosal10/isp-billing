@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/apiClient';
 import { Modal } from '../ui/Modal';
 import WireGuardHubCard from './WireGuardHubCard';
+import ManagedWireGuardPanel from './ManagedWireGuardPanel';
 import WireGuardPeerForm from './WireGuardPeerForm';
 import WireGuardConfigModal from './WireGuardConfigModal';
 import { formatBytes, peerTypeLabel, tunnelStateMeta } from './wireguardUiUtils';
 
 export default function WireGuardPanel({ routers = [], onRoutersChanged }) {
   const [hub, setHub] = useState(null);
+  const [managed, setManaged] = useState(null);
   const [peers, setPeers] = useState([]);
   const [radiusServers, setRadiusServers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,6 +23,13 @@ export default function WireGuardPanel({ routers = [], onRoutersChanged }) {
     setLoading(true);
     setError('');
     try {
+      const managedRes = await api.get('/network/wireguard/managed/enrollments').catch(err => {
+        if (err?.response?.status === 404) return {data:{managed:false}};
+        throw err;
+      });
+      const managedState=managedRes.data || {};
+      setManaged(managedState);
+      if (managedState.managed) return;
       const [hubRes, peersRes, radiusRes] = await Promise.all([
         api.get('/network/wireguard/hub'),
         api.get('/network/wireguard/peers'),
@@ -154,6 +163,9 @@ export default function WireGuardPanel({ routers = [], onRoutersChanged }) {
       </section>
     );
   }
+
+  if (error && managed===null) return <section className="workspace-card"><p role="alert">{error}</p><button className="secondary" onClick={loadAll}>Retry</button></section>;
+  if (managed?.managed) return <div>{error&&<p role="alert">{error}</p>}<ManagedWireGuardPanel managed={managed} routers={routers} onRefresh={loadAll} onRoutersChanged={onRoutersChanged}/></div>;
 
   return (
     <div style={{ display: 'grid', gap: 18 }}>

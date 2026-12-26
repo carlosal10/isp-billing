@@ -10,7 +10,7 @@ const env={WG_MANAGED_RELAY_HOST:'10.42.42.42',WG_MANAGED_RELAY_PORT:'18730',WG_
 const tenantA='111111111111111111111111',tenantB='222222222222222222222222';
 const routerA='aaaaaaaaaaaaaaaaaaaaaaaa',routerB='bbbbbbbbbbbbbbbbbbbbbbbb';
 const publicKey=()=>randomBytes(32).toString('base64');
-const binding=(tenantId,routerId,tunnelHost)=>({tenantId,routerId,tunnelHost,peerPublicKey:publicKey(),enabled:true,revokedAt:null});
+const binding=(tenantId,routerId,tunnelHost)=>({tenantId,routerId,tunnelHost,peerPublicKey:publicKey(),enabled:true,approvedBy:'3'.repeat(24),revokedAt:null});
 const a=binding(tenantA,routerA,'10.8.0.2'),b=binding(tenantB,routerB,'10.8.0.3');
 const config=x=>({id:x.routerId,host:x.tunnelHost,port:8728,tls:false,connectionMode:'wireguard',user:'read',password:'fixture'});
 const lookup=async(t,r)=>[a,b].find(x=>x.tenantId===t&&x.routerId===r);
@@ -158,4 +158,44 @@ test('platform super-admin route enforces role, tenant ownership and address/key
  assert.equal((await post('platform-admin','yes',{...body,tunnelHost:'10.8.0.3'})).status,400);
  assert.equal((await post('platform-admin','yes',body)).status,201);
  assert.deepEqual(query,{_id:routerA,tenant:tenantA});assert.equal(creates,1);
+});
+
+test('tenant enrollment allocates a unique global IP and cannot self-approve',async()=>{
+ const {requestEnrollment}=require('../services/managedWireGuardEnrollment');
+ const cfg={...env,WG_MANAGED_PUBLIC_HOST:'vpn.example.test',WG_MANAGED_HUB_PUBLIC_KEY:publicKey()};
+ let rows=[];
+ const result=(fn)=>({select:()=>result(fn),limit:()=>result(fn),lean:async()=>fn()});
+ const Route={
+  findOne:q=>result(()=>rows.find(r=>Object.entries(q).every(([k,v])=>r[k]===v))||null),
+  find:()=>result(()=>rows.slice()),
+  create:async row=>{
+    if(rows.some(r=>r.tunnelHost===row.tunnelHost||r.peerPublicKey===row.peerPublicKey||r.tenantId===row.tenantId&&r.routerId===row.routerId||r.tenantId===row.tenantId&&r.tenantSlot===row.tenantSlot))throw Object.assign(new Error('duplicate'),{code:11000});
+    const r={_id:String(rows.length+1).padStart(24,'0'),...row};rows.push(r);return r;
+  }
+ };
+ const Router={findOne:q=>result(()=>((q.tenant===tenantA&&q._id===routerA)||(q.tenant===tenantB&&q._id===routerB))?{connectionMode:'wireguard',port:8728,tls:false}:null)};
+ const request=(tenantId,routerId,peerPublicKey)=>requestEnrollment({tenantId,routerId,peerPublicKey,actorId:'3'.repeat(24)},cfg,{Route,Router});
+ const [first,second]=await Promise.all([request(tenantA,routerA,a.peerPublicKey),request(tenantB,routerB,b.peerPublicKey)]);
+ assert.notEqual(first.binding.tunnelHost,second.binding.tunnelHost);
+ assert.equal(first.binding.status,'pending');assert.equal(second.binding.status,'pending');
+ assert(rows.every(r=>r.enabled===false&&!r.approvedBy));
+ assert.equal((await request(tenantA,routerA,a.peerPublicKey)).created,false);
+ await assert.rejects(request(tenantA,routerB,publicKey()),/Save a WireGuard router/);
+ await assert.rejects(request(tenantA,routerA,publicKey()),/already has a reserved binding/);
+});
+
+test('gateway inventory credential is isolated from tenant tokens and disabled modes',()=>{
+ const {createRequireManagedGateway}=require('../middleware/requireManagedGateway');
+ const token=randomBytes(32).toString('base64');
+ const active={WG_RELAY_ENABLED:'true',WG_RELAY_MODE:'managed',WG_MANAGED_ENROLLMENT_ENABLED:'true',WG_MANAGED_GATEWAY_TOKEN_FILE:'/fixture'};
+ const call=(authorization,settings=active)=>{
+  let status,next=false;
+  const req={headers:{authorization}},res={setHeader(){},status(n){status=n;return this;},json(){}};
+  createRequireManagedGateway({env:settings,read:()=>token})(req,res,()=>{next=true;});
+  return {status,next};
+ };
+ assert.deepEqual(call('Bearer '+token),{status:undefined,next:true});
+ assert.equal(call('Bearer '+randomBytes(32).toString('base64')).status,401);
+ assert.equal(call('Bearer eyJ.claim.signature').status,401);
+ assert.equal(call('Bearer '+token,{...active,WG_MANAGED_ENROLLMENT_ENABLED:'false'}).status,404);
 });

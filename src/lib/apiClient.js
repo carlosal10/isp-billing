@@ -44,6 +44,7 @@ const getIspId = () => getActiveIspId();
 function createClient(baseURL) {
   return axios.create({
     baseURL,
+    allowAbsoluteUrls: false,
     timeout: 60000,
     withCredentials: USE_COOKIES,
     headers: {
@@ -123,8 +124,26 @@ function shouldSkipAuthRetry(url) {
   );
 }
 
+export function assertApiDestination(config, expectedBase) {
+  const url = config.url;
+  // Refuse scheme/host overrides before attaching a bearer token. Do not rely
+  // solely on Axios baseURL behavior or the caller's allowAbsoluteUrls setting.
+  if (config.baseURL !== expectedBase || typeof url !== 'string' ||
+      !url.startsWith('/') || url.startsWith('//') || /[\\\x00-\x20\x7f]/.test(url)) {
+    throw new Error('Invalid API request destination');
+  }
+  const pathname = url.split(/[?#]/, 1)[0];
+  for (const segment of pathname.split('/')) {
+    let decoded;
+    try { decoded = decodeURIComponent(segment); } catch { throw new Error('Invalid API request destination'); }
+    if (decoded === '.' || decoded === '..' || /[\\\x00-\x1f\x7f]/.test(decoded)) throw new Error('Invalid API request destination');
+  }
+}
 function attachInterceptors(client, { includeTenantHeader }) {
+  const expectedBase = client.defaults.baseURL;
   client.interceptors.request.use((config) => {
+    assertApiDestination(config, expectedBase);
+    config.allowAbsoluteUrls = false;
     const token = accessors.getAccessToken?.();
     if (token) {
       config.headers = config.headers || {};

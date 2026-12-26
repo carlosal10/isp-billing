@@ -38,6 +38,7 @@ const OperationsHealth = lazy(() => import("./pages/OperationsHealth"));
 const PayLink = lazy(() => import("./pages/PayLink"));
 const HotspotPortal = lazy(() => import("./pages/HotspotPortal"));
 const PlatformGatewayEvents = lazy(() => import("./pages/PlatformGatewayEvents"));
+const PlatformManagedRouters = lazy(() => import("./pages/PlatformManagedRouters"));
 const Register = lazy(() => import("./pages/Register"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const Routers = lazy(() => import("./pages/Routers"));
@@ -169,6 +170,7 @@ export default function App() {
                     path="/platform/gateway-events"
                     element={<PlatformGatewayEvents />}
                   />
+                  <Route path="/platform/managed-routers" element={<PlatformManagedRouters />} />
                   <Route
                     path="*"
                     element={<Navigate to="/platform/gateway-events" replace />}

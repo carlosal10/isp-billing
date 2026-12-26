@@ -8,16 +8,22 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [failed, setFailed] = useState(false);
 
   async function submit(e) {
     e.preventDefault();
     setMsg("");
+    setFailed(false);
     setBusy(true);
     try {
       await api.post("/auth/forgot-password", { email });
       setMsg("If an account exists for this email, a reset link has been sent.");
-    } catch {
-      setMsg("If an account exists for this email, a reset link has been sent.");
+    } catch (err) {
+      setFailed(true);
+      const status = err?.response?.status;
+      setMsg(status === 429 ? "Too many requests. Please wait and try again." :
+        status === 404 || status === 503 ? "Password recovery is currently unavailable. Contact your platform administrator." :
+        "Unable to submit the reset request. Please try again later.");
     } finally {
       setBusy(false);
     }
@@ -60,7 +66,7 @@ export default function ForgotPassword() {
           <button type="submit" className="btn-primary" disabled={busy || !/\S+@\S+\.\S+/.test(email)}>
             {busy ? "Sending..." : "Send reset link"}
           </button>
-          {msg && <div className="alert success" role="status">{msg}</div>}
+          {msg && <div className={failed ? "alert error" : "alert success"} role={failed ? "alert" : "status"}>{msg}</div>}
           <div className="form-links">
             Remembered it? <Link to="/login">Back to login</Link>
           </div>

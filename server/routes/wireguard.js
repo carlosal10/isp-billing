@@ -25,6 +25,43 @@ function handleError(res, error, fallback) {
   });
 }
 
+// Managed gateway requests reserve addresses globally but cannot authorize themselves.
+const managedEnrollment = require('../services/managedWireGuardEnrollment');
+const ManagedRoute = require('../models/ManagedWireGuardRoute');
+const managedEnabled = () => process.env.WG_RELAY_ENABLED === 'true' && process.env.WG_RELAY_MODE === 'managed' && process.env.WG_MANAGED_ENROLLMENT_ENABLED === 'true';
+router.get('/managed/enrollments', async (req,res) => {
+  res.setHeader('Cache-Control','no-store');
+  if (!managedEnabled()) return res.json({ok:true,managed:process.env.WG_RELAY_ENABLED==='true'&&process.env.WG_RELAY_MODE==='managed',enabled:false,enrollments:[]});
+  try {
+    const gateway=managedEnrollment.configForTenant();
+    const rows=await ManagedRoute.find({tenantId:req.tenantId}).sort({createdAt:-1}).limit(100).lean();
+    res.json({ok:true,managed:true,enabled:true,gateway,enrollments:rows.map(managedEnrollment.serialize)});
+  } catch (err) { handleError(res,err,'Managed enrollment unavailable'); }
+});
+router.post('/managed/enrollments', async (req,res) => {
+  res.setHeader('Cache-Control','no-store');
+  if (!managedEnabled()) return res.status(404).json({ok:false,error:'Managed enrollment disabled'});
+  if (!req.body || Object.keys(req.body).sort().join(',') !== 'peerPublicKey,routerId') return res.status(400).json({ok:false,error:'Only routerId and peerPublicKey are accepted'});
+  try {
+    const result=await managedEnrollment.requestEnrollment({tenantId:String(req.tenantId),routerId:req.body.routerId,peerPublicKey:req.body.peerPublicKey,actorId:String(req.user.sub)});
+    res.status(result.created?201:200).json({ok:true,...result,gateway:managedEnrollment.configForTenant()});
+  } catch (err) { handleError(res,err,'Managed enrollment unavailable'); }
+});
+router.post('/managed/enrollments/:id/revoke', async (req,res) => {
+  if (!managedEnabled()) return res.status(404).json({ok:false,error:'Managed enrollment disabled'});
+  const {id}=require('../services/managedWireGuardRelay');
+  if (!id(req.params.id)||!id(req.user.sub)) return res.status(400).json({ok:false,error:'Invalid enrollment'});
+  const binding=await ManagedRoute.findOneAndUpdate({_id:req.params.id,tenantId:req.tenantId,origin:'enrollment',revokedAt:null},{$set:{enabled:false,revokedAt:new Date(),revokedBy:req.user.sub}},{returnDocument:'after'}).lean();
+  if (!binding) return res.status(404).json({ok:false,error:'Enrollment not found'});
+  await require('../utils/mikrotikConnectionManager').invalidate(String(binding.tenantId),String(binding.routerId));
+  res.json({ok:true});
+});
+router.use((req,res,next) => {
+  if (process.env.WG_RELAY_ENABLED === 'true' && process.env.WG_RELAY_MODE === 'managed') {
+    return res.status(409).json({ok:false,error:'The managed WireGuard hub is administered by the platform'});
+  }
+  next();
+});
 router.get('/hub', async (req, res) => {
   try {
     const hub = await wireguardService.getHub(req.tenantId);

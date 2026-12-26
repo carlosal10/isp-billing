@@ -14,6 +14,7 @@ const { buildBaseUrl } = require("./utils/paylink");
 const requireAuth = require("./middleware/requireAuth");
 const requireTenant = require("./middleware/requireTenant");
 const requirePlatformAdmin = require("./middleware/requirePlatformAdmin");
+const requireManagedGateway = require("./middleware/requireManagedGateway");
 const { authenticateTenantSocket } = require("./security/tenantSocketAuth");
 const {
   canUseTerminalRole,
@@ -293,6 +294,7 @@ app.use("/api/invites", invitesRoutes);
 app.use("/platform-api/auth", platformAuthRoutes);
 app.use("/platform-api/gateway-events", requirePlatformAdmin, platformGatewayEventsRoutes);
 app.use("/platform-api/managed-wireguard/routes", requirePlatformAdmin, require("./routes/platformManagedWireGuard"));
+app.use("/gateway-api/managed-wireguard/peers", requireManagedGateway, require("./routes/managedGatewayPeers"));
 app.use("/portal-api/auth", portalAuthRoutes);
 app.use("/portal-api", customerPortalRoutes);
 
@@ -471,7 +473,13 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
   if (process.env.WG_RELAY_ENABLED === "true" && !["static", "managed"].includes(process.env.WG_RELAY_MODE || "static")) {
     throw new Error("WG_RELAY_CONFIGURATION");
   }
-  if (managedRelay) require("./services/managedWireGuardRelay").validateManagedStartup();
+  if (managedRelay) {
+    require("./services/managedWireGuardRelay").validateManagedStartup();
+    if (process.env.WG_MANAGED_ENROLLMENT_ENABLED === "true") {
+      require("./services/managedWireGuardEnrollment").enrollmentConfig();
+      requireManagedGateway.gatewayToken();
+    }
+  }
   await connectDatabase({ jobs });
   if (managedRelay) {
     try { await require("./models/ManagedWireGuardRoute").createIndexes(); }

@@ -155,3 +155,15 @@ describe('WireGuardPanel', () => {
     expect(onRoutersChanged).toHaveBeenCalled();
   });
 });
+
+it('shows managed tenant enrollment instead of mutable hub settings',async()=>{
+  apiGet.mockImplementation(url=>Promise.resolve({data:url==='/network/wireguard/managed/enrollments'?{managed:true,enabled:true,gateway:{endpointHost:'vpn.example.test',udpPort:51820,hubAddress:'10.90.0.1',hubPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='},enrollments:[]}:{}}));
+  apiPost.mockResolvedValue({data:{ok:true}});
+  render(<WireGuardPanel routers={[{id:'r-1',name:'Nairobi Core',host:'10.90.0.2',connectionMode:'wireguard',port:8728,tls:false}]}/>);
+  expect(await screen.findByRole('heading',{name:'SwiftBridge managed WireGuard'})).toBeInTheDocument();
+  expect(screen.queryByText('WireGuard Hub')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/^Saved WireGuard router/),{target:{value:'r-1'}});
+  fireEvent.change(screen.getByLabelText(/^Router WireGuard public key/),{target:{value:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='}});
+  fireEvent.click(screen.getByRole('button',{name:'Request tunnel address'}));
+  await waitFor(()=>expect(apiPost).toHaveBeenCalledWith('/network/wireguard/managed/enrollments',{routerId:'r-1',peerPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='}));
+});

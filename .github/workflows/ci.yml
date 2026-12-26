@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feature/managed-multitenant-relay"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -60,6 +60,8 @@ jobs:
           node --check server/scripts/reissue-tokens.js
           node --check scripts/sync-wireguard-gateway.js
           node --check server/utils/structuredLogger.js
+      - name: Run private relay and incremental gateway tests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/wg-relay -p "test_*.py"
       - name: Run server tests
         run: npm run test:server
       - name: Run database integration checks

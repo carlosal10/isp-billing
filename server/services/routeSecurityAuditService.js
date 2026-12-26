@@ -16,6 +16,7 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
     access: 'route-managed-auth',
     reason: 'Invite accept is public; list/create/revoke are guarded inside invites route.',
   },
+  'USE /gateway-api/managed-wireguard/peers': { access: 'managed-gateway-token', requiredGuards: ['requireManagedGateway'], reason: 'Dedicated read-only gateway credential; no tenant access.' },
   'USE /platform-api/auth': { access: 'public-platform-auth', reason: 'Platform admin login surface.' },
   'USE /portal-api/auth': { access: 'route-managed-portal-auth', reason: 'Portal login is public; verify is guarded inside route.' },
   'USE /portal-api': {
@@ -359,6 +360,7 @@ function detectMountGuards(callText = '') {
     attachTenant: /\battachTenant\b/.test(callText),
     requirePlatformAdmin: /\brequirePlatformAdmin\b/.test(callText),
     requireMetricsAccess: /\brequireMetricsAccess\b/.test(callText),
+    requireManagedGateway: /\brequireManagedGateway\b/.test(callText),
   };
 }
 

@@ -1,0 +1,106 @@
+# SwiftBridge engineering review — 27 December 2026 (EAT)
+
+## Scope and deployment boundary
+
+Reviewed the existing application, market-readiness roadmap, billing and security
+checkpoints, deployment/network runbooks, server and client test suites, route
+contracts, dependency lockfile and core authentication/network workflows.
+Changes are on a separate feature branch; **no live deployment, real router
+mutation, gateway restart, production database edit, billing job, provider call
+or credential rotation was performed.** The known-working static staging
+deployment remains the rollback/reference point. This is a bounded engineering
+review, not proof of complete market readiness.
+
+## Delivered
+
+- Database-backed multi-tenant management relay: globally unique per-router
+  binding, fixed SSH forwarding destination, signed short-lived grants,
+  gateway-side exact peer verification, tenant-scoped read-only RouterOS
+  operations, safe revocation and preserved static staging mode.
+- Managed onboarding: tenant reserves a unique address without choosing a
+  destination; platform super-admin approves the verified router and public key;
+  dedicated gateway agent incrementally adds or removes its own approved /32
+  peers and refuses conflicts/unknown peers. Tenant onboarding/approval UI,
+  dedicated agent credential, read-only peer observation and runbook included.
+  New approved routers need no per-router environment change/redeploy. The
+  deployment and actual two-tenant peer-isolation tests are pending.
+- Updated targeted dependencies: Axios 1.20.0 → 1.22.0 (GHSA-6746-99mh-37fc,
+  GHSA-26pv-57r2-4g6r), transitive semver 7.8.5 → 7.8.6
+  (GHSA-rfgr-cjwv-66j6), and dev jsdom 26.1.0 → 27.4.0 with parse5 8.1.1
+  (GHSA-wp8c-jm64-5g84). The versions were checked against the registry and
+  installed with targeted lockfile updates rather than a blanket force upgrade.
+- Hardened the browser API client against external destination/base URL
+  overrides before attaching access tokens. Fixed router edit forms with
+  missing legacy optional values; leave saved credentials unchanged unless
+  explicitly supplied. Corrected misleading success on failed password
+  recovery requests and malformed password placeholder.
+- Removed tracked private server environment configuration in this feature
+  branch, supplied a blank local template, and strengthened the repository
+  credential gate against reintroducing private environment files or remote
+  credential-bearing database URIs. Removing a file from one branch does not
+  remove historical copies or rotate credentials; operational follow-up is
+  mandatory. No credential values appear in this report.
+
+## Local verification (latest checkpoint)
+
+| Check | Result |
+| --- | --- |
+| Frontend production build | Passed |
+| Frontend unit suites | 63 passed across 26 files after dependency upgrades and recovery honesty fixes |
+| Focused backend network/relay suite | 25 passed, including actual local SSH, Python relay and RouterOS client against a simulated RouterOS server |
+| Python relay, peer verification, incremental gateway planning | 11 passed |
+| Full backend suite | 241 of 261 passed; 20 blocked by disposable MongoDB failing to start in this execution environment. MongoDB 8.3.16 exits SIGABRT; a 7.0.24 retry also fails startup (local OS operation not permitted). Do not relabel these as passes. |
+| API contract / route classification | 190 documented paths, 76 mounted routes; both audits pass |
+| Privacy retention policy | Passed with default-retention warnings |
+| npm audit (including dev) | Zero findings after targeted updates |
+| Secret pattern / env file gate | Passed on cleaned feature checkout |
+
+The branch CI is configured to reproduce server/database checks, backup/restore,
+client build, security advisory gate and browser accessibility on the isolated
+GitHub Actions runner. It does not trigger Render or static deployments on this
+branch. Read its actual result before claiming the full suite passed.
+
+## Gap register and remaining acceptance gates
+
+Priority: P0 = release-blocking safety or data integrity; P1 = primary workflow
+or support-readiness blocker; P2 = polish/adoption.
+
+| Priority | Area | Status / next verification |
+| --- | --- | --- |
+| P0 | Deployment credentials | Historical environment file requires owner-led credential rotation and audit; do not publish, test or reuse unknown existing values |
+| P0 | Tenant isolation | Managed application grant/approval checks and agent safety are tested; require a dedicated verified gateway with real peer-to-peer isolation, two independent tenants, revoke/reconnect and concurrent DB allocation tests before any external ISP |
+| P0 | Network write correctness | Existing live cloud path has only read-only acceptance; keep jobs disabled; preview import and test one synthetic PPPoE/static/hotspot lifecycle, shaping, FUP, retries and rollback before real subscribers |
+| P0 | Billing correctness | Existing finance contracts and fault coverage are present; actual Mongo transaction/restore evidence and provider sandbox settlement/replay/statement reconciliation remain required |
+| P0 | Recovery and availability | No verified deployment-specific backup/restore drill; choose a backup strategy, rehearse restoration and confirm always-on processing for production jobs |
+| P1 | Staff password recovery | Frontend previously claimed success while no matching backend routes existed. False success fixed; securely implement provider-backed single-use reset, session revocation and verify real email delivery before enabling |
+| P1 | Messaging | SMTP delivery requires a package that is not currently included and an accessible relay; use a tested HTTPS transactional email option or supported provider, with credentials configured privately; real tenant provider acceptance remains |
+| P1 | RouterOS dependency | routeros-client/node-routeros are discontinued. Keep validated current transport until a supported replacement can pass real RouterOS protocol and compatibility tests |
+| P1 | Custom-domain access | Production frontend must have verified DNS/TLS and the exact custom origin must be included in backend CLIENT_ORIGINS; test browser login and websocket from the custom URL |
+| P1 | Operability | Durable jobs/metrics/outbox and recovery paths exist, but production alert routing, support ownership, resource/load testing and deployment rollback rehearsal are not verified |
+| P1 | UI/client workflows | Frontend unit/build passed; normal runner browser walk-through and accessibility evidence still needed for five critical market-readiness journeys |
+| P2 | Expanded providers, RADIUS/OLT and wholesale workflows | Local implementations exist for several integrations; distinguish mock coverage from live provider acceptance and defer expansion behind the core safe pilot |
+
+## Owner-only decisions/actions
+
+Do not ask the owner to perform steps that can be tested in code. For go-live,
+request only these dependencies, in order:
+
+1. Rotate/revoke potentially exposed database, JWT, payment and messaging
+   credentials through their respective provider dashboards; update secrets
+   privately, never in chat or Git. Review provider access/activity logs.
+   Password/session invalidation and deployment changes require a coordinated
+   window. Verify the correct database, create a secure backup, and do not
+   remove historical Git commits or invalidate credentials before the plan is
+   authorized.
+2. Approve a dedicated or demonstrably isolated platform-managed gateway and
+   synthetic test workspaces/routers, with a maintenance window for controlled
+   integration. Supply secure credentials only through provider secret managers.
+3. Verify deployment-specific backups, choose reliable job hosting and approve
+   test payment/messaging/transactional email providers or configure existing
+   ones. No new paid service has been ordered.
+4. Approve staged real-device and provider acceptance before any automated
+   traffic control, customer provisioning, billing or write-enabled launch.
+
+Continue fixing reproducible issues in separate branches; update this report
+with actual commits, tests and genuinely unresolved decisions. Do not claim that
+all roadmap gates are satisfied merely because local build/test checks pass.
