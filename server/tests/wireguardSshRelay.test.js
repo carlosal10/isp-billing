@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter, once } = require('node:events');
 const net = require('node:net');
-const { generateKeyPairSync, createHash } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const { Server, utils } = require('ssh2');
 const { selectRelay, createRelay, verifyHostKey, parseRoutes } = require('../utils/wireguardSshRelay');
 const { createConnectionManager } = require('../utils/mikrotikConnectionManager');
@@ -12,7 +12,7 @@ const routerId = 'abcdef1234567890abcdef12';
 const route = { tenantId, routerId, tunnelHost: '10.8.0.2', relayHost: '10.42.42.42', relayPort: 18728 };
 const cfg = { id: routerId, host: route.tunnelHost, port: 8728, user: 'reader', password: 'test-only', tls: false, timeout: 5000 };
 const routeEnv = { WG_RELAY_ENABLED: 'true', WG_RELAY_ROUTES_JSON: JSON.stringify([route]) };
-const key = () => generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'pkcs1', format: 'pem' } }).privateKey;
+const key = () => utils.generateKeyPairSync('ed25519').private;
 const fingerprint = data => `SHA256:${createHash('sha256').update(data).digest('base64').replace(/=+$/, '')}`;
 
 test('relay is opt-in and bound to exact tenant/router and expected source', () => {
@@ -100,5 +100,27 @@ test('real SSH transport + actual RouterOS client authenticates and reads a mock
   assert.deepEqual(await manager.sendCommand('/system/identity/print', [], { tenantId, timeoutMs: 10000 }), [{ name: 'mock-router' }]);
   assert.deepEqual(seen, ['/login','/system/identity/print']);
   const wrong = createRelay(route, 3000, { env: { ...env, WG_RELAY_HOST_KEY_SHA256: fingerprint(Buffer.from('wrong')) }, readKey: () => clientKey });
-  await assert.rejects(wrong.ready, /WG_RELAY_UNAVAILABLE/); wrong.close();
+  await assert.rejects(wrong.ready, /WG_RELAY_HOST_KEY_MISMATCH/); wrong.close();
+});
+
+
+test('invalid, missing, or wrong client keys fail before connecting', () => {
+  const clientKey = key(), otherKey = key();
+  const env = { ...routeEnv, WG_RELAY_SSH_HOST: '127.0.0.1', WG_RELAY_SSH_USER: 'relay', WG_RELAY_SSH_KEY_FILE: '/test/key', WG_RELAY_HOST_KEY_SHA256: fingerprint(Buffer.from('fixture host key')) };
+  const never = () => { throw new Error('Must not connect'); };
+  assert.throws(() => createRelay(route, 3000, { env, readKey: () => { throw new Error('private path'); }, clientFactory: never }), /WG_RELAY_KEY_FILE_UNREADABLE/);
+  assert.throws(() => createRelay(route, 3000, { env, readKey: () => 'invalid private key', clientFactory: never }), /WG_RELAY_PRIVATE_KEY_INVALID/);
+  const publicOnly = utils.parseKey(clientKey).getPublicSSH();
+  assert.throws(() => createRelay(route, 3000, { env, readKey: () => publicOnly, clientFactory: never }), /WG_RELAY_PRIVATE_KEY_INVALID/);
+  assert.throws(() => createRelay(route, 3000, { env: { ...env, WG_RELAY_CLIENT_KEY_SHA256: fingerprint(utils.parseKey(otherKey).getPublicSSH()) }, readKey: () => clientKey, clientFactory: never }), /WG_RELAY_CLIENT_KEY_MISMATCH/);
+});
+
+test('SSH authentication, network errors, and forwarding denials have distinct safe codes', async () => {
+  const clientKey = key();
+  const env = { ...routeEnv, WG_RELAY_SSH_HOST: '127.0.0.1', WG_RELAY_SSH_USER: 'relay', WG_RELAY_SSH_KEY_FILE: '/test/key', WG_RELAY_HOST_KEY_SHA256: fingerprint(Buffer.from('fixture host key')) };
+  class Mock extends EventEmitter { constructor(event, error) { super(); this.event = event; this.error = error; } connect() { this.emit(this.event, this.error); } end() {} forwardOut(a,b,c,d,cb) { cb(new Error('private details')); } }
+  for (const [event, error, expected] of [['error', {level:'client-authentication'}, /WG_RELAY_SSH_AUTH_FAILED/], ['error', {code:'ECONNREFUSED'}, /WG_RELAY_SSH_NETWORK_FAILED/], ['ready', undefined, /WG_RELAY_FORWARD_FAILED/]]) {
+    const relay = createRelay(route, 3000, { env, readKey: () => clientKey, clientFactory: () => new Mock(event,error) });
+    await assert.rejects(relay.ready, expected); relay.close();
+  }
 });

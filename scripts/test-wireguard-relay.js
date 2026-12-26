@@ -34,7 +34,7 @@ async function runSmoke(env = process.env, { managerFactory = createConnectionMa
   } finally { await manager.shutdown(); }
 }
 function safeError(error) {
-  if (['SMOKE_CONFIGURATION','SMOKE_IDENTITY_MISMATCH','WG_RELAY_CONFIGURATION','WG_RELAY_NOT_ALLOWED','WG_RELAY_UNAVAILABLE'].includes(error?.code)) return error.code;
+  if (['SMOKE_CONFIGURATION','SMOKE_IDENTITY_MISMATCH','WG_RELAY_CONFIGURATION','WG_RELAY_NOT_ALLOWED','WG_RELAY_UNAVAILABLE','WG_RELAY_KEY_FILE_UNREADABLE','WG_RELAY_PRIVATE_KEY_INVALID','WG_RELAY_CLIENT_KEY_MISMATCH','WG_RELAY_HOST_KEY_MISMATCH','WG_RELAY_SSH_AUTH_FAILED','WG_RELAY_SSH_TIMEOUT','WG_RELAY_SSH_NETWORK_FAILED','WG_RELAY_SSH_HANDSHAKE_FAILED','WG_RELAY_SSH_START_FAILED','WG_RELAY_FORWARD_FAILED','WG_RELAY_FORWARD_TIMEOUT'].includes(error?.code)) return error.code;
   return connectionDiagnostic(error).code;
 }
 async function startSmokeServer({ env = process.env, port = Number(env.PORT || 10000), host = '0.0.0.0', run = runSmoke, logger = console } = {}) {

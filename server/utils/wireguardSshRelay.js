@@ -2,7 +2,7 @@
 const net = require('node:net');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
-const { Client } = require('ssh2');
+const { Client, utils } = require('ssh2');
 
 const failure = code => Object.assign(new Error(code), { code });
 const badConfig = () => failure('WG_RELAY_CONFIGURATION');
@@ -45,8 +45,11 @@ function sshOptions(env, timeoutMs, readKey) {
   const sshPort = Number(env.WG_RELAY_SSH_PORT || 22);
   if (!host || !username || username === 'root' || !keyFile || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint || '') || !port(sshPort)) throw badConfig();
   let privateKey;
-  try { privateKey = readKey(keyFile); } catch { throw badConfig(); }
-  return { host, port: sshPort, username, privateKey, readyTimeout: timeoutMs, keepaliveInterval: 15000, keepaliveCountMax: 3,
+  try { privateKey = readKey(keyFile); } catch { throw failure('WG_RELAY_KEY_FILE_UNREADABLE'); }
+  const parsed = utils.parseKey(privateKey);
+  if (parsed instanceof Error || Array.isArray(parsed) || !parsed?.isPrivateKey()) throw failure('WG_RELAY_PRIVATE_KEY_INVALID');
+  if (env.WG_RELAY_CLIENT_KEY_SHA256 && !verifyHostKey(env.WG_RELAY_CLIENT_KEY_SHA256, parsed.getPublicSSH())) throw failure('WG_RELAY_CLIENT_KEY_MISMATCH');
+  return { host, port: sshPort, username, privateKey, readyTimeout: Math.max(100, timeoutMs - 250), keepaliveInterval: 15000, keepaliveCountMax: 3,
     // Pin the exact VPS host public key, and never use password auth or TOFU.
     hostVerifier: key => verifyHostKey(fingerprint, key) };
 }
@@ -57,24 +60,36 @@ function sshOptions(env, timeoutMs, readKey) {
 function createRelay(route, timeoutMs, { env = process.env, clientFactory = () => new Client(), readKey = readFileSync } = {}) {
   const options = sshOptions(env, timeoutMs, readKey);
   const ssh = clientFactory();
-  let listener, channel, socket, closed = false, rejectReady;
-  function close() {
+  let listener, channel, socket, timer, closed = false, rejectReady, pinRejected = false, forwarding = false;
+  const verify = options.hostVerifier;
+  options.hostVerifier = key => { const ok = verify(key); pinRejected = !ok; return ok; };
+  function close(code = 'WG_RELAY_UNAVAILABLE') {
     if (closed) return;
     closed = true;
+    clearTimeout(timer);
     if (listener) { try { listener.close(); } catch {} }
     socket?.destroy(); channel?.destroy();
     try { ssh.end(); } catch {}
-    rejectReady?.(failure('WG_RELAY_UNAVAILABLE'));
+    rejectReady?.(failure(code));
   }
   const ready = new Promise((resolve, reject) => {
     rejectReady = reject;
-    const abort = () => close();
-    ssh.on('error', abort); ssh.on('close', abort); ssh.on('end', abort);
+    const abort = () => close(pinRejected ? 'WG_RELAY_HOST_KEY_MISMATCH' : 'WG_RELAY_UNAVAILABLE');
+    ssh.on('error', error => {
+      if (pinRejected) return close('WG_RELAY_HOST_KEY_MISMATCH');
+      if (error?.level === 'client-authentication') return close('WG_RELAY_SSH_AUTH_FAILED');
+      if (error?.level === 'client-timeout' || error?.code === 'ETIMEDOUT') return close('WG_RELAY_SSH_TIMEOUT');
+      if (error?.level === 'client-socket' || ['ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','ENOTFOUND','EAI_AGAIN','ECONNRESET'].includes(error?.code)) return close('WG_RELAY_SSH_NETWORK_FAILED');
+      return close('WG_RELAY_SSH_HANDSHAKE_FAILED');
+    });
+    ssh.on('close', abort); ssh.on('end', abort);
+    timer = setTimeout(() => close(forwarding ? 'WG_RELAY_FORWARD_TIMEOUT' : 'WG_RELAY_SSH_TIMEOUT'), Math.max(100, timeoutMs - 250));
     ssh.once('ready', () => {
       if (closed) return;
+      forwarding = true;
       ssh.forwardOut('127.0.0.1', 0, route.relayHost, route.relayPort, (error, stream) => {
         if (closed) { stream?.destroy(); return; }
-        if (error) { close(); return; }
+        if (error) { close('WG_RELAY_FORWARD_FAILED'); return; }
         channel = stream;
         channel.on('error', abort); channel.on('close', abort);
         listener = net.createServer({ pauseOnConnect: true }, incoming => {
@@ -88,11 +103,12 @@ function createRelay(route, timeoutMs, { env = process.env, clientFactory = () =
         listener.on('error', abort);
         listener.listen(0, '127.0.0.1', () => {
           if (closed) { listener.close(); return; }
+          clearTimeout(timer);
           resolve({ host: '127.0.0.1', port: listener.address().port });
         });
       });
     });
-    try { ssh.connect(options); } catch { close(); }
+    try { ssh.connect(options); } catch { close('WG_RELAY_SSH_START_FAILED'); }
   });
   return { ready, close };
 }
