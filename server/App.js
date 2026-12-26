@@ -119,9 +119,9 @@ app.use((req, res, next) => {
 async function connectDatabase({ jobs = true } = {}) {
     await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 });
     console.log("✅ Connected to MongoDB Atlas");
-    if (!jobs) return;
+    const { jobsEnabledByDefault, syncScheduledJobStates } = require("./utils/scheduler");
+    if (!jobs || !jobsEnabledByDefault()) return;
     const { registerJobs } = require("./jobs/register");
-    const { syncScheduledJobStates } = require("./utils/scheduler");
     registerJobs();
     await syncScheduledJobStates().catch((err) => {
       console.warn("[scheduler] failed to sync persisted job state", err?.message || err);
@@ -463,6 +463,9 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 // IMPORTANT: use server.listen so Socket.IO works
 async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
+  if (process.env.WG_RELAY_ENABLED === 'true' && require('./utils/scheduler').jobsEnabledByDefault()) {
+    throw new Error('Read-only staging relay requires JOBS_ENABLED=false');
+  }
   await connectDatabase({ jobs });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

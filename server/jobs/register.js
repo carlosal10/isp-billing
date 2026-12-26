@@ -1,9 +1,11 @@
 'use strict';
 
+const { jobsEnabledByDefault } = require('../utils/scheduler');
+
 let registered = false;
 
 function registerJobs() {
-  if (registered) return;
+  if (registered || !jobsEnabledByDefault()) return;
   registered = true;
 
   require('./accessRecovery');
@@ -20,7 +22,5 @@ function registerJobs() {
   require('./enforceAllExpired');
   console.log('[jobs] registered unified enforcement job');
 }
-
-registerJobs();
 
 module.exports = { registerJobs };

@@ -372,6 +372,7 @@ function listScheduledJobs() {
 }
 
 module.exports = {
+  jobsEnabledByDefault,
   scheduleJob,
   getScheduledJob,
   runScheduledJob,

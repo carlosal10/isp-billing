@@ -72,7 +72,7 @@ Keep the current administrator SSH session open. Run `sshd -t`, inspect effectiv
 
 ## 3. Isolated Render service
 
-Use a **new** staging web service linked to `staging/wireguard-ssh-relay`, not the production service or the existing blueprint. Check the plan/cost before creating it. Build `npm ci`; start `npm run start:server`; health check `/health`; disable automatic deploys. Use an empty staging Atlas database with a dedicated database user restricted to that database, unique JWT/encryption secrets, a staging-only client URL and no production payment or messaging credentials. Set `NODE_ENV=production`, `MPESA_ENV=sandbox`, `JOBS_ENABLED=false` and `SERVE_CLIENT=false`. A staging UI is optional; the authenticated API is sufficient. Never reuse production database/user/secrets.
+Use a **new** staging web service linked to `staging/wireguard-ssh-relay`, not the production service or the existing blueprint. Check the plan/cost before creating it. Build `npm ci`; start `npm run start:server`; health check `/health`; disable automatic deploys. Use an empty staging Atlas database with a dedicated database user restricted to that database, unique JWT/encryption secrets, a staging-only client URL and no production payment or messaging credentials. Set `NODE_ENV=production`, `MPESA_ENV=sandbox`, `JOBS_ENABLED=false` and `SERVE_CLIENT=false`. Startup rejects relay mode if jobs are enabled and skips all worker registration when jobs are off, including the access recovery timer. A staging UI is optional; the authenticated API is sufficient. Never reuse production database/user/secrets.
 
 From Render's Environment page, create a secret file named `wg-relay-staging` containing the new SSH private key. The runtime path is `/etc/secrets/wg-relay-staging` ([Render secret files](https://render.com/docs/configure-environment-variables)). Set:
 
@@ -98,7 +98,7 @@ Use the actual private target addresses from step 1. Initially, the all-zero IDs
 ## Local verification
 
 ```sh
-node --test server/tests/wireguardSshRelay.test.js server/tests/wireguard.test.js server/tests/routerOsClient.test.js
+node --test server/tests/wireguardSshRelay.test.js server/tests/wireguard.test.js server/tests/routerOsClient.test.js server/tests/stagingJobsDisabled.test.js
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/wg-relay -p 'test_*.py' -v
 ```
 
