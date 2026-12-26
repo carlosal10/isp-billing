@@ -1,0 +1,34 @@
+# Optional separate managed relay, never replace/restart the existing wg-easy relay.
+services:
+  managed-router-relay:
+    image: python:3.12-alpine
+    network_mode: "container:${WG_MANAGED_WG_CONTAINER:?set_isolated_gateway_container}"
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 32
+    environment:
+      WG_RELAY_BIND: ${WG_RELAY_BIND:?set_private_container_IP}
+      WG_RELAY_ALLOWED_SOURCE: ${WG_RELAY_ALLOWED_SOURCE:?set_VPS_bridge_source_IP}
+      WG_MANAGED_RELAY_PORT: ${WG_MANAGED_RELAY_PORT:-18730}
+      WG_MANAGED_TUNNEL_CIDR: ${WG_MANAGED_TUNNEL_CIDR:?set_managed_tunnel_CIDR}
+      WG_MANAGED_TUNNEL_HUB_IP: ${WG_MANAGED_TUNNEL_HUB_IP:?set_managed_hub_IP}
+      WG_MANAGED_RELAY_SECRET_FILE: /run/secrets/relay-grant
+      WG_MANAGED_PEER_SNAPSHOT: /run/peer-snapshot/peers.json
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./relay.py:/app/relay.py:ro
+      - ./managed_relay.py:/app/managed_relay.py:ro
+      - ${WG_MANAGED_SNAPSHOT_DIR:?set_operator_owned_snapshot_directory}:/run/peer-snapshot:ro
+      - ${WG_MANAGED_RELAY_SECRET_PATH:?set_secure_secret_path}:/run/secrets/relay-grant:ro
+    command: ["python","-u","/app/managed_relay.py"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

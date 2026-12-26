@@ -3,6 +3,7 @@ const net = require('node:net');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { Client, utils } = require('ssh2');
+const { authorizeChannel } = require('../services/managedWireGuardRelay');
 
 const failure = code => Object.assign(new Error(code), { code });
 const badConfig = () => failure('WG_RELAY_CONFIGURATION');
@@ -97,11 +98,16 @@ function createRelay(route, timeoutMs, { env = process.env, clientFactory = () =
     ssh.once('ready', () => {
       if (closed) return;
       forwarding = true;
-      ssh.forwardOut('127.0.0.1', 0, route.relayHost, route.relayPort, (error, stream) => {
+      ssh.forwardOut('127.0.0.1', 0, route.relayHost, route.relayPort, async (error, stream) => {
         if (closed) { stream?.destroy(); return; }
         if (error) { close('WG_RELAY_FORWARD_FAILED'); return; }
         channel = stream;
         channel.on('error', abort); channel.on('close', abort);
+        if (route.managed) {
+          try { await authorizeChannel(channel, route, env, Math.max(100, timeoutMs - 500)); }
+          catch (err) { close(err.code || 'WG_RELAY_FORWARD_FAILED'); return; }
+          if (closed) return;
+        }
         listener = net.createServer({ pauseOnConnect: true }, incoming => {
           if (closed || socket) { incoming.destroy(); return; }
           socket = incoming;

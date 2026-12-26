@@ -292,6 +292,7 @@ app.use("/api/invites", invitesRoutes);
 // Platform-admin realm
 app.use("/platform-api/auth", platformAuthRoutes);
 app.use("/platform-api/gateway-events", requirePlatformAdmin, platformGatewayEventsRoutes);
+app.use("/platform-api/managed-wireguard/routes", requirePlatformAdmin, require("./routes/platformManagedWireGuard"));
 app.use("/portal-api/auth", portalAuthRoutes);
 app.use("/portal-api", customerPortalRoutes);
 
@@ -466,7 +467,16 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
   if (process.env.WG_RELAY_ENABLED === 'true' && require('./utils/scheduler').jobsEnabledByDefault()) {
     throw new Error('Read-only staging relay requires JOBS_ENABLED=false');
   }
+  const managedRelay = process.env.WG_RELAY_ENABLED === "true" && process.env.WG_RELAY_MODE === "managed";
+  if (process.env.WG_RELAY_ENABLED === "true" && !["static", "managed"].includes(process.env.WG_RELAY_MODE || "static")) {
+    throw new Error("WG_RELAY_CONFIGURATION");
+  }
+  if (managedRelay) require("./services/managedWireGuardRelay").validateManagedStartup();
   await connectDatabase({ jobs });
+  if (managedRelay) {
+    try { await require("./models/ManagedWireGuardRoute").createIndexes(); }
+    catch { await mongoose.disconnect(); throw new Error("Managed relay unique indexes could not be initialized"); }
+  }
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => { server.removeListener('error', reject); resolve(); });

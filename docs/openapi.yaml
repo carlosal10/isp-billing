@@ -1096,6 +1096,57 @@ paths:
       responses:
         '200': { description: Callback acknowledged }
         '400': { description: Invalid callback format }
+  /platform-api/managed-wireguard/routes:
+    get:
+      summary: List platform-approved relay bindings for exactly one tenant (super administrator only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: tenantId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Tenant binding list }
+        '400': { description: Invalid tenant ID }
+        '403': { description: Platform super administrator required }
+        '404': { description: Managed relay disabled }
+    post:
+      summary: Approve an existing saved router and independently verified gateway peer (super administrator only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tenantId, routerId, peerPublicKey]
+              properties:
+                tenantId: { type: string }
+                routerId: { type: string }
+                peerPublicKey: { type: string }
+      responses:
+        '201': { description: Binding approved }
+        '400': { description: Invalid approval }
+        '403': { description: Platform super administrator required }
+        '404': { description: Managed relay disabled }
+        '409': { description: Conflicting binding or invalid saved router }
+  /platform-api/managed-wireguard/routes/{id}/revoke:
+    post:
+      summary: Revoke an approved binding without releasing its reserved address (super administrator only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Binding revoked }
+        '403': { description: Platform super administrator required }
+        '404': { description: Active binding not found or managed relay disabled }
   /platform-api/gateway-events/orphans:
     get:
       summary: List orphaned payment gateway events without tenant assignment

@@ -4,12 +4,20 @@ const { isIP } = require('node:net');
 const { CompatibleRouterOSAPI } = require('./routerOsClient');
 const { connectionDiagnostic } = require('../services/routerConnectionDiagnostics');
 const { selectRelay, createRelay } = require('./wireguardSshRelay');
+const { selectManagedRelay } = require('../services/managedWireGuardRelay');
+function configuredRelay(tenantId, cfg) {
+  const mode = process.env.WG_RELAY_MODE || 'static';
+  if (process.env.WG_RELAY_ENABLED !== 'true') return null;
+  if (mode === 'managed') return selectManagedRelay(tenantId,cfg);
+  if (mode !== 'static') throw failure('WG_RELAY_CONFIGURATION');
+  return selectRelay(tenantId,cfg);
+}
 
 const failure = code => Object.assign(new Error(code), { code });
 const bounded = (value, fallback = 15000) => Math.min(70000, Math.max(500, Number(value) || fallback));
 const isRead = path => /\/(print|getall|count-only)$/.test(path);
 
-function createConnectionManager({ clientFactory = options => new CompatibleRouterOSAPI(options), relaySelector = selectRelay, relayFactory = createRelay } = {}) {
+function createConnectionManager({ clientFactory = options => new CompatibleRouterOSAPI(options), relaySelector = configuredRelay, relayFactory = createRelay } = {}) {
   const pool = new Map();
   let loadConfig = async () => null;
   let audit = async () => {};
@@ -29,8 +37,15 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     const cfg = await loadConfig(tenantId, selector);
     if (!cfg) throw failure('ROUTER_NOT_FOUND');
     const normalized = { ...cfg, port: cfg.port || (cfg.tls ? 8729 : 8728) };
-    const relayRoute = relaySelector(tenantId, normalized);
     const key = tenantId + ':' + (cfg.id || cfg.host + ':' + normalized.port);
+    let relayRoute;
+    try { relayRoute = await relaySelector(tenantId, normalized); }
+    catch (err) {
+      // Close cached channels immediately when a binding disappears or becomes invalid.
+      const existing = pool.get(key);
+      if (existing) { retire(existing); pool.delete(key); }
+      throw err;
+    }
     const fingerprint = createHash('sha256').update(JSON.stringify({ normalized, relayRoute })).digest('hex');
     let entry = pool.get(key);
     if (entry && entry.fingerprint !== fingerprint) {
@@ -110,7 +125,13 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
               const remaining = item.deadline - Date.now();
               if (remaining <= 0 || item.expired) throw failure('QUEUE_TIMEOUT');
               if (entry.retired) throw failure('CONFIG_CHANGED');
-              const client = await connect(entry, remaining);
+              // Revalidate queued work against the live approval as well as on enqueue.
+              if (entry.relayRoute?.managed) {
+                const current = await relaySelector(entry.tenantId,entry.cfg);
+                if (JSON.stringify(current) !== JSON.stringify(entry.relayRoute)) throw failure('CONFIG_CHANGED');
+              }
+              if (entry.retired || item.expired || Date.now() >= item.deadline) throw failure("QUEUE_TIMEOUT");
+              const client = await connect(entry, item.deadline - Date.now());
               if (item.expired || Date.now() >= item.deadline) throw failure('QUEUE_TIMEOUT');
               sent = true;
               result = await timebox(entry, () => client.write(item.path, item.words), item.deadline - Date.now());

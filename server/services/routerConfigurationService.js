@@ -13,6 +13,6 @@ async function loadRouterConfig(tenantId, selector = {}) {
   catch (error) { if (error.name === 'CastError') return null; throw error; }
   if (!record) return null;
   return { id: String(record._id), host: record.host, port: record.port || (record.tls ? 8729 : 8728),
-    user: record.username, password: decryptField(record.password), tls: !!record.tls, timeout: record.timeout || 15000 };
+    user: record.username, password: decryptField(record.password), tls: !!record.tls, connectionMode: record.connectionMode || 'direct', timeout: record.timeout || 15000 };
 }
 module.exports = { loadRouterConfig };

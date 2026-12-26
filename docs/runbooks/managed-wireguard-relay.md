@@ -1,0 +1,192 @@
+# Managed multi-tenant WireGuard relay (experimental, read-only)
+
+## Purpose and safety boundary
+
+The existing static staging deployment is deliberately unchanged. This optional
+mode removes its per-router Render deployment/SSH port configuration. One private
+SSH forwarding destination serves many independent tenant/router pairs; a
+platform-approved binding is looked up from MongoDB for every operation.
+
+This is the **database-backed authorization and transport foundation**, not yet a
+production self-service WireGuard provisioning service. It does not allocate IPs,
+create peers, modify firewall rules, migrate existing peers, import subscribers,
+or enable RouterOS writes. Never run the existing per-tenant
+`sync-wireguard-gateway.js` against the live wg-easy interface: it can replace
+other tenants' peers. No changes to any existing gateway are required to run the
+tests.
+
+## Architecture
+
+1. Each tenant stores normal router settings scoped to its workspace. An
+   independently verified, platform-owned WireGuard gateway provisions a unique
+   tunnel address and peer public key. A tenant may not authorize its own route
+   by supplying a host, a peer ID, or a hub setting.
+2. A platform **super administrator** approves the saved
+   `(tenantId, routerId, tunnelHost, peerPublicKey)` binding once. MongoDB unique
+   indexes reserve each tunnel address and public key globally, even after
+   revocation. Changes to the saved router host do not change its approved
+   binding.
+3. On every RouterOS operation, SwiftBridge validates the exact binding and
+   issues a signed, single-use, 20-second grant to the fixed SSH tunnel
+   destination when it opens a channel. Revoked, mismatched, missing or
+   cross-tenant bindings fail closed. There is no direct connection fallback
+   while managed mode is enabled. The same check is repeated before queued
+   work is transmitted. The router account must also independently be read-only.
+4. The VPS sidecar accepts grants from the VPS bridge source only. It verifies
+   the HMAC and nonce, the managed subnet, and the actual peer key for the
+   exact tunnel /32 observed on the isolated gateway. It connects only to
+   that address on TCP 8728, then acknowledges the grant and relays the
+   RouterOS protocol. Grants are not returned to browsers.
+5. A root-owned, read-only local observer obtains `wg show <interface> allowed-ips`
+   and atomically writes only the public key/IP map. The sidecar mounts this
+   directory read-only; it rejects absent, ambiguous or stale (>15s) peer
+   observations. Connections have a 60-second maximum lifetime. Observer
+   failure immediately publishes an empty map when possible. It does not read
+   WireGuard private keys or change the interface.
+
+The platform-wide grant secret and SSH key are infrastructure secrets; never
+share them with ISPs. The gateway is a privileged trust boundary: a compromised
+platform signing key or super-admin is not a tenant. A single gateway is assumed
+for this phase. For multiple gateway regions, reserve addresses and public keys
+per gateway and include gateway identity in grants and authorization records.
+
+## Before a separate staging deployment
+
+- Do not deploy this branch to the current working Render service without a
+  planned cutover. Use an isolated nonproduction gateway/DB and two synthetic
+  ISP workspaces. Keep scheduled jobs off.
+- A platform-managed hub must have a globally unique address per router, no
+  tenant-selected overlapping management/LAN routes, and a verified default-deny
+  peer-to-peer forwarding policy. Test that tenants cannot reach each other's
+  WireGuard addresses or gateway management services even when a tenant sets
+  arbitrary AllowedIPs locally. Gateway isolation is not provided by the relay
+  itself. Keep tenant service credentials and SSH/cloud credentials separate.
+- Secure the platform admin login, rotate the weak production JWT secret
+  (coordinated maintenance: existing sessions will be invalidated), and retain
+  the existing data-encryption key. Managed startup refuses a JWT secret shorter
+  than 32 bytes, missing host/client SSH fingerprints, invalid tunnel settings,
+  missing grant secret, missing encryption keyring or a jobs-enabled configuration.
+- Use a dedicated SSH account allowed to forward only to the fixed private
+  managed-relay endpoint, with no shell, password auth, agent/remote forwarding,
+  or unrestricted forwarding. Do NOT repurpose the working static staging SSH
+  account. Use the trusted VPS host fingerprint, a unique key and a unique
+  random 32-byte grant secret stored as canonical Base64 in protected files.
+- Provision the test WireGuard peers independently using a trusted gateway
+  workflow. Verify ownership of both public keys and exact unique /32 addresses
+  before approving either. Never recycle a reserved IP or key while old
+  connections/grants could survive.
+
+## Configuration (examples, not live settings)
+
+Render environment (existing staging static mode still works without any new
+variables):
+
+```text
+WG_RELAY_ENABLED=true
+WG_RELAY_MODE=managed
+JOBS_ENABLED=false
+WG_RELAY_SSH_HOST=<verified-VPS-host>
+WG_RELAY_SSH_USER=<dedicated-forward-only-account>
+WG_RELAY_SSH_KEY_FILE=/etc/secrets/managed-relay-ssh
+WG_RELAY_HOST_KEY_SHA256=SHA256:<verified-VPS-fingerprint>
+WG_RELAY_CLIENT_KEY_SHA256=SHA256:<verified-client-fingerprint>
+WG_MANAGED_RELAY_HOST=<private-gateway-bridge-IP>
+WG_MANAGED_RELAY_PORT=18730
+WG_MANAGED_TUNNEL_CIDR=<isolated-private-management-CIDR>
+WG_MANAGED_TUNNEL_HUB_IP=<hub-IP-in-that-CIDR>
+WG_MANAGED_RELAY_SECRET_FILE=/etc/secrets/managed-relay-grant
+```
+
+The router API port remains 8728 for this read-only mode. The two outer
+SSH/WireGuard transports are encrypted. No per-router environment JSON is
+required in managed mode. Static mode continues using `WG_RELAY_ROUTES_JSON`.
+
+On the test gateway, create a protected root-owned directory containing the
+snapshot and a separate grant secret file readable by the sidecar UID (65532)
+but not world-readable. Mount the directory and secret read-only via
+`scripts/wg-relay/compose.managed.yml`, under a project name distinct from the
+existing static relay. Set `WG_MANAGED_WG_CONTAINER` to the **isolated** gateway
+container name, allowed bridge source IP, private bind IP, CIDR, hub IP, port,
+secret path and snapshot directory. Do not publish any port.
+
+The observer is a separate host-side process; manage it via a dedicated systemd
+unit or equivalent, using the correct isolated interface/container and
+`--watch`, which refreshes every five seconds:
+
+```sh
+python3 scripts/wg-relay/snapshot_peers.py \
+  --container <isolated-test-gateway> --interface wg0 \
+  --output <operator-owned-snapshot-directory>/peers.json --watch
+```
+
+The observer invokes only `wg show ... allowed-ips`; no `wg set`, syncconf,
+docker restart, configuration rewrite or peer mutation. Validate the Compose
+configuration before starting any new service. Never modify firewall rules or
+restart the known-working gateway for this experiment.
+
+## Approve, test, revoke
+
+1. Save a read-only router in each tenant workspace using its individually
+   provisioned management address, `connectionMode=wireguard`, port 8728 and
+   TLS false. Missing approval is expected to produce a configuration failure.
+2. Use the existing platform admin auth realm (not the tenant login) and a
+   current super-admin bearer token to call:
+
+   ```http
+   POST /platform-api/managed-wireguard/routes
+   Content-Type: application/json
+
+   {"tenantId":"<tenant-object-id>","routerId":"<saved-router-object-id>","peerPublicKey":"<independently-confirmed-WireGuard-public-key>"}
+   ```
+
+   The server derives the tunnel address from the saved router, never from the
+   request body. It records the approving actor and rejects duplicate keys,
+   addresses or bindings. New approved routers need no Render redeploy, secret
+   changes, SSH PermitOpen changes or sidecar restart.
+
+3. Test the exact saved router through the tenant's authenticated
+   `POST /api/mikrotik/servers/<router-id>/test`. Verify the identity and
+   dashboard read data for both tenants. Verify a tenant cannot list or invoke
+   the other tenant's router, that an altered address/key, revoked binding,
+   wrong SSH pin, expired/replayed grant and write operation are all rejected.
+   Never exercise a real modifying command on a customer's router.
+4. List operator-approved entries for a specific tenant with
+   `GET /platform-api/managed-wireguard/routes?tenantId=<object-id>`.
+   Revoke using `POST /platform-api/managed-wireguard/routes/<binding-id>/revoke`.
+   Revocation records the actor/time, keeps its address/key reserved, and
+   closes the local manager cache. Already-open gateway streams expire within
+   60 seconds; remove the actual peer using the separately authorized gateway
+   lifecycle for immediate network revocation.
+5. Test fallback by returning staging to its static mode with its original
+   JSON and credentials. Stop only the managed test relay and observer. Do not
+   stop or restart the existing working wg-easy or static relay.
+
+## Next release gates
+
+- Self-service tenant enrollment: platform-issued globally unique tunnel leases
+  and per-router keys, pending approval/ownership handshake, isolated shared
+  gateway agent that adds/removes only managed peer keys and never replaces
+  unrelated configuration. Device enrollment must not trust arbitrary public
+  keys/IPs submitted by tenants. Build a user-facing onboarding flow and operator
+  approval/health UI.
+- Production write modes and background jobs need a separate authorization
+  design plus per-tenant action audit, explicit least-privilege RouterOS
+  policies, test subscriber data, rollback and real-device verification.
+- Test two genuine isolated gateways/routers, DB index enforcement under
+  concurrency, denial/revocation, gateway cross-tenant traffic isolation,
+  restart behavior and resource use before launching to outside ISPs.
+
+## Verification
+
+```sh
+node --test server/tests/managedWireGuardRelay.test.js server/tests/wireguardSshRelay.test.js server/tests/wireguardRelaySmoke.test.js server/tests/wireguard.test.js server/tests/stagingJobsDisabled.test.js
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/wg-relay -p 'test_*.py' -v
+node server/scripts/audit-api-contract.js
+node server/scripts/audit-route-security.js
+node scripts/check-secrets.js
+```
+
+The tests exercise mocked database approvals and exactly scoped router settings,
+real local SSH with the actual RouterOS client and Python managed sidecar, and
+a simulated RouterOS API server. They are not a substitute for production peer
+isolation or a live Atlas/VPS two-tenant trial.
