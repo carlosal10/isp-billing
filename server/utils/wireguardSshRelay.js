@@ -46,6 +46,16 @@ function sshOptions(env, timeoutMs, readKey) {
   if (!host || !username || username === 'root' || !keyFile || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint || '') || !port(sshPort)) throw badConfig();
   let privateKey;
   try { privateKey = readKey(keyFile); } catch { throw failure('WG_RELAY_KEY_FILE_UNREADABLE'); }
+  // Render's text editor/clipboard can change multiline secret formatting.
+  // Accept an explicit single-line base64 envelope carrying the original bytes.
+  // Decode strictly; the existing key parsing and fingerprint checks still apply.
+  const value = Buffer.isBuffer(privateKey) ? privateKey.toString('utf8').trim() : typeof privateKey === 'string' ? privateKey.trim() : '';
+  if (value.startsWith('base64:')) {
+    const encoded = value.slice(7);
+    if (!encoded || encoded.length > 65536 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw failure('WG_RELAY_PRIVATE_KEY_INVALID');
+    privateKey = Buffer.from(encoded, 'base64');
+    if (privateKey.toString('base64') !== encoded) throw failure('WG_RELAY_PRIVATE_KEY_INVALID');
+  }
   const parsed = utils.parseKey(privateKey);
   if (parsed instanceof Error || Array.isArray(parsed) || !parsed?.isPrivateKey()) throw failure('WG_RELAY_PRIVATE_KEY_INVALID');
   if (env.WG_RELAY_CLIENT_KEY_SHA256 && !verifyHostKey(env.WG_RELAY_CLIENT_KEY_SHA256, parsed.getPublicSSH())) throw failure('WG_RELAY_CLIENT_KEY_MISMATCH');

@@ -94,7 +94,9 @@ test('real SSH transport + actual RouterOS client authenticates and reads a mock
   });
   ssh.listen(0, '127.0.0.1'); await once(ssh, 'listening');
   const env = { ...routeEnv, WG_RELAY_SSH_HOST: '127.0.0.1', WG_RELAY_SSH_PORT: String(ssh.address().port), WG_RELAY_SSH_USER: 'relay', WG_RELAY_SSH_KEY_FILE: '/test/key', WG_RELAY_HOST_KEY_SHA256: fingerprint(hostPublic) };
-  const manager = createConnectionManager({ relaySelector: (id, config) => selectRelay(id, config, env), relayFactory: (r, ms) => createRelay(r, ms, { env, readKey: () => clientKey }) });
+  env.WG_RELAY_CLIENT_KEY_SHA256 = fingerprint(clientPublic.getPublicSSH());
+  const encodedKey = Buffer.from('base64:' + Buffer.from(clientKey).toString('base64') + '\n');
+  const manager = createConnectionManager({ relaySelector: (id, config) => selectRelay(id, config, env), relayFactory: (r, ms) => createRelay(r, ms, { env, readKey: () => encodedKey }) });
   manager.setConfigLoader(async () => cfg);
   t.after(async () => { await manager.shutdown(); for (const c of sshs) c.end(); for (const s of sockets) s.destroy(); ssh.close(); router.close(); });
   assert.deepEqual(await manager.sendCommand('/system/identity/print', [], { tenantId, timeoutMs: 10000 }), [{ name: 'mock-router' }]);
@@ -110,6 +112,11 @@ test('invalid, missing, or wrong client keys fail before connecting', () => {
   const never = () => { throw new Error('Must not connect'); };
   assert.throws(() => createRelay(route, 3000, { env, readKey: () => { throw new Error('private path'); }, clientFactory: never }), /WG_RELAY_KEY_FILE_UNREADABLE/);
   assert.throws(() => createRelay(route, 3000, { env, readKey: () => 'invalid private key', clientFactory: never }), /WG_RELAY_PRIVATE_KEY_INVALID/);
+  for (const malformed of ['base64:', 'base64:!!!!', 'base64:YQ', 'base64:YQ===', 'base64:YQ==']) {
+    assert.throws(() => createRelay(route, 3000, { env, readKey: () => malformed, clientFactory: never }), /WG_RELAY_PRIVATE_KEY_INVALID/);
+  }
+  const encodedOther = 'base64:' + Buffer.from(otherKey).toString('base64');
+  assert.throws(() => createRelay(route, 3000, { env: { ...env, WG_RELAY_CLIENT_KEY_SHA256: fingerprint(utils.parseKey(clientKey).getPublicSSH()) }, readKey: () => encodedOther, clientFactory: never }), /WG_RELAY_CLIENT_KEY_MISMATCH/);
   const publicOnly = utils.parseKey(clientKey).getPublicSSH();
   assert.throws(() => createRelay(route, 3000, { env, readKey: () => publicOnly, clientFactory: never }), /WG_RELAY_PRIVATE_KEY_INVALID/);
   assert.throws(() => createRelay(route, 3000, { env: { ...env, WG_RELAY_CLIENT_KEY_SHA256: fingerprint(utils.parseKey(otherKey).getPublicSSH()) }, readKey: () => clientKey, clientFactory: never }), /WG_RELAY_CLIENT_KEY_MISMATCH/);
