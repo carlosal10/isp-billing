@@ -3,19 +3,21 @@ const { createHash } = require('node:crypto');
 const { isIP } = require('node:net');
 const { CompatibleRouterOSAPI } = require('./routerOsClient');
 const { connectionDiagnostic } = require('../services/routerConnectionDiagnostics');
+const { selectRelay, createRelay } = require('./wireguardSshRelay');
 
 const failure = code => Object.assign(new Error(code), { code });
 const bounded = (value, fallback = 15000) => Math.min(70000, Math.max(500, Number(value) || fallback));
 const isRead = path => /\/(print|getall|count-only)$/.test(path);
 
-function createConnectionManager({ clientFactory = options => new CompatibleRouterOSAPI(options) } = {}) {
+function createConnectionManager({ clientFactory = options => new CompatibleRouterOSAPI(options), relaySelector = selectRelay, relayFactory = createRelay } = {}) {
   const pool = new Map();
   let loadConfig = async () => null;
   let audit = async () => {};
 
   function close(entry) {
-    const client = entry.client;
-    entry.client = null; entry.connected = false;
+    const client = entry.client, relay = entry.relay;
+    entry.client = null; entry.connected = false; entry.relay = null;
+    relay?.close();
     if (!client) return;
     // close() in node-routeros does nothing during a stalled handshake.
     // Destroy the socket so timed-out work cannot execute later.
@@ -27,14 +29,15 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     const cfg = await loadConfig(tenantId, selector);
     if (!cfg) throw failure('ROUTER_NOT_FOUND');
     const normalized = { ...cfg, port: cfg.port || (cfg.tls ? 8729 : 8728) };
+    const relayRoute = relaySelector(tenantId, normalized);
     const key = tenantId + ':' + (cfg.id || cfg.host + ':' + normalized.port);
-    const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify({ normalized, relayRoute })).digest('hex');
     let entry = pool.get(key);
     if (entry && entry.fingerprint !== fingerprint) {
       retire(entry); pool.delete(key); entry = null;
     }
     if (!entry) {
-      entry = { key, tenantId, cfg: normalized, fingerprint, queue: [], running: false,
+      entry = { key, tenantId, cfg: normalized, relayRoute, relay: null, fingerprint, queue: [], running: false,
         client: null, connected: false, fails: 0, lastOkAt: null, lastErr: null,
         touched: Date.now(), schedules: new Map() };
       pool.set(key, entry);
@@ -61,24 +64,33 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
   async function connect(entry, remaining) {
     if (entry.connected && entry.client) return entry.client;
     const cfg = entry.cfg;
-    const client = clientFactory({ host: cfg.host, user: cfg.user, password: cfg.password,
-      port: cfg.port, timeout: Math.max(1, Math.ceil(Math.min(remaining, cfg.timeout || 15000) / 1000)),
-      // Preserve the hostname for certificate validation and SNI.
-      tls: cfg.tls ? { rejectUnauthorized: true, ...(isIP(cfg.host) ? {} : { servername: cfg.host }) } : false });
-    entry.client = client;
-    client.on?.('error', error => {
-      if (entry.client !== client) return;
-      entry.lastErr = connectionDiagnostic(error).code;
-      entry.cancel?.(error); close(entry);
-    });
-    client.on?.('close', () => {
-      if (entry.client !== client) return;
-      entry.cancel?.(failure('ROUTER_CLOSED')); close(entry);
-    });
-    await timebox(entry, () => client.connect(), Math.min(remaining, bounded(cfg.timeout)));
-    if (entry.retired || entry.client !== client) throw failure('CONFIG_CHANGED');
-    entry.connected = true;
-    return client;
+    const budget = Math.min(remaining, bounded(cfg.timeout));
+    return timebox(entry, async () => {
+      let endpoint = { host: cfg.host, port: cfg.port };
+      if (entry.relayRoute) {
+        const relay = relayFactory(entry.relayRoute, budget);
+        entry.relay = relay;
+        endpoint = await relay.ready;
+        if (entry.retired || entry.relay !== relay) throw failure('CONFIG_CHANGED');
+      }
+      const client = clientFactory({ host: endpoint.host, user: cfg.user, password: cfg.password,
+        port: endpoint.port, timeout: Math.max(1, Math.ceil(budget / 1000)),
+        tls: cfg.tls ? { rejectUnauthorized: true, ...(isIP(cfg.host) ? {} : { servername: cfg.host }) } : false });
+      entry.client = client;
+      client.on?.('error', error => {
+        if (entry.client !== client) return;
+        entry.lastErr = connectionDiagnostic(error).code;
+        entry.cancel?.(error); close(entry);
+      });
+      client.on?.('close', () => {
+        if (entry.client !== client) return;
+        entry.cancel?.(failure('ROUTER_CLOSED')); close(entry);
+      });
+      await client.connect();
+      if (entry.retired || entry.client !== client) throw failure('CONFIG_CHANGED');
+      entry.connected = true;
+      return client;
+    }, budget);
   }
 
   async function drain(entry) {
@@ -133,6 +145,8 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     if (typeof path !== 'string' || !path.startsWith('/') || !Array.isArray(words) || words.some(w => typeof w !== 'string')) throw failure('INVALID_COMMAND');
     const selector = { id: options.serverId || options.server || options.id, name: options.serverName || options.name, host: options.host, port: options.port };
     const entry = await getEntry(tenantId, selector);
+    // Staging only: do not permit mutating RouterOS commands on this transport.
+    if (entry.relayRoute && !isRead(path)) throw failure('WG_RELAY_READ_ONLY');
     if (entry.queue.length >= 200) throw failure('QUEUE_FULL');
     const timeout = bounded(options.timeoutMs);
     return new Promise((resolve, reject) => {

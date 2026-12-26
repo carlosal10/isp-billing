@@ -7,6 +7,9 @@ function validRouterHost(value) {
 }
 function connectionDiagnostic(error) {
   const text = `${error?.code || ''} ${error?.message || error || ''}`;
+  if (/WG_RELAY_READ_ONLY/.test(text)) return { code: 'configuration', message: 'The staging WireGuard relay allows read-only RouterOS commands.' };
+  if (/WG_RELAY_CONFIGURATION|WG_RELAY_NOT_ALLOWED/.test(text)) return { code: 'configuration', message: 'The staged relay is not configured for this saved router.' };
+  if (/WG_RELAY_UNAVAILABLE/.test(text)) return { code: 'unreachable', message: 'The restricted SSH relay is unavailable. Check its host key, SSH account and VPS service.' };
   if (/CONFIG_CHANGED/.test(text)) return { code: 'configuration', message: 'Router settings changed. Run the operation again using the saved settings.' };
   if (/ROUTER_NOT_FOUND|config not found/.test(text)) return { code: 'not-found', message: 'The selected router is unavailable in this workspace. Select a saved router.' };
   if (/username|password|authentication|login failure|invalid user|CANTLOGIN/i.test(text)) return { code: 'auth', message: 'Router authentication failed. Check the API username, password and permissions.' };

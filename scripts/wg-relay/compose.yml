@@ -1,0 +1,27 @@
+# Deploy under a separate compose project. Never publish this service's ports.
+services:
+  router-relay:
+    image: python:3.12-alpine
+    network_mode: "container:wg-easy"
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    environment:
+      WG_RELAY_BIND: ${WG_RELAY_BIND:?set_private_container_IP}
+      WG_RELAY_ALLOWED_SOURCE: ${WG_RELAY_ALLOWED_SOURCE:?set_VPS_bridge_source_IP}
+      WG_RELAY_MAP_JSON: ${WG_RELAY_MAP_JSON:?set_router_mapping}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./relay.py:/app/relay.py:ro
+    command: ["python", "-u", "/app/relay.py"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

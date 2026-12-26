@@ -47,3 +47,6 @@ module.exports = function requireRole(...roles) {
     }
   };
 };
+
+// Support routes that import { requireRole } as well as the default function.
+module.exports.requireRole = module.exports;

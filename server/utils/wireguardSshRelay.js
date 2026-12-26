@@ -1,0 +1,99 @@
+'use strict';
+const net = require('node:net');
+const { createHash, timingSafeEqual } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { Client } = require('ssh2');
+
+const failure = code => Object.assign(new Error(code), { code });
+const badConfig = () => failure('WG_RELAY_CONFIGURATION');
+const port = value => Number.isInteger(value) && value > 0 && value <= 65535;
+function privateIPv4(value) {
+  if (!net.isIPv4(value)) return false;
+  const [a,b] = value.split('.').map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+function parseRoutes(raw) {
+  let routes;
+  try { routes = JSON.parse(raw); } catch { throw badConfig(); }
+  if (!Array.isArray(routes) || !routes.length || routes.length > 50) throw badConfig();
+  const ids = new Set(), targets = new Set();
+  for (const r of routes) {
+    if (!r || typeof r !== 'object' || !/^[a-f\d]{24}$/i.test(r.tenantId || '') || !/^[a-f\d]{24}$/i.test(r.routerId || '') ||
+        !privateIPv4(r.tunnelHost) || !privateIPv4(r.relayHost) || !port(r.relayPort) || r.relayPort < 1024) throw badConfig();
+    const id = `${r.tenantId}:${r.routerId}`.toLowerCase(), target = `${r.relayHost}:${r.relayPort}`;
+    if (ids.has(id) || targets.has(target)) throw badConfig();
+    ids.add(id); targets.add(target);
+  }
+  return routes;
+}
+function selectRelay(tenantId, cfg, env = process.env) {
+  if (env.WG_RELAY_ENABLED !== 'true') return null;
+  const routes = parseRoutes(env.WG_RELAY_ROUTES_JSON);
+  const route = routes.find(r => r.tenantId.toLowerCase() === String(tenantId).toLowerCase() && r.routerId.toLowerCase() === String(cfg.id).toLowerCase());
+  // Staging mode is fail-closed: no unlisted router may use either transport.
+  if (!route) throw failure('WG_RELAY_NOT_ALLOWED');
+  if (route.tunnelHost !== cfg.host || Number(cfg.port) !== 8728 || cfg.tls) throw badConfig();
+  return route;
+}
+function verifyHostKey(expected, key) {
+  if (typeof expected !== 'string' || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(expected) || !Buffer.isBuffer(key)) return false;
+  const actual = `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+  return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
+}
+function sshOptions(env, timeoutMs, readKey) {
+  const { WG_RELAY_SSH_HOST: host, WG_RELAY_SSH_USER: username, WG_RELAY_SSH_KEY_FILE: keyFile, WG_RELAY_HOST_KEY_SHA256: fingerprint } = env;
+  const sshPort = Number(env.WG_RELAY_SSH_PORT || 22);
+  if (!host || !username || username === 'root' || !keyFile || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint || '') || !port(sshPort)) throw badConfig();
+  let privateKey;
+  try { privateKey = readKey(keyFile); } catch { throw badConfig(); }
+  return { host, port: sshPort, username, privateKey, readyTimeout: timeoutMs, keepaliveInterval: 15000, keepaliveCountMax: 3,
+    // Pin the exact VPS host public key, and never use password auth or TOFU.
+    hostVerifier: key => verifyHostKey(fingerprint, key) };
+}
+
+// The legacy RouterOS library accepts host/port rather than an injected stream.
+// Expose one ephemeral, loopback-only listener for exactly one API connection.
+// Close the listener after accept; the SSH direct-tcpip channel is the data path.
+function createRelay(route, timeoutMs, { env = process.env, clientFactory = () => new Client(), readKey = readFileSync } = {}) {
+  const options = sshOptions(env, timeoutMs, readKey);
+  const ssh = clientFactory();
+  let listener, channel, socket, closed = false, rejectReady;
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (listener) { try { listener.close(); } catch {} }
+    socket?.destroy(); channel?.destroy();
+    try { ssh.end(); } catch {}
+    rejectReady?.(failure('WG_RELAY_UNAVAILABLE'));
+  }
+  const ready = new Promise((resolve, reject) => {
+    rejectReady = reject;
+    const abort = () => close();
+    ssh.on('error', abort); ssh.on('close', abort); ssh.on('end', abort);
+    ssh.once('ready', () => {
+      if (closed) return;
+      ssh.forwardOut('127.0.0.1', 0, route.relayHost, route.relayPort, (error, stream) => {
+        if (closed) { stream?.destroy(); return; }
+        if (error) { close(); return; }
+        channel = stream;
+        channel.on('error', abort); channel.on('close', abort);
+        listener = net.createServer({ pauseOnConnect: true }, incoming => {
+          if (closed || socket) { incoming.destroy(); return; }
+          socket = incoming;
+          listener.close();
+          socket.on('error', abort); socket.on('close', abort);
+          socket.pipe(channel); channel.pipe(socket);
+          socket.resume();
+        });
+        listener.on('error', abort);
+        listener.listen(0, '127.0.0.1', () => {
+          if (closed) { listener.close(); return; }
+          resolve({ host: '127.0.0.1', port: listener.address().port });
+        });
+      });
+    });
+    try { ssh.connect(options); } catch { close(); }
+  });
+  return { ready, close };
+}
+module.exports = { selectRelay, createRelay, verifyHostKey, parseRoutes };
