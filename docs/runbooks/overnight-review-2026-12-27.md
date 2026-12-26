@@ -104,3 +104,58 @@ request only these dependencies, in order:
 Continue fixing reproducible issues in separate branches; update this report
 with actual commits, tests and genuinely unresolved decisions. Do not claim that
 all roadmap gates are satisfied merely because local build/test checks pass.
+
+## Second-pass hardening (stacked feature branch)
+
+The separate `feature/swiftbridge-overnight-hardening` branch builds on the
+managed relay work. It is not a deployment branch.
+
+- Staff recovery now has provider-backed, hashed, expiring, single-use reset
+  tokens, session-version revocation, atomic registration/invite acceptance,
+  current-password verification for email changes and an honest recovery UI.
+  See [staff recovery setup](staff-account-recovery.md). Delivery requires
+  operator-configured HTTPS email credentials and a verified sender; no email
+  has been sent during development.
+- Tenant M-Pesa and SMS credentials no longer silently borrow platform
+  credentials. The legacy shared Stripe account and SMS fallback require
+  explicit single-workspace designation. SMS adapters use known provider
+  destinations, no redirects, and stop on ambiguous delivery to prevent
+  duplicate sends. The six SMS provider choices now match backend dispatch.
+- STK callback settlement requires independently matched checkout and merchant
+  identifiers and provider query confirmation. Unverified C2B receipts are
+  held for reconciliation instead of being credited on callback alone. Paid
+  and free direct hotspot checkout remains gated until entitlement issuance
+  and settlement are integrated and acceptance tested; existing voucher
+  workflow is separate. These are deliberate fail-closed controls, not claims
+  of completed payment or hotspot provisioning.
+- Direct RADIUS/ACS controls are gated in shared cloud/relay deployments;
+  an explicitly approved single-workspace self-hosted transport is required.
+  Generated ONU command fields are validated. Real device acceptance remains
+  outstanding.
+
+### Second-pass verification
+
+| Check | Result |
+| --- | --- |
+| Frontend unit suites | 64 passed, 26 files |
+| Frontend production build | Passed |
+| Full backend unit suite | 253 of 273 passed; the same 20 blocked by local disposable MongoDB SIGABRT |
+| Provider isolation/verification tests | 8 passed (mocked providers, no live transactions/messages) |
+| Python relay/gateway tests | 11 passed |
+| API-contract / route classification | 193 paths, 76 mounts, passed |
+| Privacy / credential pattern gates | Passed (retention defaults warned) |
+
+Database integration/restore/browser and real provider/device tests are still
+release gates. The new recovery integration suite includes registration
+rollback, concurrent invite and single-use reset/session revocation scenarios;
+run it on the normal runner before deployment. Keep live jobs off until actual
+network writes are accepted.
+
+Deployment decisions: configure `PASSWORD_RESET_RESEND_API_KEY`,
+`PASSWORD_RESET_FROM_EMAIL`, `PASSWORD_RESET_PUBLIC_BASE_URL` through secure
+provider settings only after approval; configure `MPESA_CALLBACK_URL` to the
+actual supported HTTPS API callback; use `STRIPE_PLATFORM_TENANT_ID` or
+`SMS_ENV_FALLBACK_TENANT_ID` only for intentional single-account legacy
+operation. True per-tenant Stripe merchant routing, verified C2B reconciliation,
+paid-hotspot entitlement orchestration, and tenant transactional email remain
+follow-up work. No changes to live Render, VPS, router, or database were made.

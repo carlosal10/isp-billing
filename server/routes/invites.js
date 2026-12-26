@@ -6,6 +6,8 @@ const Membership = require("../models/Membership");
 const bcrypt = require("bcryptjs");
 const { signTenantAccessToken } = require("../utils/jwt");
 const { issueRefreshToken } = require('../services/refreshTokenService');
+const { financialTransaction } = require('../services/financialTransaction');
+const { registrationLimiter } = require('../middleware/riskRateLimits');
 const requireAuth = require("../middleware/requireAuth");
 const requireTenant = require("../middleware/requireTenant");
 const requireRole = require("../middleware/requireRole");
@@ -24,9 +26,9 @@ const CreateSchema = z.object({
 });
 
 const AcceptSchema = z.object({
-  code: z.string().min(16),
-  displayName: z.string().min(1),
-  password: z.string().min(8),
+  code: z.string().min(16).max(256),
+  displayName: z.string().trim().min(1).max(120),
+  password: z.string().min(8).refine(p=>Buffer.byteLength(p,"utf8")<=72),
 });
 
 function protectedTenantAccess(req, res, next) {
@@ -73,58 +75,44 @@ router.post("/", protectedTenantAccess, requireRole("owner", "admin"), async (re
   }
 });
 
-router.post("/accept", async (req, res) => {
+router.post("/accept", registrationLimiter, async (req, res) => {
   try {
     const parsed = AcceptSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ ok: false, error: "Invalid payload" });
 
     const { code, displayName, password } = parsed.data;
-    const inv = await Invite.findOne({ code });
-    if (!inv || inv.expiresAt < new Date() || inv.acceptedAt) {
-      return res.status(400).json({ ok: false, error: "Invalid or expired invite" });
-    }
-
-    let user = await User.findOne({ email: inv.email });
-    if (!user) {
-      const passwordHash = await bcrypt.hash(password, 12);
-      user = await User.create({
-        email: inv.email,
-        displayName,
-        passwordHash,
-        isActive: true,
-        primaryTenant: inv.tenant,
-      });
-    } else {
-      if (!user.isActive) {
-        return res.status(403).json({ ok: false, error: "Invited user is disabled" });
+    const rejected=(statusCode,message)=>Object.assign(new Error(message),{statusCode});
+    const {user,inv,role,accessToken,refreshToken}=await financialTransaction(async()=>{
+      const inv=await Invite.findOneAndUpdate({code,expiresAt:{$gt:new Date()},acceptedAt:null},
+        {$set:{acceptedAt:new Date()}},{returnDocument:"before"});
+      if(!inv)throw rejected(400,"Invalid or expired invite");
+      let user=await User.findOne({email:inv.email});
+      if(!user){
+        const passwordHash=await bcrypt.hash(password,12);
+        user=await User.create({email:inv.email,displayName,passwordHash,isActive:true,primaryTenant:inv.tenant});
+      }else{
+        if(!user.isActive)throw rejected(403,"Invited user is disabled");
+        if(!await bcrypt.compare(password,user.passwordHash||""))throw rejected(400,"Existing user password is incorrect");
       }
-      const ok = await bcrypt.compare(password, user.passwordHash || "");
-      if (!ok) {
-        return res.status(401).json({ ok: false, error: "Existing user password is incorrect" });
-      }
-    }
-
-    await Membership.updateOne(
-      { user: user._id, tenant: inv.tenant },
-      { $setOnInsert: { role: inv.role } },
-      { upsert: true }
-    );
-
-    await Invite.updateOne({ _id: inv._id }, { $set: { acceptedAt: new Date() } });
-
-    const accessToken = signTenantAccessToken({ user, tenantId: inv.tenant });
-    const refreshToken = await issueRefreshToken({ userId: user._id, tenantId: inv.tenant });
+      await Membership.updateOne({user:user._id,tenant:inv.tenant},{$setOnInsert:{role:inv.role}},{upsert:true});
+      const membership=await Membership.findOne({user:user._id,tenant:inv.tenant}).lean();
+      if(!membership)throw Error("Invite membership creation failed");
+      return {user,inv,role:membership.role,accessToken:signTenantAccessToken({user,tenantId:inv.tenant}),
+        refreshToken:await issueRefreshToken({userId:user._id,tenantId:inv.tenant,sessionVersion:Number(user.sessionVersion||0)})};
+    });
 
     return res.json({
       ok: true,
-      user: { id: String(user._id), email: user.email, displayName: user.displayName, role: inv.role },
+      user: { id: String(user._id), email: user.email, displayName: user.displayName, role },
       ispId: String(inv.tenant),
-      role: inv.role,
+      role,
       accessToken,
       refreshToken,
     });
   } catch (e) {
-    console.error("invite accept failed:", e);
+    if(e.statusCode)return res.status(e.statusCode).json({ok:false,error:e.message});
+    if(e.code===11000)return res.status(409).json({ok:false,error:"Invite or account changed; retry"});
+    console.error("invite accept failed");
     return res.status(500).json({ ok: false, error: "Accept failed" });
   }
 });

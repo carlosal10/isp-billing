@@ -1,11 +1,15 @@
-import React, { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import React, { useEffect,useState } from "react";
+import { Link, useLocation,useNavigate,useSearchParams } from "react-router-dom";
 import { api } from "../lib/apiClient";
 import "./Login.css";
 
 export default function ResetPassword() {
   const [params] = useSearchParams();
-  const token = params.get("token") || "";
+  const location=useLocation(),navigate=useNavigate();
+  const [token]=useState(()=>new URLSearchParams(location.hash.slice(1)).get("token")||params.get("token")||"");
+  useEffect(()=>{
+    if(token&&(location.hash||params.has("token"))) navigate(location.pathname,{replace:true});
+  },[token,location.hash,location.pathname,navigate,params]);
 
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");

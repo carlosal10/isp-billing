@@ -5,6 +5,7 @@ const Invoice = require('../models/Invoice');
 const Tenant = require('../models/Tenant');
 const SmsSettings = require('../models/SmsSettings');
 const { decryptSmsSettings } = require('../security/fieldEncryption');
+const {smsEndpoint}=require('../security/providerDestinations');
 
 function httpError(statusCode, message) {
   const err = new Error(message);
@@ -21,6 +22,8 @@ function normalizeKenyanPhone(phone) {
 async function defaultHttpPost(url, { headers = {}, body }) {
   const response = await fetch(url, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json', ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
@@ -32,16 +35,23 @@ async function defaultHttpPost(url, { headers = {}, body }) {
     // plain text response
   }
   if (!response.ok) {
-    throw httpError(response.status, `Provider HTTP ${response.status}: ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`);
+    throw httpError(502, 'Messaging provider rejected the request (' + response.status + ')');
   }
   return parsed;
 }
 
+function normalizeSmsAcceptance(provider,to,response){
+  const r=Array.isArray(response?.responses)?response.responses[0]:response;
+  const code=Number(r?.["response-code"]??r?.["respose-code"]??r?.statusCode);
+  const status=String(r?.status||r?.["response-description"]||'').toLowerCase();
+  if(code!==200&&!['success','sent','accepted','queued','ok'].includes(status))throw httpError(502,'SMS provider did not confirm acceptance');
+  return {provider,to,status:'accepted',id:r?.messageid||r?.messageId||r?.id||null};
+}
 async function sendAdvantaSms({ apiKey, partnerId, shortcode, baseUrl, to, body, httpPost = defaultHttpPost }) {
   if (!apiKey || !partnerId || !shortcode) {
     throw httpError(400, 'Advanta SMS credentials (apiKey, partnerId, shortcode) are required.');
   }
-  const endpoint = baseUrl || 'https://quicksms.advantasms.com/api/services/sendsms/';
+  const endpoint = smsEndpoint('advanta',baseUrl);
   const mobile = normalizeKenyanPhone(to);
   const res = await httpPost(endpoint, {
     body: {
@@ -52,14 +62,14 @@ async function sendAdvantaSms({ apiKey, partnerId, shortcode, baseUrl, to, body,
       mobile,
     },
   });
-  return { provider: 'advanta', to: mobile, response: res };
+  return normalizeSmsAcceptance('advanta',mobile,res);
 }
 
 async function sendCelcomSms({ apiKey, partnerId, shortcode, baseUrl, to, body, httpPost = defaultHttpPost }) {
   if (!apiKey || !partnerId || !shortcode) {
     throw httpError(400, 'Celcom Africa SMS credentials (apiKey, partnerId, shortcode) are required.');
   }
-  const endpoint = baseUrl || 'https://isms.celcomafrica.com/api/services/sendsms/';
+  const endpoint = smsEndpoint('celcom',baseUrl);
   const mobile = normalizeKenyanPhone(to);
   const res = await httpPost(endpoint, {
     body: {
@@ -70,14 +80,14 @@ async function sendCelcomSms({ apiKey, partnerId, shortcode, baseUrl, to, body, 
       mobile,
     },
   });
-  return { provider: 'celcom', to: mobile, response: res };
+  return normalizeSmsAcceptance('celcom',mobile,res);
 }
 
 async function sendHostPinnacleSms({ apiKey, userId, password, senderId, baseUrl, to, body, httpPost = defaultHttpPost }) {
   if (!senderId || (!apiKey && (!userId || !password))) {
     throw httpError(400, 'HostPinnacle SMS requires senderId and apiKey (or userId + password).');
   }
-  const endpoint = baseUrl || 'https://smsportal.hostpinnacle.co.ke/SMSApi/send';
+  const endpoint = smsEndpoint('hostpinnacle',baseUrl);
   const mobile = normalizeKenyanPhone(to);
   const params = new URLSearchParams({
     userid: userId || '',
@@ -93,7 +103,7 @@ async function sendHostPinnacleSms({ apiKey, userId, password, senderId, baseUrl
   const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
   if (apiKey) headers.apikey = apiKey;
   const res = await httpPost(endpoint, { headers, body: params.toString() });
-  return { provider: 'hostpinnacle', to: mobile, response: res };
+  return normalizeSmsAcceptance('hostpinnacle',mobile,res);
 }
 
 async function sendWhatsAppMessage({
@@ -112,6 +122,7 @@ async function sendWhatsAppMessage({
   }
   const recipient = normalizeKenyanPhone(to);
   if (!recipient) throw httpError(400, 'Valid recipient phone number is required.');
+  if(!/^v\d{1,3}\.\d{1,2}$/.test(apiVersion)||!/^\d{1,30}$/.test(String(phoneNumberId)))throw httpError(400,'Invalid WhatsApp API configuration');
 
   const url = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(phoneNumberId)}/messages`;
   const payload = templateName

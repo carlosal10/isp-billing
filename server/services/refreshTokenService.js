@@ -28,14 +28,14 @@ function refreshTokenLookup(token) {
 }
 
 async function issueRefreshToken(
-  { userId, tenantId },
+  { userId, tenantId, sessionVersion = 0 },
   {
     model = RefreshToken,
     now = new Date(),
     tokenFactory = createRefreshTokenValue,
   } = {}
 ) {
-  if (!userId || !tenantId) {
+  if (!userId || !tenantId || !Number.isSafeInteger(sessionVersion) || sessionVersion < 0) {
     throw new Error('issueRefreshToken: userId and tenantId are required');
   }
 
@@ -45,6 +45,7 @@ async function issueRefreshToken(
     token: hashRefreshToken(token),
     user: userId,
     tenant: tenantId,
+    sessionVersion,
     expiresAt: refreshExpiry(undefined, now),
     isRevoked: false,
   });

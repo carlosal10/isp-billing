@@ -2,6 +2,7 @@
 
 const Membership = require('../models/Membership');
 const { verifyTenantAccessToken } = require('../utils/jwt');
+const { findActiveStaff,sessionsMatch } = require('./staffSession');
 
 function readSocketToken(value) {
   const raw = String(value || '').trim();
@@ -19,7 +20,7 @@ async function findMembership(userId, tenantId) {
 
 async function authenticateTenantSocket(
   auth = {},
-  { membershipLookup = findMembership, verifyToken = verifyTenantAccessToken } = {}
+  { membershipLookup = findMembership, verifyToken = verifyTenantAccessToken, userLookup = findActiveStaff } = {}
 ) {
   const token = readSocketToken(auth.token);
   if (!token) throw new Error('Missing access token');
@@ -34,6 +35,7 @@ async function authenticateTenantSocket(
     throw new Error('Tenant does not match access token');
   }
 
+  if (!sessionsMatch(await userLookup(userId),claims)) throw new Error('Invalid staff session');
   const membership = await membershipLookup(userId, tenantId);
   if (!membership) throw new Error('Tenant membership required');
 

@@ -17,7 +17,7 @@ export default function ForgotPassword() {
     setBusy(true);
     try {
       await api.post("/auth/forgot-password", { email });
-      setMsg("If an account exists for this email, a reset link has been sent.");
+      setMsg("If an eligible account exists, check your email for a reset link.");
     } catch (err) {
       setFailed(true);
       const status = err?.response?.status;

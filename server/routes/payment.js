@@ -32,6 +32,7 @@ const { upsertStkCorrelation } = require('../services/paymentGatewayCorrelationS
 const { initiateSTKPush } = require('../utils/mpesa');
 const { normalizeMsisdn } = require('../utils/stkPush');
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
+const { configuredMpesaCallback,singleAccountStripeAllowed,resolveTenantMpesa }=require('../services/paymentProviderIsolation');
 
 const router = express.Router();
 
@@ -66,8 +67,9 @@ async function logGatewayAction(req, action, payload = {}) {
 }
 
 router.post('/stk', paymentInitiationLimiter, async (req, res) => {
-  const { customerId, amount, phone, planId, callbackURL } = req.body || {};
-  if (!customerId || !amount || !phone || !planId) {
+  const { customerId, amount:requestedAmount, phone, planId } = req.body || {};
+  const amount=Math.round(Number(requestedAmount));
+  if (!customerId || !Number.isFinite(amount) || amount<1 || !phone || !planId) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
@@ -83,21 +85,13 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
     }).catch(() => null);
 
     const msisdn = normalizeMsisdn(phone);
-    if (!msisdn) {
-      console.warn('[payments:/stk] invalid phone format from client', {
-        requestId: req.id || null,
-      });
-    }
-
-    console.log('[payments:/stk] create pending payment', {
-      tenantId: String(req.tenantId),
-      customerId: String(customer._id),
-      planId: String(plan._id),
-      amount: Number(amount),
-      phoneRaw: String(phone),
-      phoneNorm: msisdn || null,
-    });
-
+    if(!msisdn)return res.status(400).json({error:'Invalid phone'});
+    let cbUrl;
+    try{
+      cbUrl=configuredMpesaCallback();
+      const stored=await require('../services/mpesaConfigurationService').getMpesaConfig(req.tenantId);
+      resolveTenantMpesa(require('../security/fieldEncryption').decryptPaymentConfig(stored?.toObject()));
+    }catch{return res.status(400).json({error:'Workspace M-Pesa configuration unavailable'});}
     const payment = await Payment.create({
       tenantId: req.tenantId,
       accountNumber: customer.accountNumber,
@@ -110,20 +104,6 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       status: 'Pending',
     });
 
-    const apiBase = process.env.VITE_API_URL || '';
-    const serverBase = apiBase.replace(/\/?api\/?$/, '');
-    const cbUrl =
-      callbackURL ||
-      process.env.MPESA_CALLBACK_URL ||
-      `${serverBase}/api/payment/callback/callback`;
-
-    console.log('[payments:/stk] initiating STK push', {
-      paymentId: String(payment._id),
-      tenantId: String(req.tenantId),
-      cbUrl,
-      env: process.env.MPESA_ENV || 'sandbox',
-    });
-
     const stkResponse = await initiateSTKPush({
       ispId: req.tenantId,
       amount,
@@ -132,14 +112,7 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       callbackURL: cbUrl,
     });
 
-    console.log('[payments:/stk] STK response', {
-      paymentId: String(payment._id),
-      MerchantRequestID: stkResponse?.MerchantRequestID,
-      CheckoutRequestID: stkResponse?.CheckoutRequestID,
-      ResponseCode: stkResponse?.ResponseCode,
-      ResponseDescription: stkResponse?.ResponseDescription,
-      CustomerMessage: stkResponse?.CustomerMessage,
-    });
+    console.log('[payments:/stk] gateway response', {requestId:req.id||null,accepted:stkResponse?.ResponseCode==='0'});
 
     try {
       const checkoutRequestId = stkResponse?.CheckoutRequestID;
@@ -169,11 +142,7 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
         }).catch((correlationError) => {
           console.warn('Could not persist STK correlation:', correlationError?.message || correlationError);
         });
-        console.log('[payments:/stk] saved STK ids to payment', {
-          paymentId: String(payment._id),
-          CheckoutRequestID: checkoutRequestId || null,
-          MerchantRequestID: merchantRequestId || null,
-        });
+        console.log('[payments:/stk] correlation saved',{requestId:req.id||null});
       }
     } catch (e) {
       console.warn('Could not persist STK ids to payment:', e?.message || e);
@@ -181,11 +150,7 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
 
     return res.json({ message: 'STK Push initiated', paymentId: payment._id, stkResponse });
   } catch (err) {
-    console.error('stk error:', {
-      message: err?.message,
-      darajaStatus: err?.darajaStatus || err?.response?.status || null,
-      darajaResponse: err?.darajaResponse || err?.response?.data || null,
-    });
+    console.error('stk error:', {requestId:req.id||null,providerStatus:err?.darajaStatus||err?.response?.status||null});
     return res.status(500).json({ error: 'STK Push failed' });
   }
 });
@@ -349,6 +314,7 @@ router.post('/stripe/create', paymentInitiationLimiter, async (req, res) => {
   const { customerId, planId } = req.body || {};
   if (!customerId || !planId) return res.status(400).json({ error: 'Missing customerId or planId' });
 
+  if (!singleAccountStripeAllowed(req.tenantId)) return res.status(403).json({error:'Stripe is not configured for this workspace'});
   try {
     const stripe = getStripeClient();
     const customer = await Customer.findOne({ _id: customerId, tenantId: req.tenantId });
@@ -394,7 +360,7 @@ router.post('/stripe/create', paymentInitiationLimiter, async (req, res) => {
 
     return res.json({ clientSecret: paymentIntent.client_secret });
   } catch (err) {
-    console.error('stripe create error:', err);
+    console.error('stripe create error:', {requestId:req.id||null,code:err?.code||null});
     return res.status(500).json({ error: 'Stripe payment creation failed' });
   }
 });

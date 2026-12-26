@@ -3,6 +3,18 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/apiClient";
 import "./HotspotPortal.css";
 
+function safeCaptiveLogin(value){
+  try{
+    const u=new URL(value),h=u.hostname;
+    const privateIp=/^10\.\d+\.\d+\.\d+$/.test(h)||/^192\.168\.\d+\.\d+$/.test(h)||/^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h);
+    if(privateIp&&["http:","https:"].includes(u.protocol)&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/login\/?$/.test(u.pathname))return u.href;
+  }catch{}
+  return "";
+}
+function safeRedirect(value){
+  try{const u=new URL(value);if(["http:","https:"].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}
+  return "";
+}
 export default function HotspotPortal() {
   const { tenantSlug: paramSlug } = useParams();
   const [searchParams] = useSearchParams();
@@ -12,14 +24,15 @@ export default function HotspotPortal() {
     () => ({
       mac: searchParams.get("mac") || "",
       ip: searchParams.get("ip") || "",
-      linkLoginOnly: searchParams.get("link-login-only") || "",
-      dst: searchParams.get("dst") || "",
+      linkLoginOnly: safeCaptiveLogin(searchParams.get("link-login-only") || ""),
+      dst: safeRedirect(searchParams.get("dst") || ""),
       routerError: searchParams.get("error") || "",
     }),
     [searchParams]
   );
 
   const [tab, setTab] = useState("buy");
+  const [checkoutEnabled,setCheckoutEnabled]=useState(false);
   const [loading, setLoading] = useState(true);
   const [tenant, setTenant] = useState(null);
   const [plans, setPlans] = useState([]);
@@ -46,6 +59,7 @@ export default function HotspotPortal() {
         );
         if (!active) return;
         setTenant(data?.tenant || null);
+        const enabled=data?.checkoutEnabled!==false;setCheckoutEnabled(enabled);if(!enabled)setTab("voucher");
         const list = Array.isArray(data?.plans) ? data.plans : [];
         setPlans(list);
         if (list.length) setSelectedPlanId(String(list[0]._id));
@@ -74,9 +88,9 @@ export default function HotspotPortal() {
         );
         if (cancelled) return;
         if (data?.status === "active") {
-          setCredentials(data);
           setPendingAccessId("");
-          setStatusMsg("Payment confirmed! You are ready to connect.");
+          if(data.username&&data.password){setCredentials(data);setStatusMsg("Payment confirmed! You are ready to connect.");}
+          else setStatusMsg("Access is active. Contact your ISP for your credentials.");
         } else if (data?.status === "failed") {
           setPendingAccessId("");
           setError("Payment was cancelled or failed. Please try again.");
@@ -116,7 +130,7 @@ export default function HotspotPortal() {
 
   async function handleBuyPlan(e) {
     e.preventDefault();
-    if (!selectedPlanId) return;
+    if (!selectedPlanId || !checkoutEnabled) return;
     setBusy(true);
     setError("");
     setStatusMsg("");
@@ -194,6 +208,7 @@ export default function HotspotPortal() {
             type="button"
             role="tab"
             aria-selected={tab === "buy"}
+            disabled={!checkoutEnabled}
             className={`hs-portal-tab ${tab === "buy" ? "active" : ""}`}
             onClick={() => {
               setTab("buy");
@@ -217,6 +232,7 @@ export default function HotspotPortal() {
         </div>
 
         <main className="hs-portal-body">
+          {!loading&&!checkoutEnabled&&<p role="status">Payment checkout is unavailable. Please redeem a voucher or contact your ISP.</p>}
           {loading ? <p role="status">Loading Wi-Fi plans…</p> : null}
           {error ? (
             <div className="hs-alert hs-alert-error" role="alert">

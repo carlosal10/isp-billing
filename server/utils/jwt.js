@@ -33,6 +33,7 @@ function signTenantAccessToken({ user, tenantId }) {
       sub: String(user._id),
       email: user.email,
       ispId: String(tenantId),
+      sessionVersion: Number(user.sessionVersion || 0),
       tokenUse: "access",
     },
     SECRET,

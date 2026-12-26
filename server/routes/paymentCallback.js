@@ -17,15 +17,7 @@ async function handleStkCallback(req, res) {
   const headers = buildHeaderSnapshot(req.headers);
   let gatewayEvent = null;
   let gatewayEventMeta = null;
-  console.log('M-Pesa Callback: body', JSON.stringify(body, null, 2));
-  try {
-    console.log('M-Pesa Callback: headers', {
-      'x-forwarded-for': req.headers['x-forwarded-for'] || null,
-      'user-agent': req.headers['user-agent'] || null,
-      host: req.headers['host'] || null,
-      contentType: req.headers['content-type'] || null,
-    });
-  } catch {}
+  console.log('M-Pesa Callback received',{requestId:req.id||null});
 
   try {
     // Safaricom sends response under Body.stkCallback
@@ -87,27 +79,12 @@ async function handleStkCallback(req, res) {
     }
     gatewayEvent = await beginGatewayEventProcessing(gatewayEvent._id);
 
-    console.log('M-Pesa Callback: extracted', {
-      resultCode,
-      resultDesc,
-      mpesaReceipt,
-      amount,
-      phone,
-      checkoutRequestId,
-      merchantRequestId,
-      transactionDate,
-    });
-
     await processGatewayEvent(gatewayEvent);
 
     // Safaricom requires 0 response always
     res.json({ ResultCode: 0, ResultDesc: 'Success' });
   } catch (err) {
-    const failCtx = {
-      checkoutRequestId: req.body?.Body?.stkCallback?.CheckoutRequestID || null,
-      merchantRequestId: req.body?.Body?.stkCallback?.MerchantRequestID || null,
-    };
-    console.error('Callback handling failed:', err?.message || err, failCtx);
+    console.error('Callback handling failed',{requestId:req.id||null});
     if (gatewayEvent?._id) {
       await finalizeGatewayEvent(gatewayEvent._id, {
         ...(gatewayEventMeta || {}),

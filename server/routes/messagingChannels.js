@@ -96,6 +96,7 @@ router.post('/email/send', async (req, res) => {
 router.post('/sms/send', async (req, res) => {
   try {
     const settings = await loadDecryptedChannelSettings(req.tenantId);
+    if (!settings?.enabled) return res.status(400).json({error:'SMS channel is disabled'});
     const provider = req.body?.provider || settings?.primaryProvider;
     const { to, body } = req.body || {};
     if (!to || !body) return res.status(400).json({ error: 'Recipient phone and message body are required.' });

@@ -37,6 +37,7 @@ test('issuing a refresh token stores a one-way digest and returns the raw value 
     token: hashRefreshToken(token),
     user: 'user-a',
     tenant: 'tenant-a',
+    sessionVersion: 0,
     expiresAt: new Date('2026-10-27T00:00:00.000Z'),
     isRevoked: false,
   });

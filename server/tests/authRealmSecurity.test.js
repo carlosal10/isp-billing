@@ -208,7 +208,7 @@ test('tenant middleware requires a current membership and exposes its role', asy
   assert.equal(request.role, 'operator');
   assert.deepEqual(request.membership, { role: 'operator' });
 
-  const denied = createRequireTenant({ membershipLookup: async () => null });
+  const denied = createRequireTenant({ membershipLookup: async () => null, userLookup: async () => ({ isActive:true,sessionVersion:0 }) });
   const deniedResponse = responseDouble();
   await denied({ ...request, membership: undefined }, deniedResponse, () => assert.fail('membership is required'));
   assert.equal(deniedResponse.statusCode, 403);
@@ -222,7 +222,7 @@ test('terminal socket auth binds the connection to the token tenant and membersh
 
   const context = await authenticateTenantSocket(
     { token: tenant, ispId: 'tenant-a' },
-    { membershipLookup: async () => ({ role: 'admin' }) }
+    { membershipLookup: async () => ({ role: 'admin' }), userLookup: async () => ({ isActive:true,sessionVersion:0 }) }
   );
   assert.equal(context.tenantId, 'tenant-a');
   assert.equal(context.role, 'admin');
@@ -230,20 +230,20 @@ test('terminal socket auth binds the connection to the token tenant and membersh
   await assert.rejects(
     authenticateTenantSocket(
       { token: tenant, ispId: 'tenant-b' },
-      { membershipLookup: async () => ({ role: 'admin' }) }
+      { membershipLookup: async () => ({ role: 'admin' }), userLookup: async () => ({ isActive:true,sessionVersion:0 }) }
     ),
     /does not match/i
   );
   await assert.rejects(
     authenticateTenantSocket(
       { token: platform, ispId: 'tenant-a' },
-      { membershipLookup: async () => ({ role: 'admin' }) }
+      { membershipLookup: async () => ({ role: 'admin' }), userLookup: async () => ({ isActive:true,sessionVersion:0 }) }
     )
   );
   await assert.rejects(
     authenticateTenantSocket(
       { token: tenant, ispId: 'tenant-a' },
-      { membershipLookup: async () => null }
+      { membershipLookup: async () => null, userLookup: async () => ({ isActive:true,sessionVersion:0 }) }
     ),
     /membership/i
   );

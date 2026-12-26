@@ -9,6 +9,8 @@ function httpError(statusCode, message) {
 async function defaultHttpJson(url, { method = 'GET', headers = {}, body } = {}) {
   const res = await fetch(url, {
     method,
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json', ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -20,7 +22,7 @@ async function defaultHttpJson(url, { method = 'GET', headers = {}, body } = {})
     // non-json
   }
   if (!res.ok) {
-    throw httpError(res.status, `GenieACS HTTP ${res.status}: ${typeof data === 'string' ? data : JSON.stringify(data)}`);
+    throw httpError(502, 'GenieACS rejected the task (' + res.status + ')');
   }
   return data;
 }
@@ -84,7 +86,9 @@ function generateOltOnuProvisioningScript({
 }) {
   const v = String(vendor || 'huawei').trim().toLowerCase();
   const sn = String(serialNumber || '').trim().toUpperCase();
-  if (!sn) throw httpError(400, 'ONU serialNumber is required.');
+  if (!/^[A-Z0-9]{8,32}$/.test(sn)||![frame,slot,port,onuId].every(v=>Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=4095)||!Number.isInteger(Number(vlanId))||Number(vlanId)<1||Number(vlanId)>4094||![lineProfile,srvProfile,description].every(v=>typeof v==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(v)))throw httpError(400,'Invalid ONU provisioning fields');
+
+  [frame,slot,port,onuId,vlanId]=[frame,slot,port,onuId,vlanId].map(Number);
 
   if (v === 'huawei') {
     const script = [

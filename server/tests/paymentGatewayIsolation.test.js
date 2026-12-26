@@ -48,7 +48,7 @@ test('C2B confirmation never searches another tenant when the account is missing
   const result = await processGatewayEvent({
     _id: 'event-b', provider: 'mpesa', kind: 'c2b-confirmation',
     payload: { BusinessShortCode: '123456', BillRefNumber: 'SHARED-1', TransAmount: 1000, TransID: 'receipt' },
-  });
+  },{verifyC2b:async()=>true});
   assert.equal(lookups, 1);
   assert.equal(result.eventStatus, 'unmatched');
   assert.equal(result.tenantId, 'tenant-a');

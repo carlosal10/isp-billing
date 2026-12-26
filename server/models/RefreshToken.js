@@ -9,6 +9,7 @@ const RefreshTokenSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     tenant: { type: mongoose.Schema.Types.ObjectId, ref: "Tenant", required: true, index: true },
     isRevoked: { type: Boolean, default: false },
+    sessionVersion: { type: Number, default: 0, min: 0 },
     revokedAt: { type: Date, default: null },
     // Optional explicit expiresAt; we’ll also add TTL for automatic cleanup
     expiresAt: { type: Date, required: true },

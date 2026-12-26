@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feature/managed-multitenant-relay"]
+    branches: ["main", "feature/managed-multitenant-relay", "feature/swiftbridge-overnight-hardening"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:

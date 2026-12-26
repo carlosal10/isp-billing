@@ -269,6 +269,24 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
     );
   }
 
+  // Verify against the checkout identifier already issued and persisted by our
+  // backend. A public callback alone is not evidence of a provider payment.
+  {
+    const trustedCheckout = payment.checkoutRequestId || correlation?.checkoutRequestId;
+    const trustedMerchant = payment.merchantRequestId || correlation?.merchantRequestId;
+    let verified=false;
+    if (trustedCheckout && String(trustedCheckout)===String(checkoutRequestId||'') &&
+      (!trustedMerchant||String(trustedMerchant)===String(merchantRequestId||''))) {
+      try {
+        const verifier=options.verifyStk || require('./mpesaProviderVerification').verifyStkResult;
+        verified=await verifier({tenantId:payment.tenantId,checkoutRequestId:trustedCheckout,merchantRequestId:trustedMerchant,resultCode});
+      }
+      catch { verified=false; }
+    }
+    if(!verified)return finalizeGatewayEvent(gatewayEvent._id,buildEventPatch(eventPatch,{
+      eventStatus:'unmatched',tenantId:payment.tenantId,paymentId:payment._id,processingError:'Provider STK query did not confirm this event; reconcile before settlement'
+    }));
+  }
   if (!payment.checkoutRequestId && checkoutRequestId) payment.checkoutRequestId = checkoutRequestId;
   if (!payment.merchantRequestId && merchantRequestId) payment.merchantRequestId = merchantRequestId;
 
@@ -385,6 +403,16 @@ async function processC2bGatewayEvent(gatewayEvent, options = {}) {
         processingError: 'Shortcode not registered',
       })
     );
+  }
+
+  // Incoming C2B notifications require a verified receipt/statement before
+  // production settlement. Keep the durable event for an audited reconciliation.
+  let receiptVerified=false;
+  if(typeof options.verifyC2b==='function') { try { receiptVerified=await options.verifyC2b({config,payload}); } catch {} }
+  if (!receiptVerified) {
+    return finalizeGatewayEvent(gatewayEvent._id,buildEventPatch(basePatch,{
+      eventStatus:'unmatched',processingError:'C2B confirmation requires independent provider receipt reconciliation'
+    }));
   }
 
   const accountRef = String(BillRefNumber || '').trim();

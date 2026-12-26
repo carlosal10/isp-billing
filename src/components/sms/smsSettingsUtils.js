@@ -6,6 +6,9 @@ export const DEFAULT_SMS_SETTINGS = {
   twilio: { accountSid: "", authToken: "", from: "" },
   africastalking: { apiKey: "", username: "", from: "", useSandbox: false },
   textsms: { apiKey: "", partnerId: "", sender: "", baseUrl: "" },
+  advanta:{apiKey:"",partnerId:"",shortcode:""},
+  celcom:{apiKey:"",partnerId:"",shortcode:""},
+  hostpinnacle:{apiKey:"",userId:"",password:"",senderId:""},
   schedule: { reminder5Days: true, reminder3Days: true, dueWarnHours: 4 },
   autoSendOnCreate: false,
   autoSendOnPlanChange: false,
@@ -50,6 +53,9 @@ export function normalizeSmsSettings(value = {}) {
     twilio: { ...DEFAULT_SMS_SETTINGS.twilio, ...(value.twilio || {}) },
     africastalking: { ...DEFAULT_SMS_SETTINGS.africastalking, ...(value.africastalking || {}) },
     textsms: { ...DEFAULT_SMS_SETTINGS.textsms, ...(value.textsms || {}) },
+    advanta:{...DEFAULT_SMS_SETTINGS.advanta,...(value.advanta||{})},
+    celcom:{...DEFAULT_SMS_SETTINGS.celcom,...(value.celcom||{})},
+    hostpinnacle:{...DEFAULT_SMS_SETTINGS.hostpinnacle,...(value.hostpinnacle||{})},
     schedule: { ...DEFAULT_SMS_SETTINGS.schedule, ...(value.schedule || {}) },
   };
 }

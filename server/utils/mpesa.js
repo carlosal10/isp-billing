@@ -2,6 +2,7 @@
 const axios = require('axios');
 const { getMpesaConfig } = require('../services/mpesaConfigurationService');
 const { decryptPaymentConfig } = require('../security/fieldEncryption');
+const { resolveTenantMpesa,configuredMpesaCallback }=require('../services/paymentProviderIsolation');
 
 // Lightweight masking helpers for logging (avoid leaking secrets)
 function maskMid(s, keep = 3) {
@@ -63,7 +64,7 @@ async function getAccessToken({ consumerKey, consumerSecret, environment }) {
   const auth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
   // Log token request (host only, no secrets)
   console.log('[mpesa:getAccessToken] requesting token', { host, env: environment || process.env.MPESA_ENV });
-  const { data } = await axios.get(url, { headers: { Authorization: `Basic ${auth}` }, timeout: 10000 });
+  const { data } = await axios.get(url, { headers: { Authorization: `Basic ${auth}` }, timeout: 10000, maxRedirects: 0 });
   console.log('[mpesa:getAccessToken] token acquired');
   return data.access_token;
 }
@@ -83,23 +84,8 @@ async function initiateSTKPush({ ispId, amount, phone, accountReference, callbac
   if (!storedConfig) throw new Error('M-Pesa configuration not found');
   const cfg = decryptPaymentConfig(storedConfig);
 
-  const payMethod   = (cfg.payMethod || 'paybill').toLowerCase();   // 'paybill' | 'buygoods'
-  const environment = cfg.environment || process.env.MPESA_ENV || 'sandbox';
-
-  // Resolve credentials (prefer tenant; env as last resort)
-  const consumerKey    = cfg.consumerKey    || process.env.MPESA_CONSUMER_KEY;
-  const consumerSecret = cfg.consumerSecret || process.env.MPESA_CONSUMER_SECRET;
-
-  const shortcode = payMethod === 'buygoods'
-    ? (cfg.buyGoodsTill     || process.env.MPESA_TILL            || process.env.MPESA_SHORTCODE)
-    : (cfg.paybillShortcode || process.env.MPESA_SHORTCODE);
-
-  const passkey = payMethod === 'buygoods'
-    ? (cfg.buyGoodsPasskey  || process.env.MPESA_TILL_PASSKEY    || process.env.MPESA_PASSKEY)
-    : (cfg.paybillPasskey   || process.env.MPESA_PASSKEY);
-
-  if (!consumerKey || !consumerSecret) throw new Error('Missing consumerKey/consumerSecret');
-  if (!shortcode || !passkey)          throw new Error('Missing shortcode/passkey configuration');
+  const {payMethod,environment,consumerKey,consumerSecret,shortcode,passkey}=resolveTenantMpesa(cfg);
+  callbackURL=configuredMpesaCallback();
 
   const msisdn = normalizeMsisdn(phone);
   if (!msisdn) throw new Error('Invalid phone. Use 2547XXXXXXXX');
@@ -132,20 +118,16 @@ async function initiateSTKPush({ ispId, amount, phone, accountReference, callbac
 
   try {
     console.log('[mpesa:initiateSTKPush] request', {
-      ispId: String(ispId),
       env: environment,
       method: payMethod,
       host,
       shortcode: maskMid(shortcode),
-      phone: maskPhone(msisdn),
       amount: amt,
-      callbackURL,
-      accountReference: payload.AccountReference,
       ts,
     });
     const { data } = await axios.post(`${host}/mpesa/stkpush/v1/processrequest`, payload, {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      timeout: 10000,
+      timeout: 10000, maxRedirects: 0,
     });
     console.log('[mpesa:initiateSTKPush] response', {
       ResponseCode: data?.ResponseCode,
@@ -154,15 +136,9 @@ async function initiateSTKPush({ ispId, amount, phone, accountReference, callbac
     });
     return data;
   } catch (err) {
-    const daraja = err.response?.data;
-    const message = daraja?.errorMessage || err.message || 'STK push failed';
-    const e = new Error(message);
-    e.darajaStatus = err.response?.status || null;
-    e.darajaResponse = daraja || null;
-    console.error('[mpesa:initiateSTKPush] error', {
-      message: e.message,
-      status: e.darajaStatus,
-    });
+    const e=new Error('STK push failed');
+    e.darajaStatus=err.response?.status||null;
+    console.error('[mpesa:initiateSTKPush] error',{status:e.darajaStatus});
     throw e;
   }
 }

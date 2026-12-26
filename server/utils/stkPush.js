@@ -1,5 +1,6 @@
 // utils/stkPush.js
 const axios = require('axios');
+const { configuredMpesaCallback }=require('../services/paymentProviderIsolation');
 
 // --- simple masking helpers for logs ---
 function maskMid(s, keep = 3) {
@@ -79,7 +80,7 @@ async function getAccessToken({ consumerKey, consumerSecret, environment = 'sand
   const auth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
   const { data } = await axios.get(`${host}/oauth/v1/generate?grant_type=client_credentials`, {
     headers: { Authorization: `Basic ${auth}` },
-    timeout: 10000,
+    timeout: 10000, maxRedirects: 0,
   });
   return data.access_token;
 }
@@ -110,10 +111,11 @@ async function sendSTKPush({
   environment = 'sandbox',
   transactionType = 'CustomerPayBillOnline',
   transactionId,
-  callbackUrl = 'https://isp-billing-uq58.onrender.com/api/mpesa/callback',
+  callbackUrl,
   accountReference = 'Hotspot',
   transactionDesc = 'Hotspot Payment',
 }) {
+  callbackUrl=configuredMpesaCallback();
   // ---- validate inputs up front ----
   const msisdn = normalizeMsisdn(phone);
   if (!msisdn) {
@@ -158,44 +160,18 @@ async function sendSTKPush({
   };
 
   try {
-    console.log('[stkPush] request', {
-      env: environment,
-      host,
-      shortcode: maskMid(shortcode),
-      phone: maskPhone(msisdn),
-      amount: amt,
-      callbackUrl,
-      accountReference: payload.AccountReference,
-      accountReferenceRaw: refSource || null,
-      internalTransactionId: transactionId || null,
-      transactionType,
-      ts: Timestamp,
-    });
+    console.log('[stkPush] request',{environment,transactionType});
     const { data } = await axios.post(
       `${host}/mpesa/stkpush/v1/processrequest`,
       payload,
-      { headers: { Authorization: `Bearer ${token}` }, timeout: 10000 }
+      { headers: { Authorization: `Bearer ${token}` }, timeout: 10000, maxRedirects: 0 }
     );
-    console.log('[stkPush] response', {
-      MerchantRequestID: data?.MerchantRequestID,
-      CheckoutRequestID: data?.CheckoutRequestID,
-      ResponseCode: data?.ResponseCode,
-      ResponseDescription: data?.ResponseDescription,
-      CustomerMessage: data?.CustomerMessage,
-    });
+    console.log('[stkPush] response',{code:data?.ResponseCode,hasCheckoutRequestId:!!data?.CheckoutRequestID});
     return data;
   } catch (err) {
-    // Bubble up Daraja's exact error so callers/logs see the cause
-    const darajaBody = err.response?.data;
-    const message = darajaBody?.errorMessage || err.message || 'STK push failed';
-    const e = new Error(message);
-    e.darajaStatus = err.response?.status || null;
-    e.darajaResponse = darajaBody || null;
-    console.error('[stkPush] error', {
-      message: e.message,
-      status: e.darajaStatus,
-      daraja: e.darajaResponse,
-    });
+    const e=new Error('STK push failed');
+    e.darajaStatus=err.response?.status||null;
+    console.error('[stkPush] error',{status:e.darajaStatus});
     throw e;
   }
 }

@@ -35,6 +35,9 @@ export function SmsProviderSettingsTab({ settings, onChangeSettings, onSave }) {
             <option value="twilio">Twilio</option>
             <option value="africastalking">Africa&apos;s Talking</option>
             <option value="textsms">TextSms</option>
+            <option value="advanta">Advanta</option>
+            <option value="celcom">Celcom Africa</option>
+            <option value="hostpinnacle">HostPinnacle</option>
           </select>
         </div>
         <div>
@@ -58,7 +61,7 @@ export function SmsProviderSettingsTab({ settings, onChangeSettings, onSave }) {
                 onChangeSettings((s) => ({ ...s, fallbackEnabled: e.target.checked }))
               }
             />
-            <span>Enable fallback to secondary</span>
+            <span>Enable fallback when primary is not configured</span>
           </label>
         </div>
       </div>
@@ -268,6 +271,14 @@ export function SmsProviderSettingsTab({ settings, onChangeSettings, onSave }) {
         </div>
       </div>
 
+      {[['advanta','Advanta',['apiKey','partnerId','shortcode']],['celcom','Celcom Africa',['apiKey','partnerId','shortcode']],['hostpinnacle','HostPinnacle',['apiKey','userId','password','senderId']]].map(([provider,label,fields])=><div key={provider} className="sms-card">
+        <h3 className="sms-card-title">{label}</h3>
+        <div className="ps-grid">{fields.map(field=><Field key={field} label={label+" "+field}><input
+          type={["apiKey","password"].includes(field)?"password":"text"} autoComplete={["apiKey","password"].includes(field)?"new-password":"off"}
+          value={settings[provider]?.[field]||""} placeholder={settings[provider]?.[field+"Configured"]?"Configured — enter to replace":field}
+          onChange={e=>onChangeSettings(s=>({...s,[provider]:{...s[provider],[field]:e.target.value}}))}/></Field>)}</div>
+        <p className="sms-muted">Uses the supported provider HTTPS endpoint.</p>
+      </div>)}
       <div className="sms-card">
         <h3 className="sms-card-title">Reminder Schedule</h3>
         <div className="ps-grid">

@@ -156,14 +156,14 @@ test('correlated M-Pesa callback settles once, quarantines amount mismatch and i
       ] },
     } } } });
   }
-  const mismatch = await event('mpesa-mismatch', 2499); await processGatewayEvent(mismatch);
+  const mismatch = await event('mpesa-mismatch', 2499); await processGatewayEvent(mismatch,{verifyStk:async()=>true});
   assert.equal((await Events.findById(mismatch._id)).eventStatus, 'rejected');
   assert.equal((await Payment.findById(payment._id)).status, 'Pending');
   const success = await event('mpesa-success', 2500);
-  await Promise.all([1, 2, 3].map(() => processGatewayEvent(success)));
+  await Promise.all([1, 2, 3].map(() => processGatewayEvent(success,{verifyStk:async()=>true})));
   assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 0);
   assert.equal(await Allocation.countDocuments({ payment: payment._id, status: 'applied' }), 1);
-  await processGatewayEvent(await event('mpesa-late-failure', 2500, 1032));
+  await processGatewayEvent(await event('mpesa-late-failure', 2500, 1032),{verifyStk:async()=>true});
   assert.equal((await Payment.findById(payment._id)).status, 'Success');
 });
 
@@ -175,15 +175,15 @@ test('C2B receipt survives a failed first attempt and duplicate event IDs withou
   const first = await Events.create({ provider: 'mpesa', kind: 'c2b-confirmation', dedupeKey: 'c2b-first', payload });
   const insert = Ledger.insertMany;
   const failure = t.mock.method(Ledger, 'insertMany', async function(rows, options) { if (rows[0]?.sourceType === 'payment') throw new Error('C2B ledger unavailable'); return insert.call(this, rows, options); });
-  await assert.rejects(processGatewayEvent(first), /C2B ledger unavailable/);
+  await assert.rejects(processGatewayEvent(first,{verifyC2b:async()=>true}), /C2B ledger unavailable/);
   failure.mock.restore();
   assert.equal(await Payment.countDocuments({ transactionId: payload.TransID }), 0);
-  await processGatewayEvent(first);
+  await processGatewayEvent(first,{verifyC2b:async()=>true});
   const payment = await Payment.findOne({ transactionId: payload.TransID });
   assert.equal(payment.isFinanciallyApplied, true);
   const before = await Ledger.countDocuments({ payment: payment._id });
   const duplicate = await Events.create({ provider: 'mpesa', kind: 'c2b-confirmation', dedupeKey: 'c2b-duplicate', payload });
-  await processGatewayEvent(duplicate);
+  await processGatewayEvent(duplicate,{verifyC2b:async()=>true});
   assert.equal(await Ledger.countDocuments({ payment: payment._id }), before);
   assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 0);
 });

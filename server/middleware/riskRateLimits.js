@@ -38,6 +38,16 @@ const refreshLimiter = createRiskLimiter({
   message: 'Too many session refresh attempts. Try again later.',
 });
 
+const passwordRecoveryRequestLimiter = createRiskLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  message: 'Too many password recovery requests. Try again later.',
+});
+const passwordRecoveryConfirmLimiter = createRiskLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  message: 'Too many password reset attempts. Try again later.',
+});
 const paymentInitiationLimiter = createRiskLimiter({
   windowMs: 5 * 60 * 1000,
   limit: 20,
@@ -50,4 +60,6 @@ module.exports = {
   paymentInitiationLimiter,
   refreshLimiter,
   registrationLimiter,
+  passwordRecoveryRequestLimiter,
+  passwordRecoveryConfirmLimiter,
 };

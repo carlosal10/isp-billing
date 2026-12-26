@@ -5,8 +5,10 @@ import { api } from "../lib/apiClient";
 import "./Login.css";
 
 export default function AccountSettings() {
-  const { user } = useAuth();
+  const { user,logout } = useAuth();
   const [email, setEmail] = useState(user?.email || "");
+  const [emailPassword,setEmailPassword]=useState("");
+  const emailChanged=email.trim().toLowerCase()!==String(user?.email||"").toLowerCase();
   const [displayName, setDisplayName] = useState(user?.displayName || "");
   const [busyEmail, setBusyEmail] = useState(false);
   const [busyPw, setBusyPw] = useState(false);
@@ -50,8 +52,10 @@ export default function AccountSettings() {
     setMsgEmail("");
     setBusyEmail(true);
     try {
-      await api.put("/account/email", { email, displayName });
+      const {data}=await api.put("/account/email",{email,displayName,...(emailChanged?{currentPassword:emailPassword}:{})});
+      setEmailPassword("");
       setMsgEmail("Profile updated successfully.");
+      if(data.reauthenticate)await logout();
     } catch (e) {
       setMsgEmail(e?.message || "Failed to update profile");
     } finally {
@@ -68,8 +72,9 @@ export default function AccountSettings() {
     }
     setBusyPw(true);
     try {
-      await api.put("/account/password", { currentPassword: currentPw, newPassword: newPw });
+      const {data}=await api.put("/account/password", { currentPassword: currentPw, newPassword: newPw });
       setMsgPw("Password changed successfully.");
+      if(data.reauthenticate)await logout();
       setCurrentPw("");
       setNewPw("");
       setNewPw2("");
@@ -296,7 +301,8 @@ export default function AccountSettings() {
         <h3 style={{ margin: 0 }}>Profile</h3>
         <Field label="Display name"><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" /></Field>
         <Field label="Email"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" /></Field>
-        <button type="submit" disabled={busyEmail}>{busyEmail ? 'Saving…' : 'Save profile'}</button>
+        {emailChanged&&<Field label="Confirm current password to change email" hint="Changing your sign-in email signs out existing sessions."><input type="password" autoComplete="current-password" value={emailPassword} onChange={e=>setEmailPassword(e.target.value)} required /></Field>}
+        <button type="submit" disabled={busyEmail||(emailChanged&&!emailPassword)}>{busyEmail ? 'Saving…' : 'Save profile'}</button>
         {msgEmail && (
           <div className="helper-text" style={{ color: msgEmail.includes('success') ? '#16a34a' : '#ef4444' }}>{msgEmail}</div>
         )}

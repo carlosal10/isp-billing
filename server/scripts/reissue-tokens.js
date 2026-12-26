@@ -67,7 +67,7 @@ async function reissueOne({ email, tenantId }) {
   if (!mem) throw new Error(`No membership for tenant ${tenantId} for user ${email}`);
 
   const accessToken = signTenantAccessToken({ user, tenantId });
-  const token = await issueRefreshToken({ userId: user._id, tenantId });
+  const token = await issueRefreshToken({ userId: user._id, tenantId, sessionVersion: Number(user.sessionVersion || 0) });
 
   return {
     email,

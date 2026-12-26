@@ -8,6 +8,7 @@ const { upsertStkCorrelation } = require('../services/paymentGatewayCorrelationS
 const { ensureCollectableInvoiceForPaymentStart } = require('../services/billingFinanceService');
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
 const { decryptPaymentConfig } = require('../security/fieldEncryption');
+const { resolveTenantMpesa,configuredMpesaCallback }=require('../services/paymentProviderIsolation');
 
 function normalizePhone(msisdn) {
   let s = String(msisdn).replace(/\D/g, '');
@@ -79,31 +80,15 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       requestId: req.id || null,
     });
 
-    // 1) Load tenant config (fallback to env for legacy)
     const storedConfig = await PaymentConfig.findOne({ ispId: String(tenantId), provider: 'mpesa' }).lean();
-    const cfg = decryptPaymentConfig(storedConfig);
-
-    const payMethod = cfg?.payMethod === 'buygoods' ? 'buygoods' : 'paybill';
-    const environment = cfg?.environment === 'production' ? 'production' : 'sandbox';
-
-    const shortcode = payMethod === 'buygoods'
-      ? (cfg?.buyGoodsTill || process.env.MPESA_TILL)         // optional fallback
-      : (cfg?.paybillShortcode || process.env.MPESA_SHORTCODE);
-
-    const passkey = payMethod === 'buygoods'
-      ? (cfg?.buyGoodsPasskey || process.env.MPESA_TILL_PASSKEY)
-      : (cfg?.paybillPasskey || process.env.MPESA_PASSKEY);
-
-    const consumerKey = cfg?.consumerKey || process.env.MPESA_CONSUMER_KEY;
-    const consumerSecret = cfg?.consumerSecret || process.env.MPESA_CONSUMER_SECRET;
-
-    if (!shortcode || !passkey || !consumerKey || !consumerSecret) {
-      return res.status(400).json({ error: 'M-Pesa credentials not configured' });
-    }
+    let provider,callbackUrl;
+    try{provider=resolveTenantMpesa(decryptPaymentConfig(storedConfig));callbackUrl=configuredMpesaCallback();}
+    catch{return res.status(400).json({error:'M-Pesa credentials not configured for this workspace'});}
+    const {payMethod,environment,shortcode,passkey,consumerKey,consumerSecret}=provider;
 
     // 2) Server-side price (prevents client tampering)
     const info = await getPayInfo({ token });
-    const amount = Number(info?.plan?.price);
+    const amount = Math.round(Number(info?.plan?.price));
     if (!Number.isFinite(amount) || amount < 1) {
       return res.status(400).json({ error: 'Invalid plan amount' });
     }
@@ -135,11 +120,6 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       requestId: req.id || null,
       amount,
     });
-
-    // 5) Compute callback base
-    const apiBase = process.env.VITE_API_URL || '';
-    const serverBase = apiBase.replace(/\/?api\/?$/, '');
-    const callbackUrl = process.env.MPESA_CALLBACK_URL || `${serverBase}/api/payment/callback/callback`;
 
     // 6) Pick TransactionType per payMethod
     const transactionType = payMethod === 'buygoods'
@@ -203,19 +183,8 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
 
     res.json({ ok: true, paymentId: payment._id, stk: resp });
   } catch (e) {
-    // Surface Daraja error body if available
-    const darajaStatus = e.response?.status;
-    const darajaResponse = e.response?.data;
-    console.error('paylink stk error', {
-      message: e.message,
-      darajaStatus,
-      darajaResponse,
-    });
-    res.status(500).json({
-      error: e.message || 'Failed to trigger STK push',
-      darajaStatus: darajaStatus || null,
-      darajaResponse: darajaResponse || null,
-    });
+    console.error('paylink stk error',{requestId:req.id||null,providerStatus:e?.darajaStatus||e?.response?.status||null});
+    res.status(500).json({error:'Failed to trigger STK push'});
   }
 });
 

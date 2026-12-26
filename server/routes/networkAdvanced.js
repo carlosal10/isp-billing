@@ -5,6 +5,7 @@ const router = express.Router();
 const { requireRole } = require('../middleware/requireRole');
 const RadiusServer = require('../models/RadiusServer');
 const { decryptField } = require('../security/fieldEncryption');
+const {requireDirectControl,checkRadius,checkAcs}=require('../security/directNetworkPolicy');
 const { sendRadiusCoaPacket } = require('../services/radiusAaaService');
 const {
   pollRouterHealth,
@@ -25,23 +26,16 @@ function sendErr(res, err, fallback = 'Network operation failed') {
 
 router.post('/radius/coa', async (req, res) => {
   try {
-    const { radiusServerId, host, port = 3799, secret, action = 'disconnect', username, framedIp, rateLimit, acctSessionId } = req.body || {};
-    let targetHost = host;
-    let targetSecret = secret;
-    if (radiusServerId) {
-      const server = await RadiusServer.findOne({ _id: radiusServerId, tenantId: req.tenantId })
-        .select('+sharedSecret')
-        .lean();
-      if (!server) return res.status(404).json({ error: 'RADIUS server not found.' });
-      targetHost = targetHost || server.host;
-      targetSecret = targetSecret || (server.sharedSecret ? decryptField(server.sharedSecret) : '');
-    }
-    if (!targetHost || !targetSecret) {
-      return res.status(400).json({ error: 'Target host and RADIUS shared secret are required.' });
-    }
+    requireDirectControl(req.tenantId);
+    const {radiusServerId,action='disconnect',username,framedIp,rateLimit,acctSessionId}=req.body||{};
+    if(!radiusServerId||req.body?.host||req.body?.port||req.body?.secret)return res.status(400).json({error:'Use an approved saved RADIUS server without endpoint overrides'});
+    const server=await RadiusServer.findOne({_id:radiusServerId,tenantId:req.tenantId}).select('+sharedSecret').lean();
+    const target=checkRadius(req.tenantId,server);
+    const targetSecret=server.sharedSecret?decryptField(server.sharedSecret):'';
+    if(!targetSecret)return res.status(400).json({error:'RADIUS shared secret is required'});
     const result = await sendRadiusCoaPacket({
-      host: targetHost,
-      port,
+      host: target.host,
+      port: target.port,
       secret: targetSecret,
       action,
       username,
@@ -91,8 +85,10 @@ router.get('/topology/map', async (req, res) => {
 
 router.post('/acs/task', async (req, res) => {
   try {
+    const baseUrl=checkAcs(req.tenantId,req.body?.baseUrl);
+    if (req.body?.taskName==='factoryReset') return res.status(403).json({error:'Factory reset requires a separately verified device recovery workflow'});
     const result = await triggerGenieAcsTask({
-      baseUrl: req.body?.baseUrl,
+      baseUrl,
       apiKey: req.body?.apiKey,
       deviceId: req.body?.deviceId,
       taskName: req.body?.taskName,

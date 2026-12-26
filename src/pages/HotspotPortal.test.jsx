@@ -79,3 +79,12 @@ describe("HotspotPortal", () => {
     expect(screen.getByRole("button", { name: "Connect to Internet Now" })).toBeTruthy();
   });
 });
+
+it('disables unverified checkout when backend reports it unavailable',async()=>{
+ api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,plans:[]}});
+ render(<MemoryRouter initialEntries={['/hotspot/fixture']}><Routes><Route path="/hotspot/:tenantSlug" element={<HotspotPortal/>}/></Routes></MemoryRouter>);
+ await screen.findByText(/Payment checkout is unavailable/);
+ expect(screen.getByRole('tab',{name:'Buy with M-Pesa'})).toBeDisabled();
+ expect(screen.getByRole('tab',{name:'Redeem Voucher'})).toHaveAttribute('aria-selected','true');
+ expect(api.post).not.toHaveBeenCalled();
+});
