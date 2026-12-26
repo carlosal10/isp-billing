@@ -70,6 +70,29 @@ Match all
 
 Keep the current administrator SSH session open. Run `sshd -t`, inspect effective settings with `sshd -T -C user=swiftbridge-relay-staging,host=localhost,addr=127.0.0.1`, then reload SSH (`systemctl reload ssh`). Do not reload after a config validation failure. Verify a client with the staging private key and trusted VPS fingerprint can forward only to the permitted private relay endpoint; shell login and other destinations must fail. Do not weaken SSH authentication to get the test working. If multiple sites are eventually staged, add explicit `PermitOpen` endpoints and corresponding key restrictions; do not allow arbitrary targets.
 
+## 3a. Optional lightweight Render smoke test (no database)
+
+If the immediate goal is to prove Render can reach the router, skip the separate Atlas/full app setup. The standalone script imports the actual RouterOS connection manager and SSH relay, but no application startup, database or billing jobs. It runs exactly one authenticated identity query and closes the SSH session.
+
+Create a temporary Render Node web service on this staging branch **only if workspace usage and plan cost permit**. Keep the existing production service unchanged. Use build `npm ci --omit=dev --ignore-scripts`, start `node scripts/test-wireguard-relay.js --serve`, health check `/health`, auto-deploy off. No `MONGO_URI`, JWT, encryption key, payment config or other production secrets are required. Add only the following environment variables and replace the example values with the verified staging settings:
+
+```text
+WG_RELAY_SSH_HOST=<VPS-public-hostname-or-IP>
+WG_RELAY_SSH_USER=swiftbridge-relay-staging
+WG_RELAY_SSH_KEY_FILE=/etc/secrets/wg-relay-staging
+WG_RELAY_HOST_KEY_SHA256=SHA256:<verified-fingerprint>
+SMOKE_ROUTER_HOST=10.77.0.2
+SMOKE_RELAY_HOST=10.40.0.20
+SMOKE_RELAY_PORT=18728
+SMOKE_ROUTER_USERNAME=<read-only-API-user>
+SMOKE_ROUTER_PASSWORD=<read-only-API-password>
+SMOKE_EXPECTED_IDENTITY=<expected-router-identity>
+```
+
+The SSH port defaults to 22 (`WG_RELAY_SSH_PORT` can override it). Add the dedicated staging private key to Render as secret file `wg-relay-staging`. **Never commit or send the real private key or password.** The public `/health` endpoint returns only `pending`, `failed` or `passed`; it does not execute any new commands or expose identity, credentials or error details. Render logs `RELAY SMOKE PASSED: expected RouterOS identity verified` after a successful check. A mismatched identity or any authentication/reachability failure yields a failed health check. If using an authorized shell in a separate isolated runtime instead, omit `--serve` for the one-shot command.
+
+Suspend/remove just the temporary smoke service after verifying the result to conserve allowance. The actual production app is not integrated by this test; do not switch production until full application testing and approval. The following section describes full staging only if needed.
+
 ## 3. Isolated Render service
 
 Use a **new** staging web service linked to `staging/wireguard-ssh-relay`, not the production service or the existing blueprint. Check the plan/cost before creating it. Build `npm ci`; start `npm run start:server`; health check `/health`; disable automatic deploys. Use an empty staging Atlas database with a dedicated database user restricted to that database, unique JWT/encryption secrets, a staging-only client URL and no production payment or messaging credentials. Set `NODE_ENV=production`, `MPESA_ENV=sandbox`, `JOBS_ENABLED=false` and `SERVE_CLIENT=false`. Startup rejects relay mode if jobs are enabled and skips all worker registration when jobs are off, including the access recovery timer. A staging UI is optional; the authenticated API is sufficient. Never reuse production database/user/secrets.
