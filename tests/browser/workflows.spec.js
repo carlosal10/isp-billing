@@ -13,17 +13,20 @@ test('portal enrollment explains verification and requires a six-digit code', as
   await page.goto('/login?mode=customer');
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
   await expect(page).toHaveURL(/\/portal\/setup$/);
-  await expect(page.getByLabel('ISP workspace')).toBeEnabled();
+  // The previous customer login page has identically named fields. Wait for
+  // the actual destination form rather than filling the old lazy route.
+  await expect(page.getByRole('heading',{name:'Set up your portal PIN',exact:true})).toBeVisible();
+  await expect(page.locator('input[name="workspaceName"]')).toBeEnabled();
   // Track the fixture's input identity to diagnose any real remount/reset.
-  const workspace=page.getByLabel('ISP workspace');
+  const workspace=page.locator('input[name="workspaceName"]');
   await workspace.fill('Unknown Fiber');
   await expect(workspace).toHaveValue('Unknown Fiber');
   const workspaceHandle=await workspace.elementHandle();
-  await page.getByLabel('Account number').fill('UNKNOWN');
+  await page.locator('input[name="billingAccount"]').fill('UNKNOWN');
   const nodeConnected=await workspaceHandle.evaluate(el=>el.isConnected).catch(()=>false);
   if(await workspace.inputValue()!=='Unknown Fiber')console.log('Portal fixture workspace input reset; original node connected:',nodeConnected);
   await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
-  await expect(page.getByLabel('Account number')).toHaveValue('UNKNOWN');
+  await expect(page.locator('input[name="billingAccount"]')).toHaveValue('UNKNOWN');
   const submitted = page.waitForResponse(response=>response.url().endsWith('/portal-api/auth/challenge') && response.request().method()==='POST');
   await page.getByRole('button', { name: 'Send verification code' }).click();
   const response=await submitted;

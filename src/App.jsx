@@ -32,7 +32,8 @@ const Jobs = lazy(() => import("./pages/Jobs"));
 const Landing = lazy(() => import("./pages/Landing"));
 const Login = lazy(() => import("./pages/Login"));
 const FinanceRecovery = lazy(() => import("./pages/FinanceRecovery"));
-const PortalSetup = lazy(() => import("./pages/PortalSetup"));
+// The enrollment link should transition immediately, without retaining the login form while a lazy chunk loads.
+import PortalSetup from "./pages/PortalSetup";
 const NocOperations = lazy(() => import("./pages/NocOperations"));
 const OperationsHealth = lazy(() => import("./pages/OperationsHealth"));
 const PayLink = lazy(() => import("./pages/PayLink"));
