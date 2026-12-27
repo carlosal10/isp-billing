@@ -194,3 +194,35 @@ Third pass locally: frontend 64/64 and build passed; backend 257/277 passed,
 The normal runner will exercise the new database duplicate-claim test.
 Contract, route classification and credential-pattern audits also passed.
 No real payment, email, SMS, webhook, router or tax submission was performed.
+
+## 03:24 EAT continuation: tenant isolation and portal recovery
+
+[Normal-runner CI run 84](https://github.com/carlosal10/isp-billing/actions/runs/52013185682)
+on commit `819a2a4` completed successfully: 277/277 backend unit tests,
+44/44 database integration tests, 11 Python tests, isolated database
+backup/restore verification, 64 frontend unit tests, build and dependency
+gate passed. Browser suite completed with 14 clean passes and one portal
+enrollment test passing on retry #2; the same flake occurred on run 83.
+That is not a clean browser acceptance result.
+
+This continuation separates portal login/setup/verification rate-limit
+buckets from staff login; adds an atomic per-subscriber cooldown and active
+challenge slot; invalidates superseded codes and rejects PIN reset after the
+registered phone changes. It also makes portal UI form updates functional,
+validates the returned challenge, and has the browser verify the actual
+challenge response rather than merely waiting for the next screen.
+The new Mongo integration fixture tests concurrent requests, superseded
+codes and phone changes; two new local UI tests pass.
+
+The managed relay SSH test now exercises two independent simulated RouterOS
+listeners via the same real SSH/Python gateway and refuses a cross-tenant
+selection. A new real-Mongo enrollment fixture tests concurrent unique
+address/slot allocation, same-router idempotency, duplicate keys,
+cross-tenant rejection, approval and revocation. A gateway hub key or
+all-zero public key cannot be used as a new enrollment peer.
+The scoped offline nftables policy renderer and tests add a candidate
+default-deny isolation policy for a dedicated managed gateway, not the
+live wg-easy namespace; users must verify it in an authorized lab before
+production. All eight focused managed-relay tests and 13 Python tests pass.
+The new database and browser checks will be verified by CI, not claimed
+from static inspection. Existing working service remains untouched.

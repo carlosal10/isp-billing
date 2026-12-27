@@ -110,7 +110,7 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
   },
   {
     file: 'server/routes/portalAuth.js',
-    requiredSnippets: ["router.post('/login', loginLimiter", "router.get('/verify', requirePortalAuth"],
+    requiredSnippets: ["router.post('/login', portalLoginLimiter", "router.post('/challenge', portalChallengeLimiter", "router.post('/challenge/complete', portalChallengeCompleteLimiter", "router.get('/verify', requirePortalAuth"],
     reason: 'Portal sign-in must be rate-limited and portal verification must enforce its token realm.',
   },
   {

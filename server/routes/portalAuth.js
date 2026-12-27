@@ -13,7 +13,7 @@ const {
 } = require('../services/customerPortalIdentity');
 const { getPortalCustomer } = require('../services/customerPortalService');
 const { signCustomerPortalAccessToken } = require('../utils/jwt');
-const { loginLimiter } = require('../middleware/riskRateLimits');
+const { portalLoginLimiter,portalChallengeLimiter,portalChallengeCompleteLimiter } = require('../middleware/riskRateLimits');
 const { issuePortalChallenge, completePortalChallenge } = require('../services/portalChallengeService');
 
 const router = express.Router();
@@ -54,7 +54,7 @@ async function resolvePortalCustomer({ tenantName, accountNumber }) {
   return { tenant, customer };
 }
 
-router.post('/challenge', loginLimiter, async (req, res) => {
+router.post('/challenge', portalChallengeLimiter, async (req, res) => {
   try {
     const { tenantName, accountNumber } = req.body || {};
     if (typeof tenantName !== 'string' || typeof accountNumber !== 'string' || tenantName.length > 120 || accountNumber.length > 120) {
@@ -64,12 +64,12 @@ router.post('/challenge', loginLimiter, async (req, res) => {
   } catch { return res.status(503).json({ ok: false, error: 'Verification is temporarily unavailable' }); }
 });
 
-router.post('/challenge/complete', loginLimiter, async (req, res) => {
+router.post('/challenge/complete', portalChallengeCompleteLimiter, async (req, res) => {
   try { return res.json(await completePortalChallenge(req.body || {})); }
   catch (err) { return res.status(err.statusCode || 503).json({ ok: false, error: err.statusCode ? err.message : 'Verification is temporarily unavailable' }); }
 });
 
-router.post('/login', loginLimiter, async (req, res) => {
+router.post('/login', portalLoginLimiter, async (req, res) => {
   try {
     const parsed = LoginSchema.safeParse(req.body || {});
     if (!parsed.success) {

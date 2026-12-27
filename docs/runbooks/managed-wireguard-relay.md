@@ -263,3 +263,27 @@ The tests exercise mocked database approvals and exactly scoped router settings,
 real local SSH with the actual RouterOS client and Python managed sidecar, and
 a simulated RouterOS API server. They are not a substitute for production peer
 isolation or a live Atlas/VPS two-tenant trial.
+
+### Dedicated gateway firewall policy (offline rendering)
+
+The optional `scripts/wg-relay/render_isolation_policy.py` renders a scoped
+nftables policy to stdout. It cannot apply rules or touch a network namespace.
+It rejects non-dedicated interface names and non-private/canonical CIDRs.
+
+```sh
+python3 scripts/wg-relay/render_isolation_policy.py \
+  --interface sbwg-lab --subnet 10.77.0.0/24 > managed-isolation.nft
+```
+
+This is an illustrative lab address, not the current gateway's subnet.
+An authorized operator must inspect and syntax-check the generated file in
+the isolated lab namespace and confirm existing firewall compatibility.
+The rules deny peer↔peer/peer↔other network forwarding, deny new connections
+from peers to gateway services, and limit namespace-originated tunnel TCP to
+RouterOS port 8728. They intentionally provide no general internet egress,
+LAN access, or ICMP exception. WireGuard's external UDP listener is separate.
+The policy is **not applied** and is not a substitute for the real two-device
+acceptance test: prove each authorized router answers its own identity query,
+cannot reach another peer, cannot connect to gateway/other network services,
+and is no longer reachable after revocation. Do not apply it to wg-easy or
+the existing production VPS namespace.

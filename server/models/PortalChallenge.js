@@ -5,6 +5,7 @@ const schema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, required: true },
   digest: { type: String, required: true },
+  phoneDigest: { type: String, required: true },
   attempts: { type: Number, default: 0 },
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
   consumedAt: { type: Date, default: null },

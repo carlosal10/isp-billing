@@ -26,6 +26,10 @@ const loginLimiter = createRiskLimiter({
   message: 'Too many sign-in attempts. Try again later.',
 });
 
+const portalLoginLimiter=createRiskLimiter({windowMs:15*60*1000,limit:20,message:'Too many portal sign-in attempts. Try again later.'});
+const portalChallengeLimiter=createRiskLimiter({windowMs:15*60*1000,limit:10,message:'Too many portal verification requests. Try again later.'});
+const portalChallengeCompleteLimiter=createRiskLimiter({windowMs:15*60*1000,limit:20,message:'Too many portal verification attempts. Try again later.'});
+
 const registrationLimiter = createRiskLimiter({
   windowMs: 60 * 60 * 1000,
   limit: 5,
@@ -57,6 +61,9 @@ const paymentInitiationLimiter = createRiskLimiter({
 module.exports = {
   createRiskLimiter,
   loginLimiter,
+  portalLoginLimiter,
+  portalChallengeLimiter,
+  portalChallengeCompleteLimiter,
   paymentInitiationLimiter,
   refreshLimiter,
   registrationLimiter,

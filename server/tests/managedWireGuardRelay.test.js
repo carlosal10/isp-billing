@@ -53,7 +53,7 @@ test('revoked binding cannot be used by new requests; managed route never allows
  await m.shutdown();assert.equal(closed,1);
 });
 
-test('real SSH to Python managed gateway serves a RouterOS identity query', {timeout:15000}, async t=>{
+test('real SSH to Python managed gateway isolates two simulated RouterOS identities', {timeout:15000}, async t=>{
   const net=require('node:net'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   const {spawn}=require('node:child_process'),{once}=require('node:events');
   const {Server,utils}=require('ssh2'),{createHash}=require('node:crypto');
@@ -62,13 +62,13 @@ test('real SSH to Python managed gateway serves a RouterOS identity query', {tim
   const secret=randomBytes(32).toString('base64'),secretPath=path.join(temp,'grant');
   fs.writeFileSync(secretPath,secret,{mode:0o600});
   const snapshot=path.join(temp,'peers.json');
-  fs.writeFileSync(snapshot,JSON.stringify({observedAt:Math.floor(Date.now()/1000),peers:{[a.tunnelHost]:a.peerPublicKey}}));
+  fs.writeFileSync(snapshot,JSON.stringify({observedAt:Math.floor(Date.now()/1000),peers:{[a.tunnelHost]:a.peerPublicKey,[b.tunnelHost]:b.peerPublicKey}}));
   const hostKey=utils.generateKeyPairSync('ed25519').private,clientKey=utils.generateKeyPairSync('ed25519').private;
   const fp=k=>'SHA256:'+createHash('sha256').update(utils.parseKey(k).getPublicSSH()).digest('base64').replace(/=+$/,'');
   const allowed=utils.parseKey(clientKey);
   const sockets=new Set(),connections=new Set();
   function sentence(words){return Buffer.concat([...words.map(w=>{const b=Buffer.from(w);return Buffer.concat([Buffer.from([b.length]),b]);}),Buffer.from([0])]);}
-  const router=net.createServer(sock=>{
+  const fixtureRouter=identity=>net.createServer(sock=>{
     sockets.add(sock);sock.on('close',()=>sockets.delete(sock));sock.on('error',()=>{});
     let buf=Buffer.alloc(0),words=[];
     sock.on('data',chunk=>{
@@ -79,29 +79,31 @@ test('real SSH to Python managed gateway serves a RouterOS identity query', {tim
         const tag=words.find(v=>v.startsWith('.tag='));
         const reply=out=>sock.write(sentence([...out,...(tag?[tag]:[])]));
         if(words[0]==='/login') {assert(words.includes('=name=read'));assert(words.includes('=password=fixture'));reply(['!done']);}
-        else if(words[0]==='/system/identity/print'){reply(['!re','=name=tenant-a-router']);reply(['!done']);}
+        else if(words[0]==='/system/identity/print'){reply(['!re','=name='+identity]);reply(['!done']);}
         else reply(['!trap','=message=unexpected']);
         words=[];
       }
     });
   });
+  const router=fixtureRouter('tenant-a-router'),routerTwo=fixtureRouter('tenant-b-router');
   router.listen(0,'127.0.0.1');await once(router,'listening');
+  routerTwo.listen(0,'127.0.0.1');await once(routerTwo,'listening');
   const code=`
 import asyncio,base64,os
 from managed_relay import Authorizer,ManagedRelay
 async def main():
  auth=Authorizer(base64.b64decode(open(os.environ['TEST_SECRET']).read()),'10.8.0.0/24','10.8.0.1',os.environ['TEST_SNAPSHOT'])
  async def dial(host,port):
-  assert host=='10.8.0.2' and port==8728
-  return await asyncio.open_connection('127.0.0.1',int(os.environ['TEST_ROUTER_PORT']))
+  assert host in ('10.8.0.2','10.8.0.3') and port==8728
+  return await asyncio.open_connection('127.0.0.1',int(os.environ['TEST_ROUTER_PORT' if host=='10.8.0.2' else 'TEST_ROUTER_TWO_PORT']))
  relay=ManagedRelay('127.0.0.1',auth,dial=dial)
  server=await asyncio.start_server(relay.handle,'127.0.0.1',0,limit=1024)
  print(server.sockets[0].getsockname()[1],flush=True)
  async with server:await server.serve_forever()
 asyncio.run(main())
 `;
-  const py=spawn('python3',['-u','-c',code],{cwd:path.join(__dirname,'../../scripts/wg-relay'),env:{...process.env,PYTHONDONTWRITEBYTECODE:'1',TEST_SECRET:secretPath,TEST_SNAPSHOT:snapshot,TEST_ROUTER_PORT:String(router.address().port)},stdio:['ignore','pipe','pipe']});
-  t.after(()=>{py.kill();for(const s of sockets)s.destroy();for(const c of connections)c.end();router.close();fs.rmSync(temp,{recursive:true,force:true});});
+  const py=spawn('python3',['-u','-c',code],{cwd:path.join(__dirname,'../../scripts/wg-relay'),env:{...process.env,PYTHONDONTWRITEBYTECODE:'1',TEST_SECRET:secretPath,TEST_SNAPSHOT:snapshot,TEST_ROUTER_PORT:String(router.address().port),TEST_ROUTER_TWO_PORT:String(routerTwo.address().port)},stdio:['ignore','pipe','pipe']});
+  t.after(()=>{py.kill();for(const s of sockets)s.destroy();for(const c of connections)c.end();router.close();routerTwo.close();fs.rmSync(temp,{recursive:true,force:true});});
   const [portBytes]=await Promise.race([once(py.stdout,'data'),once(py,'exit').then(()=>{throw Error('Python gateway terminated')})]);
   const gatewayPort=Number(String(portBytes).trim());assert(gatewayPort>0);
   const ssh=new Server({hostKeys:[hostKey]},conn=>{
@@ -120,9 +122,11 @@ asyncio.run(main())
   ssh.listen(0,'127.0.0.1');await once(ssh,'listening');t.after(()=>ssh.close());
   const actualEnv={...env,WG_MANAGED_RELAY_SECRET_FILE:secretPath,WG_RELAY_SSH_HOST:'127.0.0.1',WG_RELAY_SSH_PORT:String(ssh.address().port),WG_RELAY_SSH_USER:'relay',WG_RELAY_SSH_KEY_FILE:'/fixture-key',WG_RELAY_HOST_KEY_SHA256:fp(hostKey),WG_RELAY_CLIENT_KEY_SHA256:fp(clientKey)};
   const manager=createConnectionManager({relaySelector:(id,cfg)=>selectManagedRelay(id,cfg,actualEnv,lookup),relayFactory:(route,ms)=>createRelay(route,ms,{env:actualEnv,readKey:()=>clientKey})});
-  manager.setConfigLoader(async(id,s)=>id===tenantA&&s.id===routerA?config(a):null);
+  manager.setConfigLoader(async(id,s)=>id===tenantA&&s.id===routerA?config(a):id===tenantB&&s.id===routerB?config(b):null);
   t.after(()=>manager.shutdown());
   assert.deepEqual(await manager.sendCommand('/system/identity/print',[],{tenantId:tenantA,serverId:routerA,timeoutMs:10000}),[{name:'tenant-a-router'}]);
+  assert.deepEqual(await manager.sendCommand('/system/identity/print',[],{tenantId:tenantB,serverId:routerB,timeoutMs:10000}),[{name:'tenant-b-router'}]);
+  await assert.rejects(manager.sendCommand('/system/identity/print',[],{tenantId:tenantA,serverId:routerB,timeoutMs:10000}),/ROUTER_NOT_FOUND/);
 });
 
 test('managed mode requires strong secret and both SSH pins before startup',()=>{

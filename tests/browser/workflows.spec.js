@@ -14,7 +14,13 @@ test('portal enrollment explains verification and requires a six-digit code', as
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
   await page.getByLabel('ISP workspace').fill('Unknown Fiber');
   await page.getByLabel('Account number').fill('UNKNOWN');
+  await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
+  await expect(page.getByLabel('Account number')).toHaveValue('UNKNOWN');
+  const submitted = page.waitForResponse(response=>response.url().endsWith('/portal-api/auth/challenge') && response.request().method()==='POST');
   await page.getByRole('button', { name: 'Send verification code' }).click();
+  const response=await submitted;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ok:true,challengeId:expect.stringMatching(/^[a-f0-9]{48}$/)});
   await expect(page.getByLabel('Verification code')).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('status')).toContainText('If this account');
 });

@@ -24,6 +24,7 @@ async function requestEnrollment({tenantId,routerId,peerPublicKey,actorId}, env=
   if (![tenantId,routerId,actorId].every(id)||!key(peerPublicKey)) throw error(400,'Invalid router enrollment');
   const Router=deps.Router||require('../models/MikrotikConnection'), Route=deps.Route||require('../models/ManagedWireGuardRoute');
   const cfg=enrollmentConfig(env);
+  if(peerPublicKey===cfg.hubPublicKey||peerPublicKey===Buffer.alloc(32).toString('base64'))throw error(400,'Invalid peer public key');
   const saved=await Router.findOne({_id:routerId,tenant:tenantId}).select('connectionMode port tls').lean();
   if (!saved||saved.connectionMode!=='wireguard'||saved.tls||Number(saved.port)!==8728) throw error(409,'Save a WireGuard router using port 8728 and TLS unchecked first');
   for(let attempt=0;attempt<8;attempt++){

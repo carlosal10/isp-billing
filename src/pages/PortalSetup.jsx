@@ -11,12 +11,13 @@ export default function PortalSetup() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const field = (name) => ({ value: form[name], onChange: e => setForm({ ...form, [name]: e.target.value }) });
+  const field = (name) => ({ value: form[name], onChange: e => {const value=e.target.value;setForm(previous=>({...previous,[name]:value}));} });
   async function submit(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); if(busy||done)return; setBusy(true); setError('');
     try {
       const { data } = await portalApi.post(challengeId ? '/auth/challenge/complete' : '/auth/challenge',
         challengeId ? { challengeId, code: form.code, newPin: form.newPin } : { tenantName: form.tenantName, accountNumber: form.accountNumber });
+      if (data?.ok!==true || (!challengeId && !/^[a-f0-9]{48}$/.test(String(data.challengeId)))) throw Error('Verification could not be started');
       setMessage(data.message);
       if (challengeId) setDone(true); else setChallengeId(data.challengeId);
     } catch (err) { setError(err.response?.data?.error || 'Unable to verify your account. Please try again.'); }
@@ -39,7 +40,7 @@ export default function PortalSetup() {
           <Field label="New PIN" hint="Choose 6 to 8 digits."><input {...field('newPin')} type="password" required pattern="[0-9]{6,8}" inputMode="numeric" autoComplete="new-password" maxLength={8} /></Field>
         </>}
         <div className="form-actions"><button type="submit" disabled={busy}>{busy ? 'Please wait…' : challengeId ? 'Verify and save PIN' : 'Send verification code'}</button>
-          {challengeId && <button type="button" className="secondary" onClick={() => { setChallengeId(''); setMessage(''); }}>Start again</button>}</div>
+          {challengeId && <button type="button" className="secondary" onClick={() => { setChallengeId(''); setMessage(''); setError(''); setForm(previous=>({...previous,code:'',newPin:''})); }}>Start again</button>}</div>
       </form>}
       {done && <Link className="btn" to="/login?mode=customer">Sign in to your account</Link>}
     </section>
