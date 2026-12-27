@@ -21,68 +21,7 @@ function parseDuration(durationStr) {
 /**
  * Grant Hotspot Access after purchase/checkout
  */
-exports.connectHotspotUser = async (req, res) => {
-  const { planId, phone } = req.body;
-  if (!planId || !phone) {
-    return res.status(400).json({ error: 'Plan ID and phone are required.' });
-  }
-
-  try {
-    const mac = getMAC(req);
-    if (!mac) return res.status(400).json({ error: 'MAC address not detected.' });
-
-    const plan = await HotspotPlan.findOne({ _id: planId, tenantId: req.tenantId });
-    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
-
-    // Prevent overlapping active sessions for same MAC
-    const existing = await RegisteredHotspotUser.findOne({
-      tenantId: req.tenantId,
-      mac,
-      expiresAt: { $gt: new Date() }
-    });
-    if (existing) {
-      return res.status(409).json({ error: 'This device already has an active plan.' });
-    }
-
-    // Generate random credentials
-    const username = `HS${Date.now().toString().slice(-6)}`;
-    const password = Math.random().toString(36).substring(2, 8);
-
-    // Push user to MikroTik (tenant-scoped)
-    await ensureHotspotUser(String(req.tenantId), {
-      server: plan.mikrotikServer,
-      profile: plan.mikrotikProfile,
-      username,
-      passwordEncrypted: password,
-      macAddress: mac,
-      comment: `Hotspot ${phone}`,
-    });
-
-    // Save access record
-    const expiresAt = new Date(Date.now() + parseDuration(plan.planDuration));
-    const access = await HotspotAccess.create({
-      tenantId: req.tenantId,
-      phone,
-      macAddress: mac,
-      planId,
-      username,
-      password,
-      expiresAt,
-    });
-
-    res.json({
-      username,
-      password,
-      expiresAt,
-      plan: plan.planName,
-      message: 'Access granted successfully.'
-    });
-
-  } catch (err) {
-    console.error('connectHotspotUser error:', err);
-    res.status(500).json({ error: 'Failed to activate hotspot access.' });
-  }
-};
+exports.connectHotspotUser = async (_req,res)=>res.status(503).json({error:'Legacy hotspot activation requires verified payment and device provisioning. Use an approved voucher flow.'});
 
 /**
  * Fetch all available plans
@@ -159,47 +98,4 @@ exports.getReceipt = async (req, res) => {
 /**
  * Confirm payment → push user to MikroTik + persist in DB
  */
-exports.confirmPaymentAndGrantAccess = async (req, res) => {
-  const { mac, phone, planId, transactionId } = req.body;
-
-  if (!mac || !phone || !planId || !transactionId) {
-    return res.status(400).json({ error: 'MAC, phone, planId and transactionId are required.' });
-  }
-
-  try {
-    const plan = await HotspotPlan.findOne({ _id: planId, tenantId: req.tenantId });
-    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
-
-    const expiresAt = new Date(Date.now() + parseDuration(plan.planDuration));
-
-    // Add user to MikroTik (using MAC as username for easy login)
-    await ensureHotspotUser(String(req.tenantId), {
-      server: plan.mikrotikServer,
-      profile: plan.mikrotikProfile,
-      username: mac,
-      password: '',
-      macAddress: mac,
-      comment: `Hotspot ${phone}`,
-    });
-
-    // Save user
-    const user = await RegisteredHotspotUser.create({
-      tenantId: req.tenantId,
-      mac,
-      phone,
-      transactionId,
-      plan: plan._id,
-      expiresAt,
-    });
-
-    res.json({
-      message: 'Access granted',
-      username: mac,
-      expiresAt,
-      transactionId,
-    });
-  } catch (err) {
-    console.error('confirmPaymentAndGrantAccess error:', err);
-    res.status(500).json({ error: 'Could not complete access.' });
-  }
-};
+exports.confirmPaymentAndGrantAccess = async (_req,res)=>res.status(503).json({error:'Legacy hotspot activation requires verified payment and device provisioning. Use an approved voucher flow.'});

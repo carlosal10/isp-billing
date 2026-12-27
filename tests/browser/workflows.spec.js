@@ -12,8 +12,10 @@ async function login(page) {
 test('portal enrollment explains verification and requires a six-digit code', async ({ page }) => {
   await page.goto('/login?mode=customer');
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
+  await expect(page).toHaveURL(/\/portal\/setup$/);
   await expect(page.getByLabel('ISP workspace')).toBeEnabled();
   await page.getByLabel('ISP workspace').fill('Unknown Fiber');
+  await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
   await page.getByLabel('Account number').fill('UNKNOWN');
   await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
   await expect(page.getByLabel('Account number')).toHaveValue('UNKNOWN');

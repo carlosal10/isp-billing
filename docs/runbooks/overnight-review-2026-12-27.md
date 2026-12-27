@@ -265,3 +265,46 @@ M-Pesa hardening in this continuation:
 
 No credentials, money movements, live jobs or real router configuration
 were touched. These are code-only changes on the overnight feature branch.
+
+## 03:38 EAT continuation: hotspot voucher safety, editing, and offline UI
+
+[CI run 86](https://github.com/carlosal10/isp-billing/actions/runs/52032258755)
+on commit `69d1ac4` passed **280/280 backend**, **48/48 database integration**
+tests, including immutable STK correlation and atomic concurrent payment
+preparation, Python and isolated restore. Frontend 66 unit tests and build
+passed. Browser run passed 14 clean tests with one portal enrollment retry;
+the input reset remained reproducible. The app shell now waits for auth
+bootstrap before rendering routes and the browser waits for the destination
+route; the PWA worker never returns cached HTML for failed JavaScript, CSS,
+API or cross-origin fetches, and provides an explicit offline page instead
+of an old authenticated shell.
+
+- Hotspot plan editor now selects a saved tenant router, supports editing,
+  hides shared secrets, validates plan fields, restricts mutations to
+  owner/admin, and forbids destructive changes to issued terms or deletion
+  of referenced plans. Newly issued vouchers snapshot purchased terms.
+- Voucher redemption reserves the voucher and writes a pending access
+  record transactionally before external provisioning. It uses an exact
+  saved router selector, secure random credentials, RouterOS uptime limit,
+  and read-back verification. Only confirmed provisioning and DB
+  finalization release the password and mark the voucher/access active.
+  Uncertain results are held for operator reconciliation, never auto-retried
+  or advertised as connected. Existing vouchers with no router assignment
+  need a supervised mapping/migration; no credentials or vouchers were
+  changed on real routers. Public redemption/issuance and reseller voucher
+  purchases are gated behind `HOTSPOT_VOUCHER_PROVISIONING_ENABLED=true`
+  and cannot be enabled in read-only relay mode. Legacy unverified
+  confirm/connect endpoints remain disabled.
+- The previous successful provider receipt query does not prove receipt
+  identity, and the actual customer provisioning/paid hotspot lifecycle
+  requires real lab verification. New tests cover uncertain provisioning,
+  duplicate claim, purchased term snapshot, mock success and the offline
+  cache policies. No actual external writes, messages, charge or router
+  session occurred. 67 frontend tests and build passed locally during this
+  pass, normal-runner results will determine final acceptance.
+
+Owner acceptance: do not enable the hotspot flag until two isolated test
+routers and a synthetic voucher can prove correct router selection, expiry,
+revocation and ambiguous-write reconciliation. Do not issue/sell trial
+vouchers to real customers beforehand. The current read-only deployment
+remains unchanged.

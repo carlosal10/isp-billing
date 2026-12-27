@@ -9,6 +9,8 @@ const HotspotVoucherBatch = require('../models/HotspotVoucherBatch');
 const PromoCode = require('../models/PromoCode');
 const Tenant = require('../models/Tenant');
 const { ensureHotspotUser } = require('../utils/mikrotik');
+const Router=require('../models/MikrotikConnection');
+const {financialTransaction}=require('./financialTransaction');
 
 const VOUCHER_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -145,10 +147,11 @@ async function createVoucherBatch({
     throw httpError(400, 'Batch name is required.');
   }
   const plan = await HotspotPlan.findOne({ _id: planId, tenantId }).lean();
-  if (!plan) {
-    throw httpError(404, 'Hotspot plan not found.');
+  if (!plan||plan.isActive===false) {
+    throw httpError(404, 'Hotspot plan not found or inactive.');
   }
 
+  if(!plan.routerId||!await Router.exists({_id:plan.routerId,tenant:tenantId}))throw httpError(409,'Choose a valid router before issuing vouchers.');
   const parsedExpiry = expiresAt ? new Date(expiresAt) : null;
   if (parsedExpiry && Number.isNaN(parsedExpiry.getTime())) {
     throw httpError(400, 'Invalid batch expiry date.');
@@ -179,6 +182,7 @@ async function createVoucherBatch({
     tenantId,
     batchId: batch._id,
     planId: plan._id,
+    planSnapshot:{planName:plan.planName,planDuration:plan.planDuration,planSpeed:plan.planSpeed,routerId:plan.routerId,mikrotikServer:plan.mikrotikServer,mikrotikProfile:plan.mikrotikProfile,macBinding:plan.macBinding,deviceLimit:plan.deviceLimit},
     resellerId: resellerId || null,
     code,
     status: 'unused',
@@ -221,7 +225,7 @@ async function listVoucherBatches({ tenantId }) {
   for (const row of counts) {
     const key = String(row._id.batchId);
     if (!countMap.has(key)) {
-      countMap.set(key, { unused: 0, active: 0, expired: 0, revoked: 0 });
+      countMap.set(key, { unused: 0, provisioning:0,active: 0, expired: 0, revoked: 0 });
     }
     countMap.get(key)[row._id.status] = row.count;
   }
@@ -229,6 +233,7 @@ async function listVoucherBatches({ tenantId }) {
   return batches.map((batch) => {
     const stats = countMap.get(String(batch._id)) || {
       unused: 0,
+      provisioning:0,
       active: 0,
       expired: 0,
       revoked: 0,
@@ -435,6 +440,8 @@ async function validateAndApplyPromo({ tenantId, code, planId, amount }) {
   };
 }
 
+function voucherProvisioningEnabled(env=process.env){return env.WG_RELAY_ENABLED!=='true'&&env.HOTSPOT_VOUCHER_PROVISIONING_ENABLED==='true';}
+
 async function redeemVoucher({
   tenantId,
   code,
@@ -443,99 +450,46 @@ async function redeemVoucher({
   provisionUser = ensureHotspotUser,
 }) {
   const normalizedCode = String(code || '').trim().toUpperCase();
-  if (!normalizedCode) throw httpError(400, 'Voucher code is required.');
-
-  const now = new Date();
-  const cleanMac = normalizeMac(macAddress);
-  const cleanPhone = String(phone || '').trim();
-
-  // Atomically claim unused, non-expired voucher to prevent double redemption
-  const voucher = await HotspotVoucher.findOneAndUpdate(
-    {
-      tenantId,
-      code: normalizedCode,
-      status: 'unused',
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
-    },
-    {
-      $set: {
-        status: 'active',
-        usedByMac: cleanMac || null,
-        usedByPhone: cleanPhone || null,
-        activatedAt: now,
-      },
-    },
-    { new: true }
-  );
-
-  if (!voucher) {
-    const existing = await HotspotVoucher.findOne({ tenantId, code: normalizedCode }).lean();
-    if (!existing) throw httpError(404, 'Voucher code not found.');
-    if (existing.status === 'revoked') throw httpError(410, 'Voucher code has been revoked.');
-    if (existing.status === 'active') throw httpError(409, 'Voucher code has already been redeemed.');
-    throw httpError(410, 'Voucher code has expired.');
-  }
-
-  const plan = await HotspotPlan.findOne({ _id: voucher.planId, tenantId }).lean();
-  if (!plan) {
-    throw httpError(404, 'Associated hotspot plan no longer exists.');
-  }
-
-  const expiresAt = new Date(now.getTime() + parseDurationMs(plan.planDuration));
-  const username = `VCH${randomAlphabetString(6)}`;
-  const password = randomAlphabetString(8);
-
-  voucher.hotspotUsername = username;
-  voucher.expiresAt = expiresAt;
-  await voucher.save();
-
-  let provisioned = false;
-  let provisioningNote = null;
-  try {
-    await provisionUser(String(tenantId), {
-      server: plan.mikrotikServer,
-      profile: plan.mikrotikProfile,
-      username,
-      password,
-      macAddress: plan.macBinding && cleanMac ? cleanMac : undefined,
-      limitUptime: formatDurationForRouterOs(plan.planDuration),
-      comment: `Voucher ${voucher.code}`,
-    });
-    provisioned = true;
-  } catch (err) {
-    provisioningNote = err?.message || 'Router unreachable; credentials issued for manual/queued sync.';
-  }
-
-  const access = await HotspotAccess.create({
-    tenantId,
-    phone: cleanPhone || null,
-    macAddress: cleanMac || null,
-    planId: plan._id,
-    voucherId: voucher._id,
-    username,
-    passwordEncrypted: password,
-    amountPaid: voucher.price,
-    deviceLimit: voucher.deviceLimit || plan.deviceLimit || 1,
-    status: 'active',
-    expiresAt,
+  if (!normalizedCode||normalizedCode.length>40) throw httpError(400, 'Voucher code is required.');
+  // Production device writes require separate acceptance and an explicit router.
+  if(process.env.WG_RELAY_ENABLED==='true'||(provisionUser===ensureHotspotUser&&!voucherProvisioningEnabled()))throw httpError(503,'Hotspot voucher provisioning is unavailable. Your voucher has not been used.');
+  const now=new Date(),cleanMac=normalizeMac(macAddress),cleanPhone=String(phone||'').trim();
+  const reserved=await financialTransaction(async()=>{
+    const voucher=await HotspotVoucher.findOne({tenantId,code:normalizedCode});
+    if(!voucher)throw httpError(404,'Voucher code not found.');
+    if(voucher.status==='active'||voucher.status==='provisioning')throw httpError(409,'Voucher has already been claimed. Contact your ISP if access is unavailable.');
+    if(voucher.status!=='unused'||(voucher.expiresAt&&voucher.expiresAt<=now))throw httpError(410,'Voucher is revoked or expired.');
+    const saved=await HotspotPlan.findOne({_id:voucher.planId,tenantId}).lean();
+    const plan=voucher.planSnapshot?{...voucher.planSnapshot.toObject(),_id:voucher.planId}:saved;
+    if(!plan||!plan.routerId)throw httpError(409,'Voucher plan is missing an approved router. Your voucher has not been used.');
+    if(!await Router.exists({_id:plan.routerId,tenant:tenantId}))throw httpError(409,'Voucher router is unavailable. Your voucher has not been used.');
+    const username='VCH'+randomAlphabetString(12),password=randomAlphabetString(8);
+    const claimed=await HotspotVoucher.updateOne({_id:voucher._id,tenantId,status:'unused'},{$set:{status:'provisioning',usedByMac:cleanMac||null,usedByPhone:cleanPhone||null,hotspotUsername:username}});
+    if(!claimed.modifiedCount)throw httpError(409,'Voucher has already been claimed.');
+    const access=await HotspotAccess.create({tenantId,phone:cleanPhone||null,macAddress:cleanMac||null,planId:plan._id,
+      routerId:plan.routerId,voucherId:voucher._id,username,passwordEncrypted:password,amountPaid:voucher.price,deviceLimit:voucher.deviceLimit||plan.deviceLimit||1,status:'pending'});
+    return {voucher,plan,access,username,password};
   });
+  const {voucher,plan,access,username,password}=reserved;
+  try{
+    const result=await provisionUser(String(tenantId),{serverId:String(plan.routerId),server:plan.mikrotikServer,profile:plan.mikrotikProfile,username,password,
+      macAddress:plan.macBinding&&cleanMac?cleanMac:undefined,limitUptime:formatDurationForRouterOs(plan.planDuration),comment:'SwiftBridge voucher '+String(voucher._id),requireNew:true});
+    if(result?.ok!==true)throw new Error('Provisioning not confirmed');
+    const expiresAt=new Date(Date.now()+parseDurationMs(plan.planDuration));
+    await financialTransaction(async()=>{
+      const activated=await HotspotVoucher.updateOne({_id:voucher._id,tenantId,status:'provisioning'},{$set:{status:'active',activatedAt:new Date(),expiresAt}});
+      if(!activated.modifiedCount)throw new Error('Voucher changed during provisioning');
+      const confirmed=await HotspotAccess.updateOne({_id:access._id,tenantId,status:'pending'},{$set:{status:'active',expiresAt}});
+      if(!confirmed.modifiedCount)throw new Error('Access changed during provisioning');
+    });
+    return {accessId:access._id,voucherCode:voucher.code,username,password,expiresAt,provisioned:true,plan:{_id:plan._id,name:plan.planName,duration:plan.planDuration,speed:plan.planSpeed,deviceLimit:plan.deviceLimit??1}};
+  }catch{
+    // Router write or DB finalization may have succeeded before the connection
+    // failed. Keep the voucher reserved and the access pending; do not create
+    // more credentials, return a password, or report a working connection.
+    throw httpError(503,'Voucher provisioning could not be confirmed. Contact your ISP to reconcile this voucher; do not purchase another.');
+  }
 
-  return {
-    accessId: access._id,
-    voucherCode: voucher.code,
-    username,
-    password,
-    expiresAt,
-    provisioned,
-    provisioningNote,
-    plan: {
-      _id: plan._id,
-      name: plan.planName,
-      duration: plan.planDuration,
-      speed: plan.planSpeed,
-      deviceLimit: plan.deviceLimit ?? 1,
-    },
-  };
 }
 
 function generateMikrotikCaptiveBundle({ tenant, portalBaseUrl, extraWalledGardenHosts = [] }) {
@@ -617,5 +571,6 @@ module.exports = {
   renderPrintableCardsHtml,
   validateAndApplyPromo,
   redeemVoucher,
+  voucherProvisioningEnabled,
   generateMikrotikCaptiveBundle,
 };

@@ -26,6 +26,9 @@ const HotspotVoucherSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    planSnapshot:{type:new mongoose.Schema({
+      planName:String,planDuration:String,planSpeed:String,routerId:mongoose.Schema.Types.ObjectId,mikrotikServer:String,mikrotikProfile:String,macBinding:Boolean,deviceLimit:Number
+    },{_id:false}),default:null,immutable:true},
     code: {
       type: String,
       required: true,
@@ -34,7 +37,7 @@ const HotspotVoucherSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['unused', 'active', 'expired', 'revoked'],
+      enum: ['unused', 'provisioning', 'active', 'expired', 'revoked'],
       default: 'unused',
       index: true,
     },

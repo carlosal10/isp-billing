@@ -75,6 +75,7 @@ router.post('/:id/topup', async (req, res) => {
 
 router.post('/:id/vouchers/purchase', async (req, res) => {
   try {
+    if(!require('../services/hotspotVoucherService').voucherProvisioningEnabled())return res.status(503).json({error:'Voucher issuance is disabled pending device acceptance.'});
     const result = await purchaseVoucherBatchForReseller({
       tenantId: req.tenantId,
       resellerId: req.params.id,

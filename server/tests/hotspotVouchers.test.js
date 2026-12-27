@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
 
 if (!process.env.DATA_ENCRYPTION_KEY) {
   process.env.DATA_ENCRYPTION_KEY = 'a'.repeat(64);
@@ -11,6 +11,7 @@ if (!process.env.DATA_ENCRYPTION_KEY) {
 
 const Tenant = require('../models/Tenant');
 const HotspotPlan = require('../models/HotspotPlan');
+const Router=require('../models/MikrotikConnection');
 const HotspotVoucher = require('../models/HotspotVoucher');
 const HotspotAccess = require('../models/HotspotAccess');
 const PromoCode = require('../models/PromoCode');
@@ -33,13 +34,15 @@ let tenant;
 let plan;
 
 test.before(async () => {
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryReplSet.create({replSet:{count:1,storageEngine:"wiredTiger"}});
   await mongoose.connect(mongoServer.getUri());
   tenant = await Tenant.create({
     name: 'SwiftFiber Wi-Fi',
     subdomain: 'swiftfiber',
   });
+  const router=await Router.create({tenant:tenant._id,name:'Fixture hotspot router',host:'10.77.0.10',username:'fixture',password:'fixture-only'});
   plan = await HotspotPlan.create({
+    routerId:router._id,
     tenantId: tenant._id,
     planName: '2 Hours Express',
     planPrice: 50,
@@ -218,4 +221,29 @@ test('resolvePublicTenant and generateMikrotikCaptiveBundle produce valid login.
   assert.ok(kit.walledGardenScript.includes('/ip hotspot walled-garden'));
   assert.ok(kit.walledGardenScript.includes('portal.swiftfiber.co.ke'));
   assert.ok(kit.walledGardenScript.includes('api.swiftfiber.co.ke'));
+});
+
+test('uncertain router provisioning does not issue credentials or mark voucher active',async()=>{
+ const issued=await createVoucherBatch({tenantId:tenant._id,planId:plan._id,name:'Uncertain fixture',quantity:1,prefix:'UNC'});
+ const v=issued.vouchers[0];
+ let called=0;
+ await assert.rejects(redeemVoucher({tenantId:tenant._id,code:v.code,provisionUser:async(_t,payload)=>{called++;assert.equal(payload.serverId,String(plan.routerId));throw Error('ambiguous transport');}}),
+   err=>err.statusCode===503);
+ assert.equal(called,1);
+ assert.equal((await HotspotVoucher.findById(v._id)).status,'provisioning');
+ assert.equal((await HotspotAccess.findOne({voucherId:v._id})).status,'pending');
+ await assert.rejects(redeemVoucher({tenantId:tenant._id,code:v.code,provisionUser:async()=>{called++;return {ok:true};}}),err=>err.statusCode===409);
+ assert.equal(called,1);
+});
+
+test('new vouchers retain the purchased duration and exact router even if plan later changes',async()=>{
+ const issued=await createVoucherBatch({tenantId:tenant._id,planId:plan._id,name:'Frozen terms fixture',quantity:1,prefix:'TERM'});
+ const code=issued.vouchers[0].code;
+ await HotspotPlan.updateOne({_id:plan._id},{$set:{planDuration:'1h'}});
+ try{
+   const result=await redeemVoucher({tenantId:tenant._id,code,provisionUser:async(_t,payload)=>{
+     assert.equal(payload.limitUptime,'02:00:00');assert.equal(payload.serverId,String(plan.routerId));return {ok:true};
+   }});
+   assert.equal(result.plan.duration,'2h');
+ }finally{await HotspotPlan.updateOne({_id:plan._id},{$set:{planDuration:'2h'}});}
 });

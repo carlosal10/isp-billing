@@ -289,7 +289,7 @@ export default function HotspotVouchersPanel({ plans = [] }) {
                       {b.plan?.name} (KES {b.unitPrice})
                     </td>
                     <td>
-                      {b.stats?.unused ?? 0} / {b.stats?.active ?? 0} / {b.stats?.revoked ?? 0}
+                      {b.stats?.unused ?? 0} / {b.stats?.active ?? 0} / {b.stats?.revoked ?? 0}{b.stats?.provisioning>0? ` · ${b.stats.provisioning} pending review`:""}
                     </td>
                     <td style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <button type="button" onClick={() => handlePrintCards(b._id)}>

@@ -42,6 +42,7 @@ describe("HotspotPortal", () => {
     api.post.mockResolvedValueOnce({
       data: {
         ok: true,
+        provisioned:true,
         voucherCode: "SF-ABCD-1234",
         username: "VCH998877",
         password: "PASS1234",
@@ -87,4 +88,15 @@ it('disables unverified checkout when backend reports it unavailable',async()=>{
  expect(screen.getByRole('tab',{name:'Buy with M-Pesa'})).toBeDisabled();
  expect(screen.getByRole('tab',{name:'Redeem Voucher'})).toHaveAttribute('aria-selected','true');
  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('never exposes credentials when the voucher provider reports unconfirmed provisioning',async()=>{
+ api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,plans:[]}});
+ api.post.mockResolvedValueOnce({data:{ok:true,provisioned:false,username:'UNCONFIRMED-USER',password:'UNCONFIRMED-PASS'}});
+ render(<MemoryRouter initialEntries={['/hotspot/fixture']}><Routes><Route path="/hotspot/:tenantSlug" element={<HotspotPortal/>}/></Routes></MemoryRouter>);
+ await screen.findByText(/Payment checkout is unavailable/);
+ fireEvent.change(screen.getByLabelText("Voucher Code"),{target:{value:"FIXTURE-1234"}});
+ fireEvent.click(screen.getByRole("button",{name:/Redeem Voucher/i}));
+ await screen.findByText(/Voucher provisioning has not been confirmed/);
+ expect(screen.queryByText("UNCONFIRMED-PASS")).not.toBeInTheDocument();
 });

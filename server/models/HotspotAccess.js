@@ -13,6 +13,7 @@ const hotspotAccessSchema = new mongoose.Schema(
     username: String,
     // Credentials are returned once at activation time, but never stored in plaintext.
     passwordEncrypted: { type: String, set: encryptField, select: false },
+    routerId:{type:mongoose.Schema.Types.ObjectId,ref:'MikroTikConnection',default:null},
     voucherId: { type: mongoose.Schema.Types.ObjectId, ref: 'HotspotVoucher', default: null },
     promoCode: { type: String, default: null },
     paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null },

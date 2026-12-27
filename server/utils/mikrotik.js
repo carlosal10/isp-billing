@@ -112,23 +112,21 @@ async function safeSend(path, words = [], options = {}) {
  */
 async function ensureHotspotUser(tenantId, opts) {
   if (!tenantId) throw new Error("ensureHotspotUser: missing tenantId");
-  const { username, password, profile, server, macAddress, comment } = opts || {};
+  const { username, password, profile, server, macAddress, comment, serverId, limitUptime,requireNew } = opts || {};
   if (!username || !password) throw new Error("username and password are required");
 
   // 1) Look up existing user
   let found;
   try {
-    found = await safeSend("/ip/hotspot/user/print", [qs("name", username)], { tenantId, timeoutMs: 10000 });
+    found = await safeSend("/ip/hotspot/user/print", [qs("name", username)], { tenantId, serverId, timeoutMs: 10000 });
   } catch (err) {
-    const msg = String(err && (err.message || err) || "");
-    if (AUTH_ERR_RE.test(msg)) throw err; // bubble auth errors
-    console.warn(`ensureHotspotUser: lookup transient error for ${username}: ${msg}`);
-    found = [];
+    throw err;
   }
 
   const exists = Array.isArray(found) && found.length > 0;
   const id = exists ? extractId(found[0]) : null;
 
+  if(exists&&requireNew)throw new Error('Hotspot username already exists');
   if (exists && id) {
     // 2a) Update existing (only fields provided)
     const words = [w("numbers", id)];
@@ -137,9 +135,10 @@ async function ensureHotspotUser(tenantId, opts) {
     if (server)      words.push(w("server", server));
     if (macAddress)  words.push(w("mac-address", macAddress));
     if (comment)     words.push(w("comment", comment));
+    if(limitUptime)words.push(w('limit-uptime',limitUptime));
 
     if (words.length > 1) {
-      await safeSend("/ip/hotspot/user/set", words, { tenantId, timeoutMs: 10000 });
+      await safeSend("/ip/hotspot/user/set", words, { tenantId, serverId, timeoutMs: 10000 });
     }
     return { ok: true, updated: true, created: false, id };
   }
@@ -153,8 +152,13 @@ async function ensureHotspotUser(tenantId, opts) {
   if (server)     add.push(w("server", server));
   if (macAddress) add.push(w("mac-address", macAddress));
   if (comment)    add.push(w("comment", comment));
+  if(limitUptime)add.push(w('limit-uptime',limitUptime));
 
-  const res = await safeSend("/ip/hotspot/user/add", add, { tenantId, timeoutMs: 10000 });
+  const res = await safeSend("/ip/hotspot/user/add", add, { tenantId, serverId, timeoutMs: 10000 });
+  if(requireNew){
+    const verified=await safeSend('/ip/hotspot/user/print',[qs('name',username)],{tenantId,serverId,timeoutMs:10000});
+    if(!Array.isArray(verified)||verified.length!==1||verified[0].name!==username||verified[0].comment!==comment)throw new Error('Hotspot user creation not verified');
+  }
   // routeros-client may return added .ret or array; try to extract ID robustly
   let newId;
   if (Array.isArray(res) && res.length && extractId(res[0])) newId = extractId(res[0]);

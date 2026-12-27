@@ -55,7 +55,7 @@ function RouteFallback() {
 }
 
 export default function App() {
-  const { isAuthed, authMode, role } = useAuth();
+  const { isAuthed, authMode, role, status } = useAuth();
   const isPlatformAdmin = role === "platform-admin" || authMode === "platform";
   const isCustomerPortal = role === "customer" || authMode === "customer";
 
@@ -104,6 +104,8 @@ export default function App() {
       </Router>
     );
   }
+
+  if(status==="unknown")return <RouteFallback/>;
 
   if (!isAuthed) {
     return (

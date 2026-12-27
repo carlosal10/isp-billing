@@ -33,6 +33,7 @@ export default function HotspotPortal() {
 
   const [tab, setTab] = useState("buy");
   const [checkoutEnabled,setCheckoutEnabled]=useState(false);
+  const [voucherEnabled,setVoucherEnabled]=useState(true);
   const [loading, setLoading] = useState(true);
   const [tenant, setTenant] = useState(null);
   const [plans, setPlans] = useState([]);
@@ -59,7 +60,7 @@ export default function HotspotPortal() {
         );
         if (!active) return;
         setTenant(data?.tenant || null);
-        const enabled=data?.checkoutEnabled!==false;setCheckoutEnabled(enabled);if(!enabled)setTab("voucher");
+        const enabled=data?.checkoutEnabled!==false;setCheckoutEnabled(enabled);setVoucherEnabled(data?.voucherEnabled!==false);if(!enabled)setTab("voucher");
         const list = Array.isArray(data?.plans) ? data.plans : [];
         setPlans(list);
         if (list.length) setSelectedPlanId(String(list[0]._id));
@@ -162,7 +163,7 @@ export default function HotspotPortal() {
 
   async function handleRedeemVoucher(e) {
     e.preventDefault();
-    if (!voucherCode.trim()) return;
+    if (!voucherEnabled||!voucherCode.trim()) return;
     setBusy(true);
     setError("");
     setStatusMsg("");
@@ -175,6 +176,7 @@ export default function HotspotPortal() {
           phone: phone.trim(),
         }
       );
+      if(data?.provisioned!==true||!data.username||!data.password){setError('Voucher provisioning has not been confirmed. Contact your ISP.');return;}
       setCredentials(data);
       setStatusMsg("Voucher redeemed successfully! You can connect now.");
     } catch (err) {
@@ -221,6 +223,7 @@ export default function HotspotPortal() {
             type="button"
             role="tab"
             aria-selected={tab === "voucher"}
+            disabled={!voucherEnabled}
             className={`hs-portal-tab ${tab === "voucher" ? "active" : ""}`}
             onClick={() => {
               setTab("voucher");
@@ -232,7 +235,7 @@ export default function HotspotPortal() {
         </div>
 
         <main className="hs-portal-body">
-          {!loading&&!checkoutEnabled&&<p role="status">Payment checkout is unavailable. Please redeem a voucher or contact your ISP.</p>}
+          {!loading&&!checkoutEnabled&&<p role="status">Payment checkout is unavailable. {voucherEnabled?"Please redeem a voucher or contact your ISP.":"Voucher activation is also unavailable. Contact your ISP."}</p>}
           {loading ? <p role="status">Loading Wi-Fi plans…</p> : null}
           {error ? (
             <div className="hs-alert hs-alert-error" role="alert">
@@ -366,7 +369,7 @@ export default function HotspotPortal() {
             </form>
           ) : null}
 
-          {!loading && !credentials && tab === "voucher" ? (
+          {!loading && !credentials && tab === "voucher" && voucherEnabled ? (
             <form onSubmit={handleRedeemVoucher}>
               <div className="hs-field">
                 <label htmlFor="hs-voucher-code">Voucher Code</label>

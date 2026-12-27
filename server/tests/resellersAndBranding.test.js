@@ -4,9 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+if(!process.env.DATA_ENCRYPTION_KEY)process.env.DATA_ENCRYPTION_KEY='a'.repeat(64);
 
 const Tenant = require('../models/Tenant');
 const HotspotPlan = require('../models/HotspotPlan');
+const Router=require('../models/MikrotikConnection');
 const HotspotVoucher = require('../models/HotspotVoucher');
 const {
   createReseller,
@@ -31,7 +33,9 @@ test.before(async () => {
       receiptFooter: 'Thank you for choosing BrandNet!',
     },
   });
+  const router=await Router.create({tenant:tenant._id,name:'Fixture hotspot router',host:'10.77.0.10',username:'fixture',password:'fixture-only'});
   plan = await HotspotPlan.create({
+    routerId:router._id,
     tenantId: tenant._id,
     planName: 'Daily 24h',
     planPrice: 100,

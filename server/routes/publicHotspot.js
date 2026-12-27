@@ -53,6 +53,7 @@ router.get('/:tenantSlug/portal', async (req, res) => {
     return res.json({
       tenant: publicBranding(tenant),
       checkoutEnabled: false,
+      voucherEnabled:require('../services/hotspotVoucherService').voucherProvisioningEnabled(),
       plans: plans.map((p) => ({
         _id: p._id,
         name: p.planName,

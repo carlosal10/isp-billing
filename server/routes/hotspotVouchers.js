@@ -8,6 +8,7 @@ const Tenant = require('../models/Tenant');
 const { buildBaseUrl } = require('../utils/env');
 const {
   createVoucherBatch,
+  voucherProvisioningEnabled,
   listVoucherBatches,
   getVoucherBatchDetail,
   revokeVoucherBatch,
@@ -30,7 +31,7 @@ function sendErr(res, err, fallback = 'Request failed') {
 router.get('/batches', async (req, res) => {
   try {
     const batches = await listVoucherBatches({ tenantId: req.tenantId });
-    return res.json({ batches });
+    return res.json({ batches,provisioningEnabled:voucherProvisioningEnabled() });
   } catch (err) {
     return sendErr(res, err, 'Failed to list voucher batches');
   }
@@ -38,6 +39,7 @@ router.get('/batches', async (req, res) => {
 
 router.post('/batches', requireRole('owner', 'admin'), async (req, res) => {
   try {
+    if(!voucherProvisioningEnabled())return res.status(503).json({error:'Voucher issuance is disabled pending device acceptance.'});
     const result = await createVoucherBatch({
       tenantId: req.tenantId,
       name: req.body?.name,

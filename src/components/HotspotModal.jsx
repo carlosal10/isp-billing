@@ -15,6 +15,8 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
   const visible = standalone || isOpen;
   const [activeTab, setActiveTab] = useState("plans");
   const [plans, setPlans] = useState([]);
+  const [routers,setRouters]=useState([]);
+  const [editing,setEditing]=useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -26,6 +28,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
     server: "",
     profile: "",
     secret: "",
+    routerId:"",
     deviceLimit: "1",
   });
 
@@ -37,6 +40,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
     if (!visible) return;
     setMsg("");
     loadPlans();
+    api.get("/mikrotik/servers").then(({data})=>setRouters(Array.isArray(data?.servers)?data.servers:[])).catch(()=>setRouters([]));
   }, [visible]);
 
   async function loadPlans() {
@@ -67,15 +71,17 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
         speed: form.speed.trim(),       // e.g. "2M/1M"
         server: form.server.trim(),
         profile: form.profile.trim(),
-        secret: form.secret.trim(),
+        routerId:form.routerId,
+        ...(form.secret.trim()?{secret:form.secret.trim()}:{}),
         deviceLimit: Number(form.deviceLimit || 1),
       };
 
-      const { data } = await api.post("/hotspot-plans", payload, {
+      const { data } = await (editing?api.put(`/hotspot-plans/${editing}`,payload):api.post("/hotspot-plans", payload, {
         headers: { "Content-Type": "application/json" },
-      });
+      }));
 
       setMsg(data?.message || "✅ Plan saved");
+      setEditing(null);
       setForm({
         name: "",
         price: "",
@@ -84,6 +90,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
         server: "",
         profile: "",
         secret: "",
+        routerId:"",
         deviceLimit: "1",
       });
       await loadPlans();
@@ -197,6 +204,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
 
           <fieldset>
             <legend>MikroTik Hotspot Settings</legend>
+            <Field label="Router"><select name="routerId" value={form.routerId} onChange={onChange} required><option value="">Choose a saved router</option>{routers.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>
             <Field label="Hotspot Server"><input
               type="text"
               name="server"
@@ -214,7 +222,8 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
               required
             /></Field>
             <Field label="Shared Secret (optional)"><input
-              type="text"
+              type="password"
+              autoComplete="new-password"
               name="secret"
               value={form.secret}
               onChange={onChange}
@@ -223,8 +232,9 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
           </fieldset>
 
           <button type="submit" disabled={busy}>
-            <MdAdd className="inline-icon" /> {busy ? "Saving…" : "Save Plan"}
+            <MdAdd className="inline-icon" /> {busy ? "Saving…" : editing?"Update Plan":"Save Plan"}
           </button>
+          {editing&&<button type="button" onClick={()=>{setEditing(null);setForm({name:"",price:"",duration:"",speed:"",server:"",profile:"",secret:"",routerId:"",deviceLimit:"1"});}}>Cancel edit</button>}
         </form>
 
         <div className="table-container">
@@ -252,7 +262,7 @@ export default function HotspotModal({ isOpen = false, onClose, standalone = fal
                     <td>{plan.server}</td>
                     <td>{plan.profile}</td>
                     <td>
-                      <button className="action-btn edit" title="Edit (not implemented)">
+                      <button type="button" className="action-btn edit" title="Edit plan" onClick={()=>{setEditing(plan._id);setForm({name:plan.name||"",price:String(plan.price??""),duration:plan.duration||"",speed:plan.speed||"",server:plan.server||"",profile:plan.profile||"",secret:"",routerId:plan.routerId||"",deviceLimit:String(plan.deviceLimit||1)});}}>
                         <AiOutlineEdit />
                       </button>
                       <button
