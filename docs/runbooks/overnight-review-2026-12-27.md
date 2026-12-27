@@ -308,3 +308,5 @@ routers and a synthetic voucher can prove correct router selection, expiry,
 revocation and ambiguous-write reconciliation. Do not issue/sell trial
 vouchers to real customers beforehand. The current read-only deployment
 remains unchanged.
+
+[CI run 87](https://github.com/carlosal10/isp-billing/actions/runs/52032885191) on `64346be` completed: 283/283 backend, 48/48 database integration, 13 Python, isolated restore, 67 frontend tests and build passed. Voucher uncertain-provisioning and frozen-terms regression tests passed on the normal runner. Browser suite still had 14 clean passes and a portal enrollment retry: the workspace value was present after the first fill but disappeared when the account field was filled. The setup form disables autofill on these initial non-credential identity fields and uses distinct native field names; the browser's test logs whether the original input node remains connected if the problem recurs. No test was deleted or weakened. Await the next CI result before claiming a clean browser pass.

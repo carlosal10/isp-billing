@@ -14,9 +14,14 @@ test('portal enrollment explains verification and requires a six-digit code', as
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
   await expect(page).toHaveURL(/\/portal\/setup$/);
   await expect(page.getByLabel('ISP workspace')).toBeEnabled();
-  await page.getByLabel('ISP workspace').fill('Unknown Fiber');
-  await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
+  // Track the fixture's input identity to diagnose any real remount/reset.
+  const workspace=page.getByLabel('ISP workspace');
+  await workspace.fill('Unknown Fiber');
+  await expect(workspace).toHaveValue('Unknown Fiber');
+  const workspaceHandle=await workspace.elementHandle();
   await page.getByLabel('Account number').fill('UNKNOWN');
+  const nodeConnected=await workspaceHandle.evaluate(el=>el.isConnected).catch(()=>false);
+  if(await workspace.inputValue()!=='Unknown Fiber')console.log('Portal fixture workspace input reset; original node connected:',nodeConnected);
   await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
   await expect(page.getByLabel('Account number')).toHaveValue('UNKNOWN');
   const submitted = page.waitForResponse(response=>response.url().endsWith('/portal-api/auth/challenge') && response.request().method()==='POST');

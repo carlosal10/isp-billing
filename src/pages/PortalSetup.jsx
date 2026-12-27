@@ -17,7 +17,7 @@ export default function PortalSetup() {
     event.preventDefault(); if(busy||done||!ready)return; const form=Object.fromEntries(new FormData(event.currentTarget)); setBusy(true); setError('');
     try {
       const { data } = await portalApi.post(challengeId ? '/auth/challenge/complete' : '/auth/challenge',
-        challengeId ? { challengeId, code: form.code, newPin: form.newPin } : { tenantName: form.tenantName, accountNumber: form.accountNumber });
+        challengeId ? { challengeId, code: form.code, newPin: form.newPin } : { tenantName: form.workspaceName, accountNumber: form.billingAccount });
       if (data?.ok!==true || (!challengeId && !/^[a-f0-9]{48}$/.test(String(data.challengeId)))) throw Error('Verification could not be started');
       setMessage(data.message);
       if (challengeId) setDone(true); else setChallengeId(data.challengeId);
@@ -32,10 +32,10 @@ export default function PortalSetup() {
       <p>Use a code sent to your registered phone to create or reset your PIN. If you cannot receive messages, contact your ISP.</p>
       {message && <p role="status" className="notice">{message}</p>}
       {error && <p role="alert" className="ui-field-error">{error}</p>}
-      {!done && <form onSubmit={submit} className="stacked-form">
+      {!done && <form onSubmit={submit} autoComplete="off" className="stacked-form">
         {!challengeId ? <>
-          <Field key="tenant" label="ISP workspace"><input {...field('tenantName')} required maxLength={120} autoComplete="organization" /></Field>
-          <Field key="account" label="Account number"><input {...field('accountNumber')} required maxLength={120} autoComplete="username" /></Field>
+          <Field key="tenant" label="ISP workspace"><input {...field('workspaceName')} required maxLength={120} autoComplete="off" /></Field>
+          <Field key="account" label="Account number"><input {...field('billingAccount')} required maxLength={120} autoComplete="off" /></Field>
         </> : <>
           <Field key="code" label="Verification code" hint="Enter the six-digit code. It expires after 10 minutes."><input {...field('code')} required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Field>
           <Field key="pin" label="New PIN" hint="Choose 6 to 8 digits."><input {...field('newPin')} type="password" required pattern="[0-9]{6,8}" inputMode="numeric" autoComplete="new-password" maxLength={8} /></Field>
