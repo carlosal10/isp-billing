@@ -8,7 +8,8 @@ const NocIncident = require('../models/NocIncident');
 const Payment = require('../models/Payment');
 const SupportTicket = require('../models/SupportTicket');
 const { ensureInvoiceGenerated } = require('./billingFinanceService');
-const { upsertStkCorrelation } = require('./paymentGatewayCorrelationService');
+const {startCorrelatedStk,createStkAttempt,warning}=require('./stkInitiationService');
+const {configuredMpesaCallback}=require('./paymentProviderIsolation');
 const { createSupportTicket } = require('./supportOperationsService');
 const { initiateSTKPush } = require('../utils/mpesa');
 const { normalizeMsisdn } = require('../utils/stkPush');
@@ -50,6 +51,7 @@ function serializePayment(payment) {
     _id: toId(payment._id),
     amount: Number(payment.amount || 0),
     status: payment.status || 'Pending',
+    gatewayInitiationState:payment.gatewayInitiationState||null,
     method: payment.method || null,
     phoneNumber: payment.phoneNumber || null,
     transactionId: payment.transactionId || null,
@@ -375,7 +377,8 @@ async function initiatePortalMpesaPayment(tenantId, customerId, payload = {}) {
   const msisdn = normalizeMsisdn(preferredPhone);
   if (!msisdn) throw serviceError(400, 'A valid M-Pesa phone number is required');
 
-  const payment = await Payment.create({
+  const callbackUrl=configuredMpesaCallback();
+  const {payment,created}=await createStkAttempt({
     tenantId,
     accountNumber: customer.accountNumber,
     phoneNumber: msisdn,
@@ -387,59 +390,12 @@ async function initiatePortalMpesaPayment(tenantId, customerId, payload = {}) {
     status: 'Pending',
   });
 
-  const apiBase = process.env.VITE_API_URL || '';
-  const serverBase = apiBase.replace(/\/?api\/?$/, '');
-  const callbackUrl =
-    process.env.MPESA_CALLBACK_URL ||
-    `${serverBase}/api/payment/callback/callback`;
+  if(!created)return {ok:true,paymentId:String(payment._id),invoiceId:String(payment.invoice),amount:payment.amount,phoneNumber:payment.phoneNumber,pendingReview:true,customerMessage:warning};
+  const started=await startCorrelatedStk({payment,source:'portal:/payments/mpesa/stk',callbackUrl,dispatch:()=>initiateSTKPush({
+    ispId:tenantId,amount,phone:msisdn,accountReference:customer.accountNumber,callbackURL:callbackUrl
+  })});
+  return {ok:true,paymentId:String(payment._id),invoiceId:String(freshInvoice._id),amount,phoneNumber:msisdn,...started};
 
-  const stkResponse = await initiateSTKPush({
-    ispId: tenantId,
-    amount,
-    phone: msisdn,
-    accountReference: customer.accountNumber,
-    callbackURL: callbackUrl,
-  });
-
-  const checkoutRequestId = stkResponse?.CheckoutRequestID;
-  const merchantRequestId = stkResponse?.MerchantRequestID;
-  if (checkoutRequestId || merchantRequestId) {
-    await Payment.updateOne(
-      { _id: payment._id, tenantId },
-      {
-        $set: {
-          checkoutRequestId: checkoutRequestId || undefined,
-          merchantRequestId: merchantRequestId || undefined,
-        },
-      }
-    );
-    await upsertStkCorrelation({
-      tenantId,
-      paymentId: payment._id,
-      customerId,
-      planId: freshInvoice.plan._id || freshInvoice.plan,
-      accountNumber: customer.accountNumber || null,
-      phoneNumber: msisdn,
-      amount,
-      checkoutRequestId,
-      merchantRequestId,
-      source: 'portal:/payments/mpesa/stk',
-      callbackUrl,
-    }).catch((err) => {
-      console.warn('Could not persist portal STK correlation:', err?.message || err);
-    });
-  }
-
-  return {
-    ok: true,
-    paymentId: String(payment._id),
-    invoiceId: String(freshInvoice._id),
-    amount,
-    phoneNumber: msisdn,
-    customerMessage: stkResponse?.CustomerMessage || 'STK push initiated',
-    checkoutRequestId: checkoutRequestId || null,
-    merchantRequestId: merchantRequestId || null,
-  };
 }
 
 async function updatePortalPin(tenantId, customerId, payload = {}) {

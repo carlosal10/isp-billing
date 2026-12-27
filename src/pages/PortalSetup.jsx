@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { portalApi } from '../lib/apiClient';
 import { Field } from '../components/ui/Field';
 import './Login.css';
 
 export default function PortalSetup() {
-  const [form, setForm] = useState({ tenantName: '', accountNumber: '', code: '', newPin: '' });
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{setReady(true);},[]);
   const [challengeId, setChallengeId] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const field = (name) => ({ value: form[name], onChange: e => {const value=e.target.value;setForm(previous=>({...previous,[name]:value}));} });
+  const field=name=>({name,disabled:!ready||busy});
   async function submit(event) {
-    event.preventDefault(); if(busy||done)return; setBusy(true); setError('');
+    event.preventDefault(); if(busy||done||!ready)return; const form=Object.fromEntries(new FormData(event.currentTarget)); setBusy(true); setError('');
     try {
       const { data } = await portalApi.post(challengeId ? '/auth/challenge/complete' : '/auth/challenge',
         challengeId ? { challengeId, code: form.code, newPin: form.newPin } : { tenantName: form.tenantName, accountNumber: form.accountNumber });
@@ -33,14 +34,14 @@ export default function PortalSetup() {
       {error && <p role="alert" className="ui-field-error">{error}</p>}
       {!done && <form onSubmit={submit} className="stacked-form">
         {!challengeId ? <>
-          <Field label="ISP workspace"><input {...field('tenantName')} required maxLength={120} autoComplete="organization" /></Field>
-          <Field label="Account number"><input {...field('accountNumber')} required maxLength={120} autoComplete="username" /></Field>
+          <Field key="tenant" label="ISP workspace"><input {...field('tenantName')} required maxLength={120} autoComplete="organization" /></Field>
+          <Field key="account" label="Account number"><input {...field('accountNumber')} required maxLength={120} autoComplete="username" /></Field>
         </> : <>
-          <Field label="Verification code" hint="Enter the six-digit code. It expires after 10 minutes."><input {...field('code')} required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Field>
-          <Field label="New PIN" hint="Choose 6 to 8 digits."><input {...field('newPin')} type="password" required pattern="[0-9]{6,8}" inputMode="numeric" autoComplete="new-password" maxLength={8} /></Field>
+          <Field key="code" label="Verification code" hint="Enter the six-digit code. It expires after 10 minutes."><input {...field('code')} required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Field>
+          <Field key="pin" label="New PIN" hint="Choose 6 to 8 digits."><input {...field('newPin')} type="password" required pattern="[0-9]{6,8}" inputMode="numeric" autoComplete="new-password" maxLength={8} /></Field>
         </>}
-        <div className="form-actions"><button type="submit" disabled={busy}>{busy ? 'Please wait…' : challengeId ? 'Verify and save PIN' : 'Send verification code'}</button>
-          {challengeId && <button type="button" className="secondary" onClick={() => { setChallengeId(''); setMessage(''); setError(''); setForm(previous=>({...previous,code:'',newPin:''})); }}>Start again</button>}</div>
+        <div className="form-actions"><button type="submit" disabled={!ready||busy}>{busy ? 'Please wait…' : challengeId ? 'Verify and save PIN' : 'Send verification code'}</button>
+          {challengeId && <button type="button" className="secondary" disabled={busy} onClick={() => { setChallengeId(''); setMessage(''); setError(''); }}>Start again</button>}</div>
       </form>}
       {done && <Link className="btn" to="/login?mode=customer">Sign in to your account</Link>}
     </section>

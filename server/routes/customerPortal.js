@@ -69,7 +69,7 @@ router.get('/payments/:id/status', async (req, res) => {
 router.post('/payments/mpesa/stk', paymentInitiationLimiter, async (req, res) => {
   try {
     const result = await initiatePortalMpesaPayment(req.tenantId, req.portalCustomerId, req.body || {});
-    return res.status(201).json(result);
+    return res.status(result.pendingReview?202:201).json(result);
   } catch (err) {
     console.error('portal mpesa stk error:', err);
     return res.status(err?.statusCode || 500).json({

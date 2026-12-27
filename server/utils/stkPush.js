@@ -55,14 +55,7 @@ function generatePassword(shortcode, passkey, timestamp) {
 }
 
 /** Normalize to 2547XXXXXXXX; reject anything else */
-function normalizeMsisdn(input) {
-  if (!input) return null;
-  let s = String(input).replace(/\D/g, '');
-  // Accept +2547XXXXXXXX, 2547XXXXXXXX, 07XXXXXXXX, 7XXXXXXXX
-  if (/^0?7\d{8}$/.test(s)) s = `254${s.slice(-9)}`;
-  if (s.startsWith('254') && s.length === 12 && /^2547\d{8}$/.test(s)) return s;
-  return null;
-}
+const {normalizeKenyanMobile: normalizeMsisdn}=require('./kenyanMobile');
 
 /** Small safe string limits to avoid Daraja 400s */
 function safeRef(x) {
@@ -119,7 +112,7 @@ async function sendSTKPush({
   // ---- validate inputs up front ----
   const msisdn = normalizeMsisdn(phone);
   if (!msisdn) {
-    const err = new Error('Invalid phone. Use 2547XXXXXXXX format.');
+    const err = new Error('Invalid phone. Use a valid Kenyan mobile number format.');
     err.code = 'BAD_MSISDN';
     throw err;
   }

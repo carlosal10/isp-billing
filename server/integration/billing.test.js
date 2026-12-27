@@ -150,22 +150,28 @@ test('correlated M-Pesa callback settles once, quarantines amount mismatch and i
   const { upsertStkCorrelation } = require('../services/paymentGatewayCorrelationService');
   const { processGatewayEvent } = require('../services/paymentGatewayProcessingService');
   const payment = await Payment.create({ tenantId: f.tenantId, customer: f.customer._id, plan: f.plan._id, invoice: f.invoice._id,
-    accountNumber: f.customer.accountNumber, amount: 2500, method: 'mpesa', checkoutRequestId: 'checkout-fixture', phoneNumber: '254712345678' });
-  await upsertStkCorrelation({ tenantId: f.tenantId, paymentId: payment._id, checkoutRequestId: 'checkout-fixture', amount: 2500 });
-  async function event(key, amount, ResultCode = 0) {
+    accountNumber: f.customer.accountNumber, amount: 2500, method: 'mpesa', checkoutRequestId: 'checkout-fixture', merchantRequestId:'merchant-fixture', phoneNumber: '254712345678' });
+  await upsertStkCorrelation({ tenantId: f.tenantId, paymentId: payment._id, checkoutRequestId: 'checkout-fixture', merchantRequestId:'merchant-fixture', amount: 2500 });
+  async function event(key, amount, ResultCode = 0, phone='254712345678',receipt='MPESA-FIXTURE',date='20991231000000') {
     return Events.create({ provider: 'mpesa', kind: 'stk-callback', dedupeKey: key, payload: { Body: { stkCallback: {
-      CheckoutRequestID: 'checkout-fixture', ResultCode, CallbackMetadata: { Item: [
-        { Name: 'MpesaReceiptNumber', Value: 'MPESA-FIXTURE' }, { Name: 'Amount', Value: amount }, { Name: 'PhoneNumber', Value: '254712345678' },
+      CheckoutRequestID: 'checkout-fixture', MerchantRequestID:'merchant-fixture', ResultCode, CallbackMetadata: { Item: [
+        { Name: 'MpesaReceiptNumber', Value: receipt }, { Name: 'Amount', Value: amount }, { Name: 'PhoneNumber', Value: phone }, {Name:'TransactionDate',Value:date},
       ] },
     } } } });
   }
   const mismatch = await event('mpesa-mismatch', 2499); await processGatewayEvent(mismatch,{verifyStk:async()=>true});
   assert.equal((await Events.findById(mismatch._id)).eventStatus, 'rejected');
   assert.equal((await Payment.findById(payment._id)).status, 'Pending');
+  const wrongPhone=await event('mpesa-wrong-phone',2500,0,'254712345679');await processGatewayEvent(wrongPhone,{verifyStk:async()=>true});
+  assert.equal((await Events.findById(wrongPhone._id)).eventStatus,'rejected');
   const success = await event('mpesa-success', 2500);
   await Promise.all([1, 2, 3].map(() => processGatewayEvent(success,{verifyStk:async()=>true})));
   assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 0);
   assert.equal(await Allocation.countDocuments({ payment: payment._id, status: 'applied' }), 1);
+  const settled=await Payment.findById(payment._id);assert(settled.validatedAt.getUTCFullYear()<2099);
+  const conflicting=await event('mpesa-conflicting-receipt',2500,0,'254712345678','DIFFERENT-RECEIPT');await processGatewayEvent(conflicting,{verifyStk:async()=>true});
+  assert.equal((await Events.findById(conflicting._id)).eventStatus,'rejected');
+  assert.equal((await Payment.findById(payment._id)).transactionId,'MPESA-FIXTURE');
   await processGatewayEvent(await event('mpesa-late-failure', 2500, 1032),{verifyStk:async()=>true});
   assert.equal((await Payment.findById(payment._id)).status, 'Success');
 });
@@ -189,4 +195,34 @@ test('C2B receipt survives a failed first attempt and duplicate event IDs withou
   await processGatewayEvent(duplicate,{verifyC2b:async()=>true});
   assert.equal(await Ledger.countDocuments({ payment: payment._id }), before);
   assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 0);
+});
+
+test('STK correlation cannot be reassigned across workspaces or resolved from mismatched provider IDs',async()=>{
+ const {upsertStkCorrelation,findStkCorrelation}=require('../services/paymentGatewayCorrelationService');
+ const first=await fixture(),secondTenant=data.tenants[1]._id;
+ const p=await Payment.create({tenantId:first.tenantId,customer:first.customer._id,plan:first.plan._id,accountNumber:first.customer.accountNumber,amount:2500,method:'mpesa'});
+ const p2=await Payment.create({tenantId:secondTenant,customer:data.customers[1]._id,plan:data.plans[1]._id,accountNumber:data.customers[1].accountNumber,amount:2500,method:'mpesa'});
+ const base={tenantId:first.tenantId,paymentId:p._id,checkoutRequestId:'immutable-checkout-fixture',merchantRequestId:'immutable-merchant-fixture',amount:2500};
+ const a=await upsertStkCorrelation(base);const repeat=await upsertStkCorrelation(base);
+ assert.equal(String(a._id),String(repeat._id));
+ await assert.rejects(upsertStkCorrelation({...base,tenantId:secondTenant,paymentId:p2._id}),err=>err.code===11000);
+ assert.equal(String((await findStkCorrelation(base)).tenantId),String(first.tenantId));
+ assert.equal(await findStkCorrelation({...base,merchantRequestId:'different'}),null);
+});
+
+test('concurrent STK preparation reuses one pending payment and persists acceptance atomically',async()=>{
+ const {createStkAttempt,startCorrelatedStk}=require('../services/stkInitiationService');
+ const {findStkCorrelation}=require('../services/paymentGatewayCorrelationService');
+ const f=await fixture(),fields={tenantId:f.tenantId,customer:f.customer._id,plan:f.plan._id,invoice:f.invoice._id,amount:2500,phoneNumber:'254112345678',accountNumber:f.customer.accountNumber};
+ const starts=await Promise.all([createStkAttempt(fields),createStkAttempt(fields),createStkAttempt(fields)]);
+ assert.equal(starts.filter(x=>x.created).length,1);
+ assert.equal(new Set(starts.map(x=>String(x.payment._id))).size,1);
+ let calls=0;
+ const payment=starts[0].payment;
+ const result=await startCorrelatedStk({payment,source:'integration-fixture',callbackUrl:'https://example.test/api/payment/callback',dispatch:async()=>{calls++;return {ResponseCode:0,CheckoutRequestID:'atomic-checkout-fixture',MerchantRequestID:'atomic-merchant-fixture'};}});
+ assert.equal(result.accepted,true);assert.equal(calls,1);
+ const stored=await Payment.findById(payment._id);
+ assert.equal(stored.gatewayInitiationState,'accepted');
+ assert.equal(String((await findStkCorrelation(result)).paymentId),String(payment._id));
+ assert.equal((await createStkAttempt(fields)).created,false);
 });

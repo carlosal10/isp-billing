@@ -1578,7 +1578,8 @@ paths:
       security:
         - bearerAuth: []
       responses:
-        '201': { description: Created }
+        '201': { description: Provider acknowledgement and correlation persisted }
+        '202': { description: Pending existing or unconfirmed attempt; do not dispatch again }
         '400': { description: Invalid phone or invoice request }
         '401': { description: Invalid or expired token }
         '404': { description: Invoice not found }
@@ -1634,7 +1635,8 @@ paths:
     post:
       summary: Public STK paylink starter
       responses:
-        '200': { description: OK }
+        '200': { description: Provider acknowledgement and correlation persisted }
+        '202': { description: Pending existing or unconfirmed attempt; do not dispatch again }
   /customers:
     get:
       summary: List tenant customer identity and billing records

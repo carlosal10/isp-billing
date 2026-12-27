@@ -4,19 +4,13 @@ const { getPayInfo, verifyPayToken } = require('../utils/paylink');
 const Payment = require('../models/Payment');
 const { sendSTKPush } = require('../utils/stkPush');
 const PaymentConfig = require('../models/PaymentConfig');
-const { upsertStkCorrelation } = require('../services/paymentGatewayCorrelationService');
+const {startCorrelatedStk,createStkAttempt,warning}=require('../services/stkInitiationService');
 const { ensureCollectableInvoiceForPaymentStart } = require('../services/billingFinanceService');
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
 const { decryptPaymentConfig } = require('../security/fieldEncryption');
 const { resolveTenantMpesa,configuredMpesaCallback }=require('../services/paymentProviderIsolation');
 
-function normalizePhone(msisdn) {
-  let s = String(msisdn).replace(/\D/g, '');
-  // Accept 07XXXXXXXX, 7XXXXXXXX, or 2547XXXXXXXX -> normalize to 2547XXXXXXXX
-  if (/^0?7\d{8}$/.test(s)) s = `254${s.slice(-9)}`;
-  if (!/^2547\d{8}$/.test(s)) return null;
-  return s;
-}
+const {normalizeKenyanMobile: normalizePhone}=require('../utils/kenyanMobile');
 
 function shortRef(x) {
   return (x || 'PAY').toString().replace(/[^A-Za-z0-9\-_. ]/g, '').slice(0, 12);
@@ -97,14 +91,15 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       customerId,
       planId,
       issueDate: new Date(),
-    }).catch(() => null);
+    });
+    if(!invoice)return res.status(409).json({error:'A collectable invoice is required'});
 
     // 3) Normalize + validate MSISDN
     const msisdn = normalizePhone(phone);
-    if (!msisdn) return res.status(400).json({ error: 'Invalid phone. Use 2547XXXXXXXX' });
+    if (!msisdn) return res.status(400).json({ error: 'Invalid phone. Use a valid Kenyan mobile number' });
 
     // 4) Create pending payment
-    const payment = await Payment.create({
+    const {payment,created}=await createStkAttempt({
       tenantId,
       accountNumber: info.customer?.accountNumber || 'N/A',
       phoneNumber: msisdn,
@@ -127,61 +122,13 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       : 'CustomerPayBillOnline';
 
     // 7) Fire STK
-    const resp = await sendSTKPush({
-      phone: msisdn,
-      amount,
-      shortcode,
-      passkey,
-      consumerKey,
-      consumerSecret,
-      environment,       // NEW
-      transactionType,   // NEW
-      transactionId: String(payment._id),
-      callbackUrl,
-      accountReference: shortRef(info.customer?.accountNumber || 'Hotspot'),
-      transactionDesc: 'Subscription Payment',
-    });
+    if(!created)return res.status(202).json({ok:true,paymentId:payment._id,pendingReview:true,customerMessage:warning});
+    const started=await startCorrelatedStk({payment,source:'paylink:/stk',callbackUrl,dispatch:()=>sendSTKPush({
+      phone:msisdn,amount,shortcode,passkey,consumerKey,consumerSecret,environment,transactionType,
+      transactionId:String(payment._id),callbackUrl,accountReference:shortRef(info.customer?.accountNumber||'Hotspot'),transactionDesc:'Subscription Payment'
+    })});
+    res.status(started.accepted?200:202).json({ok:true,paymentId:payment._id,...started});
 
-    console.log('[paylink:/stk] STK response', {
-      requestId: req.id || null,
-      ResponseCode: resp?.ResponseCode,
-    });
-
-    // Persist Daraja correlation ids so callback can match this payment
-    try {
-      const checkoutRequestId = resp?.CheckoutRequestID;
-      const merchantRequestId = resp?.MerchantRequestID;
-      if (checkoutRequestId || merchantRequestId) {
-        await Payment.updateOne(
-          { _id: payment._id },
-          { $set: { checkoutRequestId: checkoutRequestId || undefined, merchantRequestId: merchantRequestId || undefined } }
-        );
-        await upsertStkCorrelation({
-          tenantId,
-          paymentId: payment._id,
-          customerId,
-          planId,
-          accountNumber: info.customer?.accountNumber || null,
-          phoneNumber: msisdn,
-          amount,
-          checkoutRequestId,
-          merchantRequestId,
-          source: 'paylink:/stk',
-          callbackUrl,
-        }).catch((correlationError) => {
-          console.warn('Could not persist STK correlation:', correlationError?.message || correlationError);
-        });
-        console.log('[paylink:/stk] saved STK ids to payment', {
-          requestId: req.id || null,
-          hasCheckoutRequestId: Boolean(checkoutRequestId),
-          hasMerchantRequestId: Boolean(merchantRequestId),
-        });
-      }
-    } catch (e) {
-      console.warn('Could not persist STK ids to payment:', e?.message || e);
-    }
-
-    res.json({ ok: true, paymentId: payment._id, stk: resp });
   } catch (e) {
     console.error('paylink stk error',{requestId:req.id||null,providerStatus:e?.darajaStatus||e?.response?.status||null});
     res.status(500).json({error:'Failed to trigger STK push'});

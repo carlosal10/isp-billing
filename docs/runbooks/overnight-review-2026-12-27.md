@@ -226,3 +226,42 @@ live wg-easy namespace; users must verify it in an authorized lab before
 production. All eight focused managed-relay tests and 13 Python tests pass.
 The new database and browser checks will be verified by CI, not claimed
 from static inspection. Existing working service remains untouched.
+
+## 03:30 EAT continuation: payment initiation and callback safety
+
+[CI run 85](https://github.com/carlosal10/isp-billing/actions/runs/52031566297)
+on commit `a5902a1` passed 277/277 backend unit tests, 46/46 database
+integration tests (including the real Mongo concurrent two-tenant allocation
+and portal cooldown/phone-change tests), 13 Python tests, and isolated
+backup/restore. Frontend 66 unit tests and build passed. Browser run again
+had 14 clean passes plus one retry; the new diagnostic located the failure
+before submission: the workspace input became empty. Portal setup now
+uses native form values, stable keyed fields and an explicit ready state,
+instead of controlled state that can overwrite early input.
+
+M-Pesa hardening in this continuation:
+- All STK paths normalize both 01xx and 07xx Kenyan mobile numbers. An
+  immutable provider-correlation pair cannot be reassigned to another
+  tenant/payment. Successful STK query results are accepted only for both
+  matching stored provider IDs; callback amount/currency/phone and receipt
+  consistency are checked. A claimed callback timestamp cannot extend
+  service; the first independently confirmed processing time is preserved.
+- A Mongo transaction serializes new STK preparation by workspace,
+  customer and plan. Concurrent requests reuse an existing Pending payment
+  instead of sending multiple payment prompts. Both provider request IDs
+  are persisted with the immutable correlation in a second transaction.
+  Provider timeout/ambiguous response or persistence failure returns a
+  pending-review warning, not a false success or an automatic retry. A
+  pending attempt requires reconciliation; legacy pending attempts may
+  need review before the next launch. The accepted query proves checkout
+  success, not the claimed receipt identity; provider receipt/statement
+  verification and production sandbox acceptance remain release gates.
+- No actual payment was made. New focused tests validate provider response
+  handling, Kenyan mobile normalization and previously tested isolation
+  (14 passed locally); real Mongo CI covers concurrent preparation,
+  immutable cross-workspace correlation, amount/phone mismatch, forged
+  time and conflicting receipt. Frontend 66 tests and production build
+  passed locally. Full normal-runner CI is required before deployment.
+
+No credentials, money movements, live jobs or real router configuration
+were touched. These are code-only changes on the overnight feature branch.

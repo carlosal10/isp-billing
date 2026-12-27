@@ -33,14 +33,7 @@ function parseMpesaTimestamp(ts) {
 
 const { resolveMpesaShortcode: resolveMpesaConfig } = require('../services/mpesaConfigurationService');
 
-function normalizeMsisdn(msisdn) {
-  if (!msisdn) return null;
-  const raw = String(msisdn).replace(/\D/g, '');
-  if (/^0?7\d{8}$/.test(raw)) return `254${raw.slice(-9)}`;
-  if (/^2547\d{8}$/.test(raw)) return raw;
-  if (/^\+?2547\d{8}$/.test(raw)) return raw.replace('+', '');
-  return null;
-}
+const {normalizeKenyanMobile: normalizeMsisdn}=require('../utils/kenyanMobile');
 
 function createStatusError(statusCode, message) {
   const err = new Error(message);
@@ -160,7 +153,8 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
     );
   }
 
-  const resultCode = Number(stkCallback.ResultCode);
+  const rawResult=stkCallback.ResultCode;
+  const resultCode=typeof rawResult==='number'||(typeof rawResult==='string'&&/^\d+$/.test(rawResult.trim()))?Number(rawResult):NaN;
   const resultDesc = stkCallback.ResultDesc || null;
   const callbackMetadata = Array.isArray(stkCallback.CallbackMetadata?.Item)
     ? stkCallback.CallbackMetadata.Item
@@ -168,7 +162,6 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
   const mpesaReceipt = callbackMetadata.find((item) => item?.Name === 'MpesaReceiptNumber')?.Value;
   const amount = callbackMetadata.find((item) => item?.Name === 'Amount')?.Value;
   const phone = callbackMetadata.find((item) => item?.Name === 'PhoneNumber')?.Value;
-  const transactionDate = callbackMetadata.find((item) => item?.Name === 'TransactionDate')?.Value;
   const checkoutRequestId = stkCallback.CheckoutRequestID;
   const merchantRequestId = stkCallback.MerchantRequestID;
   const correlation = await findStkCorrelation({
@@ -182,11 +175,7 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
     options.tenantId || gatewayEvent.tenantId || correlation?.tenantId || ''
   ).trim() || null;
   const touchCorrelation = async () => {
-    await markStkCorrelationCallback({
-      correlationId: correlation?._id || null,
-      checkoutRequestId,
-      merchantRequestId,
-    }).catch(() => null);
+    if(correlation?._id)await markStkCorrelationCallback({correlationId:correlation._id}).catch(()=>null);
   };
 
   const eventPatch = buildEventPatch(gatewayEvent, {
@@ -202,6 +191,7 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
     resultDesc: resultDesc || gatewayEvent.resultDesc || null,
   });
 
+  if(correlation?.tenantId&&String(correlation.tenantId)!==trustedTenantId)return finalizeGatewayEvent(gatewayEvent._id,buildEventPatch(eventPatch,{eventStatus:'rejected',processingError:'Provider correlation is owned by another workspace'}));
   let payment = null;
   let matchedBy = null;
   if (options.overridePaymentId) {
@@ -275,8 +265,7 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
     const trustedCheckout = payment.checkoutRequestId || correlation?.checkoutRequestId;
     const trustedMerchant = payment.merchantRequestId || correlation?.merchantRequestId;
     let verified=false;
-    if (trustedCheckout && String(trustedCheckout)===String(checkoutRequestId||'') &&
-      (!trustedMerchant||String(trustedMerchant)===String(merchantRequestId||''))) {
+    if (Number.isInteger(resultCode)&&trustedCheckout&&trustedMerchant&&String(trustedCheckout)===String(checkoutRequestId||'')&&String(trustedMerchant)===String(merchantRequestId||'')) {
       try {
         const verifier=options.verifyStk || require('./mpesaProviderVerification').verifyStkResult;
         verified=await verifier({tenantId:payment.tenantId,checkoutRequestId:trustedCheckout,merchantRequestId:trustedMerchant,resultCode});
@@ -291,15 +280,21 @@ async function processStkGatewayEvent(gatewayEvent, options = {}) {
   if (!payment.merchantRequestId && merchantRequestId) payment.merchantRequestId = merchantRequestId;
 
   if (resultCode === 0) {
-    if (!mpesaReceipt || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Number(amount) !== Number(payment.amount) || payment.currency !== 'KES') {
+    if (typeof mpesaReceipt!=='string'||!/^[-A-Za-z0-9]{1,64}$/.test(mpesaReceipt) || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Number(amount) !== Number(payment.amount) || payment.currency !== 'KES') {
       return finalizeGatewayEvent(gatewayEvent._id, buildEventPatch(eventPatch, { eventStatus: 'rejected', tenantId: payment.tenantId, paymentId: payment._id, processingError: 'Receipt amount or currency does not match the payment' }));
     }
-    const paidAt = parseMpesaTimestamp(transactionDate) || new Date();
+    const trustedPhone=normalizeMsisdn(payment.phoneNumber||correlation?.phoneNumber);
+    if(!trustedPhone||normalizeMsisdn(phone)!==trustedPhone||(payment.transactionId&&String(payment.transactionId)!==String(mpesaReceipt))){
+      return finalizeGatewayEvent(gatewayEvent._id,buildEventPatch(eventPatch,{eventStatus:'rejected',tenantId:payment.tenantId,paymentId:payment._id,processingError:'Callback phone or receipt conflicts with the original payment'}));
+    }
+    // The authenticated provider query confirms settlement, not the callback
+    // timestamp. Preserve an earlier verified settlement time on retries.
+    const paidAt = ['Success','Validated'].includes(payment.status)&&payment.validatedAt?payment.validatedAt:new Date();
     if (['Refunded', 'Reversed', 'Chargeback'].includes(payment.status)) throw createStatusError(409, 'Reversed payment cannot be settled');
     payment.status = 'Success';
     if (mpesaReceipt) payment.transactionId = mpesaReceipt;
     if (amount) payment.amount = Number(amount);
-    if (phone) payment.phoneNumber = String(phone);
+    payment.phoneNumber=trustedPhone;
     payment.validatedAt = paidAt;
     payment.validatedBy = 'mpesa-stk';
     payment.expiryDate = payment.expiryDate ||

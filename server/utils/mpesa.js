@@ -44,14 +44,7 @@ function genPassword(shortcode, passkey, ts) {
   return Buffer.from(`${shortcode}${passkey}${ts}`).toString('base64');
 }
 
-function normalizeMsisdn(input) {
-  if (!input) return null;
-  let s = String(input).replace(/\D/g, '');
-  // Accept 07XXXXXXXX, 7XXXXXXXX, +2547XXXXXXXX, 2547XXXXXXXX
-  if (/^0?7\d{8}$/.test(s)) s = `254${s.slice(-9)}`;
-  if (/^2547\d{8}$/.test(s)) return s;
-  return null;
-}
+const {normalizeKenyanMobile: normalizeMsisdn}=require('./kenyanMobile');
 
 function safeRef(x)  { return String(x || 'PAY').replace(/[^A-Za-z0-9._\- ]/g, '').slice(0, 12); }
 function safeDesc(x) { return String(x || 'Payment').replace(/[^A-Za-z0-9._\- ]/g, '').slice(0, 20); }
@@ -88,7 +81,7 @@ async function initiateSTKPush({ ispId, amount, phone, accountReference, callbac
   callbackURL=configuredMpesaCallback();
 
   const msisdn = normalizeMsisdn(phone);
-  if (!msisdn) throw new Error('Invalid phone. Use 2547XXXXXXXX');
+  if (!msisdn) throw new Error('Invalid phone. Use a valid Kenyan mobile number');
 
   const amt = Math.round(Number(amount));
   if (!(amt >= 1)) throw new Error('Invalid amount. Must be >= 1');

@@ -31,10 +31,11 @@ function formatDate(d) {
 // Normalize Kenyan mobile to 2547XXXXXXXX (M-Pesa friendly)
 function normalizeMsisdn(input) {
   if (!input) return "";
-  let v = String(input).replace(/\D/g, "");
+  if(!/^\+?[\d -]+$/.test(String(input).trim()))return "";
+  let v = String(input).replace(/[ +\-]/g, "");
   if (v.startsWith("0")) v = v.slice(1);
   if (v.startsWith("254")) v = v.slice(3);
-  if (v.startsWith("7") && v.length === 9) return `254${v}`;
+  if (/^[17]\d{8}$/.test(v)) return `254${v}`;
   return "";
 }
 
@@ -67,7 +68,7 @@ export default function PayLink() {
         setPhone((prev) => prev || suggested);
       }
     } catch (e) {
-      setError(e?.response?.data?.message || e?.message || "Failed to load");
+      setError(e?.response?.data?.error || e?.response?.data?.message || e?.message || "Failed to load");
     } finally {
       setLoading(false);
     }
@@ -83,7 +84,7 @@ export default function PayLink() {
   }, [token, fetchInfo]);
 
   const msisdn = normalizeMsisdn(phone);
-  const canPay = Boolean(plan?.price) && Boolean(msisdn) && !sending;
+  const canPay = Boolean(plan?.price) && Boolean(msisdn) && !sending && !["Pending","Success","Validated"].includes(status);
 
   async function pay() {
     if (!token || !msisdn) return;
@@ -93,10 +94,11 @@ export default function PayLink() {
     try {
       const resp = await api.post("/paylink/stk", { token, phone: msisdn });
       const pid = resp?.data?.paymentId;
-      setMessage("Payment request sent. Check your phone to approve.");
+      if(pid)setStatus("Pending");
+      setMessage(resp?.data?.customerMessage || "Payment request sent. Check your phone to approve.");
       if (pid) pollStatus(pid, token);
     } catch (e) {
-      setError(e?.response?.data?.message || e?.message || "Failed to initiate payment");
+      setError(e?.response?.data?.error || e?.response?.data?.message || e?.message || "Failed to initiate payment");
     } finally {
       setSending(false);
     }
@@ -113,7 +115,7 @@ export default function PayLink() {
           params: { paymentId: pid, token: paylinkToken },
         });
         const st = res?.data?.status;
-        setStatus(st || "");
+        if(st)setStatus(st);
         if (st === "Success" || st === "Validated") {
           setMessage("Payment successful. Thank you!");
           return;
@@ -125,7 +127,7 @@ export default function PayLink() {
       } catch {}
       await delay(3000);
     }
-    setMessage((m) => m || "Still processing. You will be notified once confirmed.");
+    setMessage("Still processing. Check with your ISP before trying again.");
   }, []);
 
   function handleKey(e) {

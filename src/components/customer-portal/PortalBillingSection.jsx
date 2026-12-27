@@ -65,7 +65,7 @@ export function PortalBillingSection({
           <button
             type="submit"
             className="primary"
-            disabled={busyAction === "payment:stk" || payableInvoices.length === 0}
+            disabled={busyAction === "payment:stk" || payableInvoices.length === 0 || (pendingPayment?.status === "Pending" && String(pendingPayment.invoiceId)===String(paymentForm.invoiceId))}
           >
             {busyAction === "payment:stk" ? "Sending STK..." : "Pay With M-Pesa"}
           </button>

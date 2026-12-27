@@ -28,7 +28,7 @@ const {
   ensureCollectableInvoiceForPaymentStart,
   reversePaymentStatus,
 } = require('../services/billingFinanceService');
-const { upsertStkCorrelation } = require('../services/paymentGatewayCorrelationService');
+const {startCorrelatedStk,createStkAttempt,warning}=require('../services/stkInitiationService');
 const { initiateSTKPush } = require('../utils/mpesa');
 const { normalizeMsisdn } = require('../utils/stkPush');
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
@@ -82,7 +82,8 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       customerId: customer._id,
       planId: plan._id,
       issueDate: new Date(),
-    }).catch(() => null);
+    });
+    if(!invoice)return res.status(409).json({error:'A collectable invoice is required'});
 
     const msisdn = normalizeMsisdn(phone);
     if(!msisdn)return res.status(400).json({error:'Invalid phone'});
@@ -92,7 +93,7 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       const stored=await require('../services/mpesaConfigurationService').getMpesaConfig(req.tenantId);
       resolveTenantMpesa(require('../security/fieldEncryption').decryptPaymentConfig(stored?.toObject()));
     }catch{return res.status(400).json({error:'Workspace M-Pesa configuration unavailable'});}
-    const payment = await Payment.create({
+    const {payment,created}=await createStkAttempt({
       tenantId: req.tenantId,
       accountNumber: customer.accountNumber,
       phoneNumber: msisdn || phone,
@@ -104,51 +105,12 @@ router.post('/stk', paymentInitiationLimiter, async (req, res) => {
       status: 'Pending',
     });
 
-    const stkResponse = await initiateSTKPush({
-      ispId: req.tenantId,
-      amount,
-      phone: msisdn || phone,
-      accountReference: customer.accountNumber,
-      callbackURL: cbUrl,
-    });
+    if(!created)return res.status(202).json({ok:true,paymentId:payment._id,pendingReview:true,message:warning,customerMessage:warning});
+    const started=await startCorrelatedStk({payment,source:'payments:/stk',callbackUrl:cbUrl,dispatch:()=>initiateSTKPush({
+      ispId:req.tenantId,amount,phone:msisdn,accountReference:customer.accountNumber,callbackURL:cbUrl
+    })});
+    return res.status(started.accepted?200:202).json({ok:true,paymentId:payment._id,message:started.customerMessage,...started});
 
-    console.log('[payments:/stk] gateway response', {requestId:req.id||null,accepted:stkResponse?.ResponseCode==='0'});
-
-    try {
-      const checkoutRequestId = stkResponse?.CheckoutRequestID;
-      const merchantRequestId = stkResponse?.MerchantRequestID;
-      if (checkoutRequestId || merchantRequestId) {
-        await Payment.updateOne(
-          { _id: payment._id },
-          {
-            $set: {
-              checkoutRequestId: checkoutRequestId || undefined,
-              merchantRequestId: merchantRequestId || undefined,
-            },
-          }
-        );
-        await upsertStkCorrelation({
-          tenantId: req.tenantId,
-          paymentId: payment._id,
-          customerId: customer._id,
-          planId: plan._id,
-          accountNumber: customer.accountNumber || null,
-          phoneNumber: msisdn || phone || null,
-          amount: Number(amount),
-          checkoutRequestId,
-          merchantRequestId,
-          source: 'payments:/stk',
-          callbackUrl: cbUrl,
-        }).catch((correlationError) => {
-          console.warn('Could not persist STK correlation:', correlationError?.message || correlationError);
-        });
-        console.log('[payments:/stk] correlation saved',{requestId:req.id||null});
-      }
-    } catch (e) {
-      console.warn('Could not persist STK ids to payment:', e?.message || e);
-    }
-
-    return res.json({ message: 'STK Push initiated', paymentId: payment._id, stkResponse });
   } catch (err) {
     console.error('stk error:', {requestId:req.id||null,providerStatus:err?.darajaStatus||err?.response?.status||null});
     return res.status(500).json({ error: 'STK Push failed' });

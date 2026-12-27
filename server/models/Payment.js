@@ -77,6 +77,7 @@ const PaymentSchema = new mongoose.Schema(
   // Gateway correlation (e.g., M-Pesa STK ids)
   merchantRequestId: { type: String, trim: true },
   checkoutRequestId: { type: String, trim: true },
+  gatewayInitiationState: {type:String,enum:['accepted','pending-review'],default:null},
 
     // Entitlement
     expiryDate: { type: Date, index: true },

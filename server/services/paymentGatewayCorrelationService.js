@@ -34,38 +34,21 @@ async function upsertStkCorrelation({
     callbackUrl: callbackUrl || null,
   };
 
-  const selector = checkoutRequestId
-    ? { provider: 'mpesa', checkoutRequestId }
-    : { provider: 'mpesa', merchantRequestId };
+  // Never reassign a provider-issued correlation to a different payment,
+  // customer or tenant. Both unique indexes arbitrate concurrent inserts.
+  const selector = {provider:'mpesa',tenantId,paymentId,checkoutRequestId:checkoutRequestId||null,merchantRequestId:merchantRequestId||null};
+  try{return await PaymentGatewayCorrelation.findOneAndUpdate(selector,{$setOnInsert:base},
+    {returnDocument:'after',upsert:true,setDefaultsOnInsert:true});}
+  catch(err){if(err?.code!==11000)throw err;const same=await PaymentGatewayCorrelation.findOne(selector);if(same)return same;throw err;}
 
-  return PaymentGatewayCorrelation.findOneAndUpdate(
-    selector,
-    {
-      $set: base,
-    },
-    {
-      new: true,
-      upsert: true,
-      setDefaultsOnInsert: true,
-    }
-  );
 }
 
 async function findStkCorrelation({ checkoutRequestId = null, merchantRequestId = null }) {
-  if (checkoutRequestId) {
-    const byCheckout = await PaymentGatewayCorrelation.findOne({
-      provider: 'mpesa',
-      checkoutRequestId,
-    }).lean();
-    if (byCheckout) return byCheckout;
-  }
-
-  if (merchantRequestId) {
-    return PaymentGatewayCorrelation.findOne({
-      provider: 'mpesa',
-      merchantRequestId,
-    }).lean();
-  }
+  // A pair is resolved only if BOTH provider identifiers match the same
+  // stored record; never fall through to a different merchant binding.
+  if(checkoutRequestId&&merchantRequestId)return PaymentGatewayCorrelation.findOne({provider:'mpesa',checkoutRequestId,merchantRequestId}).lean();
+  if(checkoutRequestId)return PaymentGatewayCorrelation.findOne({provider:'mpesa',checkoutRequestId}).lean();
+  if(merchantRequestId)return PaymentGatewayCorrelation.findOne({provider:'mpesa',merchantRequestId}).lean();
 
   return null;
 }
