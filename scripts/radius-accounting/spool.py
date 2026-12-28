@@ -230,7 +230,7 @@ def worker(config_path):
             print(json.dumps(status(con)),flush=True)
             report_at=time.time()+60
 
-def setup_receiver(config_path):
+def setup_receiver(config_path,debug=False):
     bind,peers,clients=receiver_config(read_json(config_path))
     account=prepare_directory()
     path='/run/swiftbridge-accounting'
@@ -281,13 +281,13 @@ server swiftbridge_accounting {{
 }}
 """)
     # Validate before listening; no auth listener or public network socket.
-    os.execv('/usr/sbin/freeradius',['freeradius','-f','-l','stdout'])
+    os.execv('/usr/sbin/freeradius',['freeradius','-X'] if debug else ['freeradius','-f','-l','stdout'])
 
 def main():
     os.umask(0o077)
     mode=sys.argv[1]
     if mode=='receiver':
-        setup_receiver(sys.argv[2])
+        setup_receiver(sys.argv[2],sys.argv[3:]==['--synthetic-debug'])
     elif mode=='worker':
         worker(sys.argv[2])
     elif mode=='enqueue':
@@ -304,7 +304,7 @@ def main():
 if __name__=='__main__':
     try:
         main()
-    except Exception:
+    except Exception as error:
         # Never log an API key, RADIUS shared secret, username, or attributes.
-        print('swiftbridge accounting operation failed',file=sys.stderr,flush=True)
+        print('swiftbridge accounting operation failed: '+type(error).__name__,file=sys.stderr,flush=True)
         sys.exit(2)

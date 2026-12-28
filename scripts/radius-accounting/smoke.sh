@@ -5,7 +5,7 @@ tmp="$(mktemp -d)"
 name="swiftbridge-radius-ci-$$"
 image="swiftbridge-radius-ci:local"
 vol="swiftbridge-radius-ci-$$"
-cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$vol" >/dev/null 2>&1 || true; rm -rf "$tmp"; }
+cleanup(){ rc=$?; if ((rc != 0)); then docker logs "$name" 2>&1 || true; fi; docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$vol" >/dev/null 2>&1 || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 secret="$(python3 -c 'import secrets;print(secrets.token_hex(24))')"
 python3 - "$tmp/receiver.json" "$secret" <<'PY'
@@ -16,7 +16,7 @@ PY
 chmod 600 "$tmp/receiver.json"
 docker build -t "$image" .
 docker volume create "$vol" >/dev/null
-docker run -d --network none --name "$name" -v "$tmp/receiver.json:/config/receiver.json:ro" -v "$vol:/var/lib/swiftbridge-accounting" "$image" receiver /config/receiver.json >/dev/null
+docker run -d --network none --name "$name" -v "$tmp/receiver.json:/config/receiver.json:ro" -v "$vol:/var/lib/swiftbridge-accounting" "$image" receiver /config/receiver.json --synthetic-debug >/dev/null
 for i in $(seq 1 20); do
   if docker logs "$name" 2>&1 | grep -q 'Ready to process requests'; then break; fi
   if ! docker inspect "$name" --format '{{.State.Running}}' | grep -q true; then docker logs "$name"; exit 1; fi
