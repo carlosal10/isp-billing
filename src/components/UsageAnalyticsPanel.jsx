@@ -99,7 +99,7 @@ export default function UsageAnalyticsPanel({data, period, onPeriod, loading, er
     {!loading && !error && data && <>
       <div className="usage-coverage" role="status">
         <strong>{data.scope==="router"?"Selected router":"Workspace"} · recorded only</strong>
-        <p>{earliest===null||latest===null?"Collection coverage is not available yet.":`Recorded interval ends: ${timestampLabel(earliest)} – ${timestampLabel(latest)}.`}{Number.isSafeInteger(sessionCount)&&sessionCount>=0?` Accounting sessions: ${sessionCount.toLocaleString("en-US")}.`:""}</p>
+        <p>{earliest===null||latest===null?"Collection coverage is not available yet.":`Recorded observation window: ${timestampLabel(earliest)} – ${timestampLabel(latest)}.`}{Number.isSafeInteger(sessionCount)&&sessionCount>=0?` Accounting sessions: ${sessionCount.toLocaleString("en-US")}.`:""}</p>
         <p>Window ending {timestampLabel(usageDate(data.to))}. Totals include only recorded intervals; gaps, late packets and partial hours are not estimated. Collection may not cover the entire window. Not used for automatic FUP enforcement.</p>
       </div>
       {!hasRecords && <p className="empty-state">No historical accounting events recorded yet. Data will appear when the accounting collector delivers records; unknown usage is not shown as zero.</p>}

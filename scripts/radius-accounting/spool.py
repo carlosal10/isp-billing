@@ -246,6 +246,10 @@ def setup_receiver(config_path):
     write_private(base+'/clients.conf',clients)
     for name in os.listdir(base+'/sites-enabled'):
         os.unlink(base+'/sites-enabled/'+name)
+    # The distribution EAP module expects an authentication virtual server.
+    # This receiver intentionally has no authentication listener or EAP.
+    eap=base+'/mods-enabled/eap'
+    if os.path.lexists(eap): os.unlink(eap)
     write_private(base+'/mods-enabled/swiftbridge_spool',"""
 exec swiftbridge_spool {
  wait = yes
