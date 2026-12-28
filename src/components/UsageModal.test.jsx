@@ -11,8 +11,9 @@ it('displays actual current session bytes and clearly separates missing history'
     ? {users:[{username:'known', 'bytes-in':0,'bytes-out':987654321},{username:'unknown','bytes-in':null,'bytes-out':null}]}
     : {items:[{activeUsersCount:99}], bandwidthItems: []}}));
   render(<UsageModal standalone/>);
-  const known = await screen.findByRole('row', {name:/known.*987,654,321/});
-  expect(within(known).getByText('0')).toBeVisible();
+  const known = await screen.findByRole('row', {name:/known.*987\.65 MB/});
+  expect(within(known).getByText('0 B')).toBeVisible();
+  expect(within(known).getByText('987.65 MB')).toHaveAttribute('title', '987,654,321 bytes');
   const unknown = screen.getByRole('row',{name:/^unknown/});
   expect(within(unknown).getAllByText('—')).toHaveLength(4);
   expect(screen.getByText(/No historical accounting events recorded/)).toBeVisible();

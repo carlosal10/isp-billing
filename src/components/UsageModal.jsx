@@ -3,11 +3,10 @@ import { Line } from "react-chartjs-2";
 import { FaTimes } from "react-icons/fa";
 import { api } from "../lib/apiClient";
 import { normalizeByteCounter } from "./dashboard/dashboardUtils";
+import { exactTrafficBytes, formatTrafficBytes, sumKnownTrafficBytes } from "../lib/trafficFormat";
 import 'chart.js/auto';
 import "./UsageModal.css";
 
-const bytes = value => value == null ? "—" : value.toLocaleString();
-const gb = value => value == null ? "—" : (value / 1_000_000_000).toFixed(2) + " GB";
 export default function UsageModal({ isOpen = false, onClose, standalone = false }) {
   const visible = standalone || isOpen;
   const [sessions, setSessions] = useState([]);
@@ -60,10 +59,8 @@ export default function UsageModal({ isOpen = false, onClose, standalone = false
     return () => requestRef.current?.abort();
   }, [visible, fetchData]);
 
-  const total = direction => {
-    const values = sessions.map(row => row[direction]).filter(Number.isFinite);
-    return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
-  };
+  const totalUpload = sumKnownTrafficBytes(sessions.map(row => row.bytesIn));
+  const totalDownload = sumKnownTrafficBytes(sessions.map(row => row.bytesOut));
   const missing = sessions.filter(row => row.bytesIn == null || row.bytesOut == null).length;
   const chart = {
     labels: history.map(row => new Date(row.date).toLocaleDateString(undefined,{timeZone:"UTC"})),
@@ -83,20 +80,20 @@ export default function UsageModal({ isOpen = false, onClose, standalone = false
       <div className="usage-panel-body">
         <section className="card workspace-card">
           <h3 className="section-title">Current PPPoE sessions</h3>
-          <p>Session totals since connection. Bytes in are customer upload; bytes out are download. They reset when a session reconnects.</p>
+          <p>Session totals since connection. Upload is customer traffic sent; download is traffic received. Hover for exact bytes. Counters reset when a session reconnects.</p>
           {updatedAt && <small>Snapshot: {updatedAt.toLocaleTimeString()}</small>}
           {sessionError && <p role="alert">{sessionError}</p>}
           <div className="recovery-metrics">
             <article><span>Online sessions</span><strong>{sessionError || (!updatedAt && loading) ? "—" : sessions.length}</strong></article>
-            <article><span>Known upload</span><strong>{gb(total("bytesIn"))}</strong></article>
-            <article><span>Known download</span><strong>{gb(total("bytesOut"))}</strong></article>
+            <article><span>Known upload</span><strong title={exactTrafficBytes(totalUpload)}>{formatTrafficBytes(totalUpload)}</strong></article>
+            <article><span>Known download</span><strong title={exactTrafficBytes(totalDownload)}>{formatTrafficBytes(totalDownload)}</strong></article>
           </div>
           {!!missing && <p role="status">{missing} session(s) have unavailable counters. Totals include only measured data.</p>}
           <div className="table-scroll" role="region" aria-label="Current session usage" tabIndex={0}>
             <table className="data-table">
-              <thead><tr><th>Subscriber</th><th>IP</th><th>Uptime</th><th>Bytes in (upload)</th><th>Bytes out (download)</th></tr></thead>
+              <thead><tr><th>Subscriber</th><th>IP</th><th>Uptime</th><th>Upload</th><th>Download</th></tr></thead>
               <tbody>
-                {sessions.map((row,index)=><tr key={`${row.username}-${row.address}-${index}`}><td>{row.username}</td><td>{row.address}</td><td>{row.uptime}</td><td>{bytes(row.bytesIn)}</td><td>{bytes(row.bytesOut)}</td></tr>)}
+                {sessions.map((row,index)=><tr key={`${row.username}-${row.address}-${index}`}><td>{row.username}</td><td>{row.address}</td><td>{row.uptime}</td><td title={exactTrafficBytes(row.bytesIn)}>{formatTrafficBytes(row.bytesIn)}</td><td title={exactTrafficBytes(row.bytesOut)}>{formatTrafficBytes(row.bytesOut)}</td></tr>)}
                 {!sessions.length && <tr><td colSpan={5}>{loading ? "Loading sessions…" : sessionError ? "Statistics unavailable" : "No active PPPoE sessions"}</td></tr>}
               </tbody>
             </table>

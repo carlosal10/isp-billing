@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PAGE_SIZE, exportOnlineUsersCsv } from "./dashboardUtils";
+import { exactTrafficBytes, formatTrafficBytes, sumKnownTrafficBytes } from "../../lib/trafficFormat";
 
 export function OnlineUsersSection({
   enrichedOnline,
@@ -35,12 +36,12 @@ export function OnlineUsersSection({
   }, [enrichedOnline, onlinePage]);
 
   const pageBytesIn = useMemo(
-    () => onlinePageItems.reduce((a, u) => a + (Number.isFinite(u.bytesIn) ? u.bytesIn : 0), 0),
+    () => sumKnownTrafficBytes(onlinePageItems.map(u => u.bytesIn)),
     [onlinePageItems]
   );
 
   const pageBytesOut = useMemo(
-    () => onlinePageItems.reduce((a, u) => a + (Number.isFinite(u.bytesOut) ? u.bytesOut : 0), 0),
+    () => sumKnownTrafficBytes(onlinePageItems.map(u => u.bytesOut)),
     [onlinePageItems]
   );
 
@@ -76,6 +77,8 @@ export function OnlineUsersSection({
         </div>
       </div>
 
+      <p className="traffic-counter-hint">Usage since each session connected. Hover for exact bytes; — means unavailable.</p>
+
       {!loadingSessions && enrichedOnline.length === 0 && !sessionError && (
         <div
           style={{
@@ -105,8 +108,8 @@ export function OnlineUsersSection({
               <th>Phone</th>
               <th>IP</th>
               <th>Uptime</th>
-              <th>Bytes In</th>
-              <th>Bytes Out</th>
+              <th title="Bytes in from subscriber">Upload</th>
+              <th title="Bytes out to subscriber">Download</th>
               <th>Plan</th>
               <th>Actions</th>
             </tr>
@@ -120,8 +123,8 @@ export function OnlineUsersSection({
                 <td>{u.phone}</td>
                 <td>{u.ip}</td>
                 <td>{u.uptime}</td>
-                <td className="num">{Number.isFinite(u.bytesIn) ? u.bytesIn.toLocaleString() : "—"}</td>
-                <td className="num">{Number.isFinite(u.bytesOut) ? u.bytesOut.toLocaleString() : "—"}</td>
+                <td className="num traffic-counter" title={exactTrafficBytes(u.bytesIn)}>{formatTrafficBytes(u.bytesIn)}</td>
+                <td className="num traffic-counter" title={exactTrafficBytes(u.bytesOut)}>{formatTrafficBytes(u.bytesOut)}</td>
                 <td>{u.planName}</td>
                 <td>
                   {u.source === "Static" && u.accountNumber && (
@@ -188,8 +191,8 @@ export function OnlineUsersSection({
               <td colSpan={6} style={{ textAlign: "right", fontWeight: 600 }}>
                 Known page totals
               </td>
-              <td className="num">{onlinePageItems.some(u => Number.isFinite(u.bytesIn)) ? pageBytesIn.toLocaleString() : "—"}</td>
-              <td className="num">{onlinePageItems.some(u => Number.isFinite(u.bytesOut)) ? pageBytesOut.toLocaleString() : "—"}</td>
+              <td className="num traffic-counter" title={exactTrafficBytes(pageBytesIn)}>{formatTrafficBytes(pageBytesIn)}</td>
+              <td className="num traffic-counter" title={exactTrafficBytes(pageBytesOut)}>{formatTrafficBytes(pageBytesOut)}</td>
               <td />
               <td />
             </tr>

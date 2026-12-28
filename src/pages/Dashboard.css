@@ -384,3 +384,6 @@ tfoot td {
 .dashboard-portal-link a { color: #164bb7; overflow-wrap: anywhere; min-width: 0; }
 .dashboard-portal-link small, .dashboard-portal-link [role="status"]:not(:empty) { flex-basis: 100%; color: #475569; }
 .dashboard-portal-link .btn { margin: 0; }
+
+.traffic-counter { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.traffic-counter-hint { color: #475569; font-size: .82rem; margin: 6px 0 0; line-height: 1.5; }
