@@ -9,7 +9,7 @@ import {
   formatDuration,
 } from "./jobsUtils";
 
-const mockAuth = { status: "auth", role: "owner" };
+const mockAuth = { status: "auth", role: "platform-admin", user: {isSuper:true} };
 const apiGet = vi.fn();
 const apiPost = vi.fn();
 
@@ -18,7 +18,7 @@ vi.mock("../../context/AuthContext", () => ({
 }));
 
 vi.mock("../../lib/apiClient", () => ({
-  api: {
+  platformApi: {
     get: (...args) => apiGet(...args),
     post: (...args) => apiPost(...args),
   },
@@ -35,7 +35,7 @@ describe("jobsUtils", () => {
 
   it("evaluates role access and job summaries", () => {
     const job = { manualRoles: ["owner"], controlRoles: ["owner", "admin"] };
-    expect(canUseJob("owner", true, job, "manual")).toBe(true);
+    expect(canUseJob("owner", true, job, "manual")).toBe(false);
     expect(canUseJob("admin", true, job, "manual")).toBe(false);
     expect(canUseJob("platform-admin", true, job, "manual")).toBe(true);
 
@@ -51,7 +51,9 @@ describe("jobsUtils", () => {
 describe("Jobs page", () => {
   beforeEach(() => {
     mockAuth.status = "auth";
-    mockAuth.role = "owner";
+    mockAuth.role = "platform-admin";
+    mockAuth.user = { isSuper:true };
+    vi.spyOn(window,"confirm").mockReturnValue(true);
     apiGet.mockReset();
     apiPost.mockReset();
 
@@ -114,7 +116,7 @@ describe("Jobs page", () => {
   it("restricts operator role from viewing scheduler controls", () => {
     mockAuth.role = "operator";
     render(<Jobs />);
-    expect(screen.getByText(/limited to tenant owners and admins/i)).toBeInTheDocument();
+    expect(screen.getByText(/limited to platform super administrators/i)).toBeInTheDocument();
     expect(apiGet).not.toHaveBeenCalled();
   });
 

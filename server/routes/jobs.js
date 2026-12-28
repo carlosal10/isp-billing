@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const JobRun = require('../models/JobRun');
 const JobActionLog = require('../models/JobActionLog');
-const requireRole = require('../middleware/requireRole');
+const requirePlatformSuperAdmin = require('../middleware/requirePlatformSuperAdmin');
 const {
   getScheduledJob,
   listScheduledJobs,
@@ -19,21 +19,8 @@ function requestActor(req) {
   };
 }
 
-function rolesFor(job, kind) {
-  if (kind === 'control') {
-    return Array.isArray(job?.controlRoles) && job.controlRoles.length
-      ? job.controlRoles
-      : ['owner', 'admin'];
-  }
-  return Array.isArray(job?.manualRoles) && job.manualRoles.length
-    ? job.manualRoles
-    : ['owner', 'admin'];
-}
-
-function canUseJob(req, job, kind) {
-  if (req.user?.isPlatformAdmin) return true;
-  const callerRole = req.role || null;
-  return rolesFor(job, kind).includes(callerRole);
+function canUseJob(req) {
+  return req.authRealm === 'platform-admin' && req.user?.isSuper === true;
 }
 
 async function logAction({ name, action, req, note = null, ok = true, error = null, payload = null }) {
@@ -51,7 +38,7 @@ async function logAction({ name, action, req, note = null, ok = true, error = nu
   }).catch(() => null);
 }
 
-router.get('/jobs/definitions', requireRole('owner', 'admin'), async (req, res) => {
+router.get('/jobs/definitions', requirePlatformSuperAdmin, async (req, res) => {
   try {
     const scheduled = listScheduledJobs();
     if (scheduled.length === 0) {
@@ -113,7 +100,7 @@ router.get('/jobs/definitions', requireRole('owner', 'admin'), async (req, res) 
   }
 });
 
-router.post('/jobs/:name/run', requireRole('owner', 'admin'), async (req, res) => {
+router.post('/jobs/:name/run', requirePlatformSuperAdmin, async (req, res) => {
   const name = String(req.params.name || '').trim();
   const note = typeof req.body?.note === 'string'
     ? req.body.note.trim() || null
@@ -164,7 +151,7 @@ router.post('/jobs/:name/run', requireRole('owner', 'admin'), async (req, res) =
   }
 });
 
-router.post('/jobs/:name/pause', requireRole('owner', 'admin'), async (req, res) => {
+router.post('/jobs/:name/pause', requirePlatformSuperAdmin, async (req, res) => {
   const name = String(req.params.name || '').trim();
   const reason = typeof req.body?.reason === 'string'
     ? req.body.reason.trim() || null
@@ -226,7 +213,7 @@ router.post('/jobs/:name/pause', requireRole('owner', 'admin'), async (req, res)
   }
 });
 
-router.post('/jobs/:name/resume', requireRole('owner', 'admin'), async (req, res) => {
+router.post('/jobs/:name/resume', requirePlatformSuperAdmin, async (req, res) => {
   const name = String(req.params.name || '').trim();
   const note = typeof req.body?.note === 'string'
     ? req.body.note.trim() || null
@@ -287,7 +274,7 @@ router.post('/jobs/:name/resume', requireRole('owner', 'admin'), async (req, res
   }
 });
 
-router.get('/jobs/runs', requireRole('owner', 'admin'), async (req, res) => {
+router.get('/jobs/runs', requirePlatformSuperAdmin, async (req, res) => {
   try {
     const q = {};
     if (req.query.name) q.name = String(req.query.name);
@@ -304,7 +291,7 @@ router.get('/jobs/runs', requireRole('owner', 'admin'), async (req, res) => {
   }
 });
 
-router.get('/jobs/actions', requireRole('owner', 'admin'), async (req, res) => {
+router.get('/jobs/actions', requirePlatformSuperAdmin, async (req, res) => {
   try {
     const q = { tenantId: req.tenantId ? String(req.tenantId) : null };
     if (req.query.name) q.name = String(req.query.name);

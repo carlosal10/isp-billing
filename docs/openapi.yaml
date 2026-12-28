@@ -72,14 +72,14 @@ paths:
         '404': { description: Hidden when metrics token is missing or invalid }
   /jobs/definitions:
     get:
-      summary: List registered scheduler jobs with live state and latest run metadata
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /jobs/runs:
     get:
-      summary: List persisted job execution history
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       parameters:
@@ -90,10 +90,10 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 200 }
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /jobs/actions:
     get:
-      summary: List manual scheduler actions such as run, pause, and resume
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       parameters:
@@ -104,7 +104,7 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 200 }
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /audit-logs:
     get:
       summary: List tenant audit events with filters, pagination, and redacted payloads
@@ -385,7 +385,7 @@ paths:
         '403': { description: support:write scope required }
   /jobs/{name}/run:
     post:
-      summary: Trigger a manually runnable job immediately
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       parameters:
@@ -403,10 +403,10 @@ paths:
                 note: { type: string }
                 reason: { type: string }
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /jobs/{name}/pause:
     post:
-      summary: Pause a scheduler job so cron-triggered runs stop firing
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       parameters:
@@ -424,10 +424,10 @@ paths:
                 reason: { type: string }
                 note: { type: string }
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /jobs/{name}/resume:
     post:
-      summary: Resume a paused scheduler job
+      summary: Retired tenant scheduler endpoint; use the platform super administrator API
       security:
         - bearerAuth: []
       parameters:
@@ -445,7 +445,7 @@ paths:
                 reason: { type: string }
                 note: { type: string }
       responses:
-        '200': { description: OK }
+        '403': { description: Shared scheduler restricted to platform super administrators }
   /mikrotik/servers:
     get:
       summary: List MikroTik servers
@@ -1137,6 +1137,120 @@ paths:
       responses:
         '200': { description: Callback acknowledged }
         '400': { description: Invalid callback format }
+  /platform-api/jobs/definitions:
+    get:
+      summary: Platform super administrator only - List registered scheduler jobs with live state and latest run metadata
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: OK }
+  /platform-api/jobs/runs:
+    get:
+      summary: Platform super administrator only - List persisted job execution history
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: name
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        '200': { description: OK }
+  /platform-api/jobs/actions:
+    get:
+      summary: Platform super administrator only - List manual scheduler actions such as run, pause, and resume
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: name
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        '200': { description: OK }
+  /platform-api/jobs/{name}/run:
+    post:
+      summary: Platform super administrator only - Trigger a manually runnable job immediately
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+                reason: { type: string }
+      responses:
+        '200': { description: OK }
+  /platform-api/jobs/{name}/pause:
+    post:
+      summary: Platform super administrator only - Pause a scheduler job so cron-triggered runs stop firing
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                note: { type: string }
+      responses:
+        '200': { description: OK }
+  /platform-api/jobs/{name}/resume:
+    post:
+      summary: Platform super administrator only - Resume a paused scheduler job
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                note: { type: string }
+      responses:
+        '200': { description: OK }
+  /platform-api/control-center/overview:
+    get:
+      summary: Platform super administrator only - cross-tenant aggregate business and infrastructure overview
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Platform summary }
+        '403': { description: Platform super administrator required }
+  /platform-api/control-center/tenants:
+    get:
+      summary: Platform super administrator only - paginated tenant identities and counts, no credentials or customer details
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Tenant directory }
+        '403': { description: Platform super administrator required }
   /platform-api/managed-wireguard/routes:
     get:
       summary: List platform-approved relay bindings for exactly one tenant (super administrator only)

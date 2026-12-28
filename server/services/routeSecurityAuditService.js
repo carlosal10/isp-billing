@@ -187,9 +187,14 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
     reason: 'Router connection credentials may be changed by owners/admins only.',
   },
   {
+    file: 'server/routes/platformControlCenter.js',
+    requiredSnippets: ['router.use(requirePlatformSuperAdmin)', "select('_id name subdomain createdAt')"],
+    reason: 'Only verified platform super admins can read cross-tenant owner metrics.',
+  },
+  {
     file: 'server/routes/jobs.js',
-    requiredSnippets: ["requireRole('owner', 'admin')"],
-    reason: 'Scheduler controls must be owner/admin only.',
+    requiredSnippets: ['requirePlatformSuperAdmin', "req.authRealm === 'platform-admin'"],
+    reason: 'Shared scheduler controls must be restricted to current platform super administrators.',
   },
   {
     file: 'server/routes/nocOperations.js',

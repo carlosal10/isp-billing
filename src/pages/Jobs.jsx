@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { api } from "../lib/apiClient";
+import { platformApi } from "../lib/apiClient";
 import { useAuth } from "../context/AuthContext";
 import { SectionCard } from "../components/service-ops/ServiceOpsPrimitives";
 import JobDefinitionsSection from "../components/jobs/JobDefinitionsSection";
@@ -12,7 +12,7 @@ import {
 } from "../components/jobs/jobsUtils";
 
 export default function Jobs() {
-  const { status, role } = useAuth();
+  const { status, role, user } = useAuth();
   const [definitions, setDefinitions] = useState([]);
   const [runs, setRuns] = useState([]);
   const [actions, setActions] = useState([]);
@@ -23,7 +23,7 @@ export default function Jobs() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const [busyAction, setBusyAction] = useState("");
 
-  const canOperateJobs = role === "owner" || role === "admin" || role === "platform-admin";
+  const canOperateJobs = role === "platform-admin" && user?.isSuper === true;
 
   const applySnapshot = (snapshot) => {
     setDefinitions(snapshot.definitions);
@@ -70,11 +70,11 @@ export default function Jobs() {
   const summary = useMemo(() => computeJobsSummary(definitions, runs), [definitions, runs]);
 
   const runJobNow = async (jobName) => {
-    if (!jobName) return;
+    if (!jobName || !window.confirm(`Run ${jobName} across the platform now? This may affect multiple ISP workspaces.`)) return;
     setBusyAction(`${jobName}:run`);
     setError("");
     try {
-      await api.post(`/jobs/${encodeURIComponent(jobName)}/run`, {}, { timeout: 120000 });
+      await platformApi.post(`/jobs/${encodeURIComponent(jobName)}/run`, {}, { timeout: 120000 });
       applySnapshot(await fetchJobsSnapshot(selectedJob, limit));
     } catch (err) {
       setError(err?.message || "Failed to run job");
@@ -90,7 +90,7 @@ export default function Jobs() {
     setBusyAction(`${jobName}:pause`);
     setError("");
     try {
-      await api.post(`/jobs/${encodeURIComponent(jobName)}/pause`, { reason });
+      await platformApi.post(`/jobs/${encodeURIComponent(jobName)}/pause`, { reason });
       applySnapshot(await fetchJobsSnapshot(selectedJob, limit));
     } catch (err) {
       setError(err?.message || "Failed to pause job");
@@ -106,7 +106,7 @@ export default function Jobs() {
     setBusyAction(`${jobName}:resume`);
     setError("");
     try {
-      await api.post(`/jobs/${encodeURIComponent(jobName)}/resume`, {});
+      await platformApi.post(`/jobs/${encodeURIComponent(jobName)}/resume`, {});
       applySnapshot(await fetchJobsSnapshot(selectedJob, limit));
     } catch (err) {
       setError(err?.message || "Failed to resume job");
@@ -122,7 +122,7 @@ export default function Jobs() {
     return <div style={{ padding: 16 }}>Please log in to inspect scheduled jobs.</div>;
   }
   if (!canOperateJobs) {
-    return <div style={{ padding: 16 }}>Jobs and scheduler controls are limited to tenant owners and admins.</div>;
+    return <div style={{ padding: 16 }}>Shared scheduler controls are limited to platform super administrators.</div>;
   }
 
   return (

@@ -40,6 +40,7 @@ const PayLink = lazy(() => import("./pages/PayLink"));
 const HotspotPortal = lazy(() => import("./pages/HotspotPortal"));
 const PlatformGatewayEvents = lazy(() => import("./pages/PlatformGatewayEvents"));
 const PlatformManagedRouters = lazy(() => import("./pages/PlatformManagedRouters"));
+const PlatformControlCenter = lazy(() => import("./pages/PlatformControlCenter"));
 const Register = lazy(() => import("./pages/Register"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const Routers = lazy(() => import("./pages/Routers"));
@@ -61,8 +62,10 @@ export default function App() {
 
 function AppRoutes() {
   const { pathname } = useLocation();
-  const { isAuthed, authMode, role, status } = useAuth();
+  const { isAuthed, authMode, role, status, user } = useAuth();
   const isPlatformAdmin = role === "platform-admin" || authMode === "platform";
+  const isPlatformOwner = isPlatformAdmin && user?.isSuper === true;
+  const platformHome = isPlatformOwner ? "/platform/overview" : "/platform/gateway-events";
   const isCustomerPortal = role === "customer" || authMode === "customer";
 
   const [isDesktop, setIsDesktop] = useState(
@@ -172,16 +175,19 @@ function AppRoutes() {
                 <>
                   <Route
                     path="/"
-                    element={<Navigate to="/platform/gateway-events" replace />}
+                    element={<Navigate to={platformHome} replace />}
                   />
                   <Route
                     path="/platform/gateway-events"
                     element={<PlatformGatewayEvents />}
                   />
-                  <Route path="/platform/managed-routers" element={<PlatformManagedRouters />} />
+                  <Route path="/platform/overview" element={isPlatformOwner ? <PlatformControlCenter /> : <Navigate to={platformHome} replace />} />
+                  <Route path="/platform/tenants" element={isPlatformOwner ? <PlatformControlCenter tenantsOnly /> : <Navigate to={platformHome} replace />} />
+                  <Route path="/platform/managed-routers" element={isPlatformOwner ? <PlatformManagedRouters /> : <Navigate to={platformHome} replace />} />
+                  <Route path="/platform/jobs" element={isPlatformOwner ? <Jobs /> : <Navigate to={platformHome} replace />} />
                   <Route
                     path="*"
-                    element={<Navigate to="/platform/gateway-events" replace />}
+                    element={<Navigate to={platformHome} replace />}
                   />
                 </>
               ) : isCustomerPortal ? (
@@ -196,7 +202,7 @@ function AppRoutes() {
                   <Route path="/dashboard" element={<Dashboard />} />
                   <Route path="/settings" element={<AccountSettings />} />
                   <Route path="/routers" element={<Routers />} />
-                  <Route path="/jobs" element={<Jobs />} />
+                  <Route path="/jobs" element={<Navigate to="/operations-health" replace />} />
                   <Route path="/audit-logs" element={<AuditLogs />} />
                   <Route path="/api-keys" element={<ApiKeys />} />
                   <Route path="/communications" element={<Communications />} />

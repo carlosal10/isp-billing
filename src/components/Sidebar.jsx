@@ -58,7 +58,6 @@ const navigationGroups = [
       { to: "/noc", label: "NOC", icon: MdNotificationsActive },
       { to: "/service-ops", label: "Service operations", icon: MdDns },
       { to: "/support-ops", label: "Support", icon: MdSupportAgent },
-      { to: "/jobs", label: "Jobs", icon: MdSchedule },
       { to: "/communications", label: "Communications", icon: MdSms },
     ],
   },
@@ -154,13 +153,18 @@ export default function Sidebar({ open, toggleSidebar }) {
         {isPlatformAdmin ? (
           <section className="sidebar-group" aria-labelledby="platform-navigation">
             <h2 id="platform-navigation">Platform</h2>
+            {user?.isSuper === true && <>
+              <NavLink className={navClassName} to="/platform/overview" onClick={handleNavigate}><MdDashboard /><span>Platform overview</span></NavLink>
+              <NavLink className={navClassName} to="/platform/tenants" onClick={handleNavigate}><FaUsers /><span>ISP workspaces</span></NavLink>
+            </>}
             <NavLink className={navClassName} to="/platform/gateway-events" onClick={handleNavigate}>
               <MdPayments />
               <span>Gateway events</span>
             </NavLink>
-            <NavLink className={navClassName} to="/platform/managed-routers" onClick={handleNavigate}>
-              <MdWifiTethering /><span>Managed routers</span>
-            </NavLink>
+            {user?.isSuper === true && <>
+              <NavLink className={navClassName} to="/platform/managed-routers" onClick={handleNavigate}><MdWifiTethering /><span>Managed routers</span></NavLink>
+              <NavLink className={navClassName} to="/platform/jobs" onClick={handleNavigate}><MdSchedule /><span>System jobs</span></NavLink>
+            </>}
           </section>
         ) : (
           navigationGroups.map((group) => (

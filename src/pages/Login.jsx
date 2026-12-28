@@ -8,12 +8,12 @@ function loginModeCopy(mode) {
   if (mode === "platform") {
     return {
       chip: "Platform Console",
-      title: "Take control of the payment edge.",
+      title: "Manage SwiftBridge across all ISPs.",
       subtitle:
-        "Investigate orphaned gateway events, adopt them safely into the right tenant, and keep settlement operations visible across the whole platform.",
+        "The platform owner manages workspaces, shared infrastructure and cross-tenant operations; ISP data remains isolated.",
       benefits: [
-        "Cross-tenant orphan queue visibility",
-        "Guided adopt, retry, and manual resolution",
+        "Cross-tenant workspace overview",
+        "Managed network and scheduler controls",
         "Platform-wide payment incident response",
       ],
       submit: "Sign In To Platform",
@@ -115,7 +115,7 @@ export default function Login() {
     try {
       if (mode === "platform") {
         await loginPlatform(form);
-        navigate("/platform/gateway-events", { replace: true });
+        navigate("/platform/overview", { replace: true });
       } else if (mode === "customer") {
         await loginCustomer(form);
         navigate("/portal", { replace: true });
@@ -245,7 +245,7 @@ export default function Login() {
 
           <div className="login-mode-caption">
             {mode === "platform"
-              ? "Use your platform-admin account to work the orphan payment queue."
+              ? "Use your separate platform administrator account. Super administrators have access to the full control center."
               : mode === "customer"
                 ? "Use your ISP workspace, account number, and portal PIN."
                 : "Use your tenant account to access billing, networking, and collections."}

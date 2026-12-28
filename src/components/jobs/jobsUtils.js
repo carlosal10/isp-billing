@@ -1,4 +1,4 @@
-import { api } from "../../lib/apiClient";
+import { platformApi } from "../../lib/apiClient";
 
 export const REFRESH_MS = 30_000;
 export const DEFAULT_LIMIT = 50;
@@ -46,10 +46,7 @@ export function triggerLabel(run) {
 }
 
 export function canUseJob(role, canOperateJobs, job, kind) {
-  if (!canOperateJobs || !job) return false;
-  if (role === "platform-admin") return true;
-  const allowedRoles = kind === "control" ? job.controlRoles : job.manualRoles;
-  return Array.isArray(allowedRoles) && allowedRoles.length ? allowedRoles.includes(role) : false;
+  return canOperateJobs === true && !!job && role === "platform-admin";
 }
 
 export function computeJobsSummary(definitions, runs) {
@@ -69,9 +66,9 @@ export async function fetchJobsSnapshot(selectedJob, limit) {
   if (selectedJob) params.name = selectedJob;
 
   const [definitionsRes, runsRes, actionsRes] = await Promise.all([
-    api.get("/jobs/definitions"),
-    api.get("/jobs/runs", { params }),
-    api.get("/jobs/actions", { params }),
+    platformApi.get("/jobs/definitions"),
+    platformApi.get("/jobs/runs", { params }),
+    platformApi.get("/jobs/actions", { params }),
   ]);
 
   return {
