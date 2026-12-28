@@ -8,6 +8,7 @@ const {
   stringValue,
 } = require("./mikrotikSupport");
 const { listPppoeWithTraffic } = require('./pppoeTrafficReadService');
+const trafficCollector = require('./pppoeTrafficCollector');
 
 function queryFlagDefaultTrue(value) {
   return String(value || "true").toLowerCase() !== "false";
@@ -91,8 +92,16 @@ async function getRouterPing({ tenantId, serverId }) {
 }
 
 async function listPppoeActive({ tenantId, serverId }) {
-  const users = await listPppoeWithTraffic({ tenantId, serverId });
-  return { ok: true, count: users.length, users };
+  if (!trafficCollector.enabled()) {
+    const users = await listPppoeWithTraffic({ tenantId, serverId });
+    return { ok: true, count: users.length, users };
+  }
+  const selected = await trafficCollector.resolveRouterId({ tenantId, serverId });
+  if (!selected) return { ok: true, count: 0, users: [] };
+  const users = await listPppoeWithTraffic({ tenantId, serverId:selected });
+  const history = await trafficCollector.readRolling({ tenantId, serverId:selected }).catch(() => new Map());
+  // Use exact, case-sensitive account names from the same registered router.
+  return { ok: true, count: users.length, users:users.map(row=>({ ...row, rollingUsage:history.get(row.username) || null })) };
 }
 
 async function listHotspotActive({ tenantId, serverId }) {

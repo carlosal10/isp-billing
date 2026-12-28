@@ -230,6 +230,7 @@ const {
 } = require("./services/requestMetricsService");
 const { createProcessLifecycle } = require("./services/processLifecycleService");
 const { shutdown: shutdownMikrotikPool } = require("./utils/mikrotikConnectionManager");
+const trafficCollector = require("./services/pppoeTrafficCollector");
 
 // Debug
 const debugRoutes = require("./routes/debug");
@@ -241,6 +242,7 @@ const lifecycle = createProcessLifecycle({
   server,
   mongooseInstance: mongoose,
   shutdownTasks: [
+    { name: 'pppoe-traffic-collector', run: trafficCollector.stop },
     {
       name: 'mikrotik-connection-pool',
       run: shutdownMikrotikPool,
@@ -496,10 +498,13 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
     server.listen(port, host, () => { server.removeListener('error', reject); resolve(); });
   });
   if (signals) lifecycle.installSignalHandlers();
+  // Independent telemetry only; never enable billing/enforcement jobs.
+  if (jobs && trafficCollector.enabled()) await trafficCollector.start().catch(() => console.warn('[pppoe-usage] unable to start collector'));
   return server;
 }
 
 async function stop() {
+  await trafficCollector.stop();
   await new Promise((resolve) => io.close(resolve));
   await shutdownMikrotikPool();
   await mongoose.disconnect();

@@ -3,6 +3,7 @@ import { Line } from "react-chartjs-2";
 import { FaTimes } from "react-icons/fa";
 import { api } from "../lib/apiClient";
 import { normalizeByteCounter } from "./dashboard/dashboardUtils";
+import { RollingUsageCell } from "./dashboard/RollingUsageCell";
 import { exactTrafficBytes, formatTrafficBytes, sumKnownTrafficBytes } from "../lib/trafficFormat";
 import 'chart.js/auto';
 import "./UsageModal.css";
@@ -37,6 +38,7 @@ export default function UsageModal({ isOpen = false, onClose, standalone = false
         address: row.address || "—", uptime: row.uptime || "—",
         bytesIn: normalizeByteCounter(row["bytes-in"], row.bytesIn),
         bytesOut: normalizeByteCounter(row["bytes-out"], row.bytesOut),
+        rollingUsage: row.rollingUsage || null,
       })));
       setUpdatedAt(new Date());
     } else {
@@ -80,7 +82,7 @@ export default function UsageModal({ isOpen = false, onClose, standalone = false
       <div className="usage-panel-body">
         <section className="card workspace-card">
           <h3 className="section-title">Current PPPoE sessions</h3>
-          <p>Session totals since connection. Upload is customer traffic sent; download is traffic received. Hover for exact bytes. Counters reset when a session reconnects.</p>
+          <p>Session totals since connection. Upload is customer traffic sent; download is traffic received. Hover for exact bytes. Counters reset when a session reconnects. Last 24h shows the observed minimum per account. It builds from the first valid measurement and may miss traffic during gaps or reconnects.</p>
           {updatedAt && <small>Snapshot: {updatedAt.toLocaleTimeString()}</small>}
           {sessionError && <p role="alert">{sessionError}</p>}
           <div className="recovery-metrics">
@@ -91,10 +93,10 @@ export default function UsageModal({ isOpen = false, onClose, standalone = false
           {!!missing && <p role="status">{missing} session(s) have unavailable counters. Totals include only measured data.</p>}
           <div className="table-scroll" role="region" aria-label="Current session usage" tabIndex={0}>
             <table className="data-table">
-              <thead><tr><th>Subscriber</th><th>IP</th><th>Uptime</th><th>Upload</th><th>Download</th></tr></thead>
+              <thead><tr><th>Subscriber</th><th>IP</th><th>Uptime</th><th>Upload</th><th>Download</th><th>Last 24h (observed)</th></tr></thead>
               <tbody>
-                {sessions.map((row,index)=><tr key={`${row.username}-${row.address}-${index}`}><td>{row.username}</td><td>{row.address}</td><td>{row.uptime}</td><td title={exactTrafficBytes(row.bytesIn)}>{formatTrafficBytes(row.bytesIn)}</td><td title={exactTrafficBytes(row.bytesOut)}>{formatTrafficBytes(row.bytesOut)}</td></tr>)}
-                {!sessions.length && <tr><td colSpan={5}>{loading ? "Loading sessions…" : sessionError ? "Statistics unavailable" : "No active PPPoE sessions"}</td></tr>}
+                {sessions.map((row,index)=><tr key={`${row.username}-${row.address}-${index}`}><td>{row.username}</td><td>{row.address}</td><td>{row.uptime}</td><td title={exactTrafficBytes(row.bytesIn)}>{formatTrafficBytes(row.bytesIn)}</td><td title={exactTrafficBytes(row.bytesOut)}>{formatTrafficBytes(row.bytesOut)}</td><RollingUsageCell usage={row.rollingUsage}/></tr>)}
+                {!sessions.length && <tr><td colSpan={6}>{loading ? "Loading sessions…" : sessionError ? "Statistics unavailable" : "No active PPPoE sessions"}</td></tr>}
               </tbody>
             </table>
           </div>
