@@ -50,6 +50,6 @@ it('renders a dedicated customer form with PIN setup', async () => {
   health.mockResolvedValue({ data: { ok: true } });
   render(<MemoryRouter><Login mode="customer" /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Customer Portal' })).toBeVisible();
-  expect(screen.getByLabel('Account Number')).toBeVisible();
+  expect(screen.getByLabelText('Account Number')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Set up or reset your PIN' })).toHaveAttribute('href', '/portal/setup');
 });
