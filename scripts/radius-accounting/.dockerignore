@@ -1,0 +1,5 @@
+receiver.json
+forwarder.json
+*.sqlite3*
+__pycache__/
+*.tmp

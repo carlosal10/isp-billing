@@ -1,0 +1,22 @@
+services:
+  receiver:
+    build: .
+    command: ["receiver","/config/receiver.json"]
+    network_mode: "container:wg-easy"
+    init: true
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./receiver.json:/config/receiver.json:ro
+      - accounting-spool:/var/lib/swiftbridge-accounting
+  worker:
+    build: .
+    command: ["worker","/config/forwarder.json"]
+    init: true
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./forwarder.json:/config/forwarder.json:ro
+      - accounting-spool:/var/lib/swiftbridge-accounting
+volumes:
+  accounting-spool:

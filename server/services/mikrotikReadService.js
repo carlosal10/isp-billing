@@ -8,6 +8,8 @@ const {
   stringValue,
 } = require("./mikrotikSupport");
 const { listPppoeWithTraffic } = require('./pppoeTrafficReadService');
+const mongoose = require('mongoose');
+const { resolveAccountingRouter, readAccountingForAccounts } = require('./accountingAnalyticsService');
 
 function queryFlagDefaultTrue(value) {
   return String(value || "true").toLowerCase() !== "false";
@@ -91,8 +93,13 @@ async function getRouterPing({ tenantId, serverId }) {
 }
 
 async function listPppoeActive({ tenantId, serverId }) {
-  const users = await listPppoeWithTraffic({ tenantId, serverId });
-  return { ok: true, count: users.length, users };
+  // Use the same exact registered router ID to link live and recorded usage;
+  // never join by username across tenant or router boundaries.
+  const selected = mongoose.isValidObjectId(tenantId) ? await resolveAccountingRouter(tenantId,serverId).catch(()=>null) : null;
+  const users = await listPppoeWithTraffic({ tenantId, serverId:selected || serverId });
+  if(!selected || !users.length) return {ok:true,count:users.length,users};
+  const recorded = await readAccountingForAccounts({tenantId,routerId:selected,usernames:users.map(row=>row.username)}).catch(()=>new Map());
+  return {ok:true,count:users.length,users:users.map(row=>({...row,rollingUsage:recorded.get(row.username)||null}))};
 }
 
 async function listHotspotActive({ tenantId, serverId }) {

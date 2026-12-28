@@ -12,6 +12,7 @@ const counter = z.string().regex(/^\d{1,20}$/).refine(v => BigInt(v) <= 18446744
 const text = z.string().min(1).max(128).regex(/^[^\x00-\x1f\x7f]+$/);
 const schema = z.object({
   routerId: z.string().regex(/^[a-f0-9]{24}$/i), sessionKey: text, username: text,
+  accessType: z.enum(['pppoe','hotspot']).optional(),
   event: z.enum(['start', 'interim', 'stop']), occurredAt: z.string().datetime({ offset: true }),
   sessionSeconds: z.number().int().min(0).max(315360000),
   uploadBytes: counter, downloadBytes: counter,
@@ -33,11 +34,17 @@ async function ingestAccounting(tenantId, input, sourceKeyId) {
     let session = await Session.findOne(query);
     if (session && session.username !== row.username) throw fail(409, 'Session key is already assigned to another username.');
     const previousTime = session?.lastEventAt;
+    if (session && row.accessType && session.accessType !== row.accessType) throw fail(409, 'Session access type changed.');
+    // The VPS forwards durable, timestamped snapshots. Late retransmissions
+    // must never move a counter into the wrong time interval or reopen a session.
+    if (previousTime && row.occurredAt < previousTime) return { id: String(session._id), status: session.status };
+    if (previousTime && row.occurredAt > previousTime && row.sessionSeconds < (session.sessionSeconds || 0)) throw fail(409, 'Session clock reset requires a new accounting session key.');
+    if (session?.status === 'stopped' && row.event !== 'stop') return { id: String(session._id), status: session.status };
     const previousUpload = session?.uploadBytes || '0';
     const previousDownload = session?.downloadBytes || '0';
     if (previousTime && row.occurredAt > previousTime && (BigInt(row.uploadBytes) < BigInt(previousUpload) || BigInt(row.downloadBytes) < BigInt(previousDownload))) throw fail(409, 'Counter reset requires a new accounting session key');
     if (!session) session = new Session({ ...query, username: row.username, status: 'active',
-      startedAt: new Date(row.occurredAt.getTime() - row.sessionSeconds * 1000) });
+      startedAt: new Date(row.occurredAt.getTime() - row.sessionSeconds * 1000), accessType:row.accessType || 'pppoe' });
     // Cumulative counters are max-merged, never summed. Duplicates and delayed
     // packets cannot inflate totals, reduce counters or reopen a stopped session.
     session.uploadBytes = larger(session.uploadBytes, row.uploadBytes);
@@ -59,6 +66,9 @@ async function ingestAccounting(tenantId, input, sourceKeyId) {
     const assignments = await NetworkAssignment.find({ tenantId, routerId: row.routerId, username: row.username, status: { $ne: 'released' } }).select('_id customerId accessType').limit(2).lean();
     if (assignments.length > 1) throw fail(409, 'Username has multiple assignments on this router');
     const assignment = assignments[0];
+    if (row.accessType && assignment && assignment.accessType !== row.accessType) throw fail(409, 'Accounting access type does not match the linked service.');
+    const accessType = row.accessType || (assignment?.accessType === 'hotspot' ? 'hotspot' : 'pppoe');
+    if (session.accessType !== accessType) { session.accessType = accessType; await session.save(); }
     if (assignment) await UsageEvent.updateMany({ tenantId, routerId: row.routerId, sessionKey: row.sessionKey, assignmentId: null }, { $set: { assignmentId: assignment._id, customerId: assignment.customerId } });
     const bucketStart = new Date(Date.UTC(row.occurredAt.getUTCFullYear(), row.occurredAt.getUTCMonth(), row.occurredAt.getUTCDate()));
     const delta = (current, previous) => BigInt(current) >= BigInt(previous) ? (BigInt(current) - BigInt(previous)).toString() : '0';
@@ -76,7 +86,17 @@ async function ingestAccounting(tenantId, input, sourceKeyId) {
       await UsageCounter.create({ ...usageFilter, eventsInitialized: true, customerId: assignment?.customerId || null, assignmentId: assignment?._id || null, serviceType: assignment?.accessType || 'pppoe', source: 'radius', lastEventAt: row.occurredAt, inputBytes: delta(row.uploadBytes, previousUpload), outputBytes: delta(row.downloadBytes, previousDownload), counterResetDetected: BigInt(row.uploadBytes) < BigInt(previousUpload) || BigInt(row.downloadBytes) < BigInt(previousDownload) });
     }
     const uploadDelta = delta(row.uploadBytes, previousUpload), downloadDelta = delta(row.downloadBytes, previousDownload);
-    if (uploadDelta !== '0' || downloadDelta !== '0') await UsageEvent.create({ tenantId, routerId: row.routerId, assignmentId: assignment?._id || null, customerId: assignment?.customerId || null, sessionKey: row.sessionKey, source: 'radius', occurredAt: previousTime && previousTime > row.occurredAt ? previousTime : row.occurredAt, uploadBytes: uploadDelta, downloadBytes: downloadDelta });
+    // First interim/stop counters cover the full session start-to-observation
+    // interval; an old session is never retroactively placed wholly in today.
+    // Include confirmed zero-delta intervals so reports can distinguish idle
+    // traffic from missing accounting. Existing legacy events remain untouched.
+    const intervalStartedAt = previousTime || new Date(row.occurredAt.getTime() - row.sessionSeconds * 1000);
+    if (uploadDelta !== '0' || downloadDelta !== '0' || (previousTime && row.occurredAt > previousTime)) {
+      await UsageEvent.create({ tenantId, routerId: row.routerId, assignmentId: assignment?._id || null,
+        customerId: assignment?.customerId || null, sessionKey: row.sessionKey, source: 'radius',
+        username:row.username, accessType, intervalStartedAt, occurredAt:row.occurredAt,
+        uploadBytes: uploadDelta, downloadBytes: downloadDelta });
+    }
     return { id: String(session._id), status: session.status };
   });
   try { return await apply(); } catch (error) { if (error.code === 11000) return apply(); throw error; }

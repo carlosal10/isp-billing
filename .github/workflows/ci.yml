@@ -118,3 +118,14 @@ jobs:
           path: |
             playwright-report/
             test-results/
+
+  accounting:
+    name: Always-on accounting gateway
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Unit test durable RADIUS forwarder
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/radius-accounting -p "test_*.py"
+      - name: Real FreeRADIUS authenticated accounting packet smoke test
+        run: bash scripts/radius-accounting/smoke.sh

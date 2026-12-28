@@ -5,6 +5,22 @@ info:
 servers:
   - url: https://your-host/api
 paths:
+  /usageLogs/analytics:
+    get:
+      summary: Recorded PPPoE usage by elapsed 24-hour and historical windows
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, enum: [7, 14, 30], default: 14 }
+        - in: header
+          name: x-isp-server
+          schema: { type: string }
+      responses:
+        '200': { description: Exact recorded interval totals, sparse UTC hourly and daily buckets, top accounts and accounting freshness; no estimation of missing intervals }
+        '400': { description: Invalid scope or period }
+        '404': { description: Router not found in workspace }
   /auth/recovery/status:
     get:
       summary: Check whether staff account recovery is configured

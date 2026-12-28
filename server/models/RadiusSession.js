@@ -5,6 +5,7 @@ const schema = new mongoose.Schema({
   routerId: { type: mongoose.Schema.Types.ObjectId, ref: 'MikroTikConnection', required: true },
   sessionKey: { type: String, required: true },
   username: { type: String, required: true },
+  accessType: { type: String, enum: ['pppoe', 'hotspot'], default: 'pppoe' },
   status: { type: String, enum: ['active', 'stopped'], required: true },
   startedAt: Date, lastEventAt: Date, stoppedAt: Date,
   sessionSeconds: { type: Number, default: 0 },

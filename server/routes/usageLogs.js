@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const DailyUsage = require('../models/UsageLog');
 const { getRecordedBandwidth } = require('../services/usageReportService');
+const { readAccountingAnalytics } = require('../services/accountingAnalyticsService');
+const { pickServerId } = require('../services/mikrotikSupport');
+const requireRole = require('../middleware/requireRole');
 const { sendCommand } = require('../utils/mikrotikConnectionManager');
 
 // Record snapshot for today (idempotent per day per tenant)
@@ -48,5 +51,15 @@ router.get('/daily', async (req, res) => {
   }
 });
 
+// Recorded PPPoE analytics, with tenant and optional router scope.
+router.get('/analytics', requireRole('any'), async (req,res) => {
+  try {
+    const days = req.query.days == null ? 14 : Number(req.query.days);
+    const result = await readAccountingAnalytics({tenantId:req.tenantId,routerId:pickServerId(req),days});
+    return res.json(result);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ok:false,error:error.statusCode?error.message:'Unable to load accounting analytics'});
+  }
+});
 module.exports = router;
 
