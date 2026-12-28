@@ -6,7 +6,7 @@ const {
   getLegacyStaticIpPool,
   isValidIPv4,
 } = require('../utils/staticIpPool');
-const { requireRole } = require('../middleware/requireRole');
+const requireRole = require('../middleware/requireRole');
 const router = express.Router();
 
 // GET /api/tenant/me - current tenant info from req.tenantId

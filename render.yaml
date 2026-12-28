@@ -1,13 +1,16 @@
 services:
   - type: web
     name: isp-billing-api
+    branch: main
     env: node
     plan: starter
-    buildCommand: npm ci
+    buildCommand: npm ci --omit=dev && npm run verify:startup
     startCommand: npm run start:server
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: SERVE_CLIENT
@@ -39,11 +42,14 @@ services:
 
   - type: web
     name: isp-billing-client
+    branch: main
     env: static
     buildCommand: npm ci && npm run build
     staticPublishPath: build
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: REACT_APP_API_URL
         value: https://isp-billing-server.onrender.com/api
       - key: REQUIRE_PUBLIC_API_URL

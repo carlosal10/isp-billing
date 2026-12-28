@@ -9,6 +9,36 @@ async function login(page) {
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await expect(page).not.toHaveURL(/login/);
 }
+
+test('login recovers from an unavailable API and keeps the hero text readable', async ({ page }) => {
+  let checks = 0;
+  await page.route('**/api/health', route => ++checks === 1
+    ? route.abort('failed')
+    : route.fulfill({ status: 200, json: { ok: true } }));
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Bill smarter. Grow faster.' })).toHaveCSS('color', 'rgb(248, 250, 252)');
+  await expect(page.getByText('Manage plans, automate invoices, and collect payments with confidence.', { exact: false })).toHaveCSS('color', 'rgb(219, 234, 254)');
+  await expect(page.getByText(/Could not reach the service/)).toBeVisible();
+  await page.getByRole('button', { name: 'Retry connection' }).click();
+  await expect(page.getByText('Service online', { exact: true })).toBeVisible();
+  expect(checks).toBeGreaterThanOrEqual(2);
+});
+
+test('staff hotspot navigation is separate from the public captive portal', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Hotspot', exact: true }).click();
+  await expect(page).toHaveURL(/\/network\/hotspot$/);
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toBeVisible();
+
+  await page.route('**/api/public/hotspot/demo/portal', route => route.fulfill({ json: {
+    tenant: { name: 'Demo public Wi-Fi' }, plans: [],
+  } }));
+  await page.goto('/hotspot/demo');
+  await expect(page.getByRole('heading', { name: 'Demo public Wi-Fi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toHaveCount(0);
+});
 test('portal enrollment explains verification and requires a six-digit code', async ({ page }) => {
   await page.goto('/login?mode=customer');
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
@@ -17,14 +47,10 @@ test('portal enrollment explains verification and requires a six-digit code', as
   // the actual destination form rather than filling the old lazy route.
   await expect(page.getByRole('heading',{name:'Set up your portal PIN',exact:true})).toBeVisible();
   await expect(page.locator('input[name="workspaceName"]')).toBeEnabled();
-  // Track the fixture's input identity to diagnose any real remount/reset.
   const workspace=page.locator('input[name="workspaceName"]');
   await workspace.fill('Unknown Fiber');
   await expect(workspace).toHaveValue('Unknown Fiber');
-  const workspaceHandle=await workspace.elementHandle();
   await page.locator('input[name="billingAccount"]').fill('UNKNOWN');
-  const nodeConnected=await workspaceHandle.evaluate(el=>el.isConnected).catch(()=>false);
-  if(await workspace.inputValue()!=='Unknown Fiber')console.log('Portal fixture workspace input reset; original node connected:',nodeConnected);
   await expect(page.getByLabel('ISP workspace')).toHaveValue('Unknown Fiber');
   await expect(page.locator('input[name="billingAccount"]')).toHaveValue('UNKNOWN');
   const submitted = page.waitForResponse(response=>response.url().endsWith('/portal-api/auth/challenge') && response.request().method()==='POST');

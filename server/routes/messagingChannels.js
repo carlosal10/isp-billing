@@ -3,7 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
-const { requireRole } = require('../middleware/requireRole');
+const requireRole = require('../middleware/requireRole');
 const SmsSettings = require('../models/SmsSettings');
 const {
   sanitizeSmsSettingsInput,

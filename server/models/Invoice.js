@@ -81,14 +81,15 @@ const invoiceSchema = new mongoose.Schema(
     taxBreakdown: {
       taxableAmount: { type: Number, default: 0, min: 0 },
       vatRatePercent: { type: Number, default: 0, min: 0 },
-      pricingMode: { type: String, enum: ['inclusive', 'exclusive'], default: 'inclusive' },
+      // Explicitly supplied tax is additive unless the issuer selects inclusive pricing.
+      pricingMode: { type: String, enum: ['inclusive', 'exclusive'], default: 'exclusive' },
       supplierKraPin: { type: String, trim: true, uppercase: true, default: '' },
       customerKraPin: { type: String, trim: true, uppercase: true, default: '' },
     },
     etims: {
       status: {
         type: String,
-        enum: ['not_submitted', 'submitted', 'failed'],
+        enum: ['not_submitted', 'simulated', 'submitted', 'failed'],
         default: 'not_submitted',
       },
       cuInvoiceNumber: { type: String, trim: true, default: '' },

@@ -203,8 +203,8 @@
 }
 .login-left-inner{ width: min(620px, 92%); padding: 32px 0 34px; margin-left: clamp(18px, 6vw, 56px); }
 .login-chip{ display:inline-block; padding:6px 12px; border:1px solid rgba(255,255,255,.35); border-radius:999px; font-weight:900; backdrop-filter:blur(4px); background:rgba(255,255,255,.08); }
-.login-title{ margin: 12px 0 10px; font-size: clamp(1.8rem, 4.3vw, 3rem); font-weight: 950; line-height:1.04; }
-.login-sub{ max-width: 56ch; line-height: 1.7; opacity:.95 }
+.login-left .login-title{ color:#f8fafc; margin: 12px 0 10px; font-size: clamp(1.8rem, 4.3vw, 3rem); font-weight: 950; line-height:1.04; }
+.login-left .login-sub{ color:#dbeafe; max-width: 56ch; line-height: 1.7; opacity:.95 }
 .login-benefits{ list-style:none; padding:0; margin:14px 0; display:grid; gap:8px; }
 .login-benefits .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:8px; }
 .dot-green{ background:#22c55e }
@@ -422,3 +422,5 @@ form.space-y-3 button{ height:46px; border-radius:6px; font-weight:800; }
     max-width: 112px;
   }
 }
+
+.login-form .login-health-retry { margin: 4px 0 10px; }

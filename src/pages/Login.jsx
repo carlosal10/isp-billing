@@ -69,7 +69,8 @@ export default function Login() {
   });
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  const [apiHealth, setApiHealth] = useState({ ok: null, msg: "checking..." });
+  const [apiHealth, setApiHealth] = useState({ ok: null, msg: "Checking service…" });
+  const [healthAttempt, setHealthAttempt] = useState(0);
 
   const from = location.state?.from?.pathname || "/";
   const copy = useMemo(() => loginModeCopy(mode), [mode]);
@@ -87,21 +88,25 @@ export default function Login() {
 
   useEffect(() => {
     let mounted = true;
+    const controller = new AbortController();
+    setApiHealth({ ok: null, msg: "Checking service… A sleeping server may take up to a minute to wake." });
     (async () => {
       try {
-        const { data } = await api.get("/health");
+        const { data } = await api.get("/health", { signal: controller.signal });
         if (!mounted) return;
-        setApiHealth({ ok: !!data?.ok, msg: `API OK` });
-      } catch (e) {
+        setApiHealth(data?.ok === true
+          ? { ok: true, msg: "Service online" }
+          : { ok: false, msg: "The service is not ready yet. Retry the connection." });
+      } catch {
         if (!mounted) return;
-        setApiHealth({ ok: false, msg: e?.message || "API unreachable" });
-        if (e?.__debug) console.error("Health debug:", e.__debug);
+        setApiHealth({ ok: false, msg: "Could not reach the service. Check your internet connection or retry in a moment." });
       }
     })();
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [healthAttempt]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -119,7 +124,8 @@ export default function Login() {
         navigate(from, { replace: true });
       }
     } catch (e) {
-      setErr(e?.message || "Login failed");
+      const networkError = e?.isAxiosError === true && !e?.response;
+      setErr(networkError ? "Could not reach the sign-in service. Retry once the service is online." : e?.message || "Login failed");
       if (e?.__debug) console.error("Login debug:", e.__debug);
     } finally {
       setLoading(false);
@@ -225,12 +231,17 @@ export default function Login() {
           <div
             className="helper-text"
             style={{
-              color: apiHealth.ok ? "#16a34a" : apiHealth.ok === null ? "#6b7280" : "#ef4444",
+              color: apiHealth.ok ? "#166534" : apiHealth.ok === null ? "#475569" : "#b91c1c",
             }}
             aria-live="polite"
           >
             {apiHealth.msg}
           </div>
+          {apiHealth.ok === false && (
+            <button className="secondary login-health-retry" type="button" onClick={() => setHealthAttempt((attempt) => attempt + 1)}>
+              Retry connection
+            </button>
+          )}
 
           <div className="login-mode-caption">
             {mode === "platform"
@@ -329,7 +340,7 @@ export default function Login() {
             <>
               <div className="form-links">
                 <Link to="/forgot-password">Forgot password?</Link>
-                <span className="sep">â€¢</span>
+                <span className="sep" aria-hidden="true">·</span>
                 <Link to="/register">Create an account</Link>
               </div>
             </>

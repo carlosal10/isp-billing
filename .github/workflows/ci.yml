@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feature/managed-multitenant-relay", "feature/swiftbridge-overnight-hardening"]
+    branches: ["main", "timon/**", "feature/managed-multitenant-relay", "feature/swiftbridge-overnight-hardening", "feature/swiftbridge-release-candidate-*"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,6 +26,8 @@ jobs:
       MPESA_ENV: sandbox
       CLIENT_URL: http://localhost:3000
       PUBLIC_BASE_URL: http://localhost:3000
+      MONGOMS_VERSION: "8.2.6"
+      MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +40,8 @@ jobs:
         run: npm ci
       - name: Validate environment contract
         run: npm run env:check
+      - name: Import the complete API before database tests
+        run: npm run verify:startup
       - name: Check tracked source for credential patterns
         run: node scripts/check-secrets.js
       - name: Validate API contract coverage
@@ -59,6 +64,9 @@ jobs:
           node --check server/scripts/encrypt-configuration-secrets.js
           node --check server/scripts/reissue-tokens.js
           node --check scripts/sync-wireguard-gateway.js
+          node --check scripts/require-npm.cjs
+          node --check scripts/trigger-render-deploy.cjs
+          node --check server/scripts/verify-startup.js
           node --check server/utils/structuredLogger.js
       - name: Run private relay and incremental gateway tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/wg-relay -p "test_*.py"
@@ -82,6 +90,8 @@ jobs:
     env:
       CI: true
       REACT_APP_API_URL: http://localhost:5000/api
+      MONGOMS_VERSION: "8.2.6"
+      MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
