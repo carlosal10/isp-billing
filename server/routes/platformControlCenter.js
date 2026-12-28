@@ -99,8 +99,7 @@ router.post('/staff', registrationLimiter, async (req,res) => {
   if(!parsed.success)return res.status(400).json({ok:false,error:'Enter a name, email and a unique password of at least 16 characters (maximum 72 UTF-8 bytes).'});
   try {
     const {username,email,password}=parsed.data;
-    if(await PlatformAdmin.exists({email:{$regex:'^'+escapeRegex(email)+'
-,$options:'i'}}))return res.status(409).json({ok:false,error:'Platform email already exists'});
+    if(await PlatformAdmin.exists({email:{$regex:'^'+escapeRegex(email)+'$',$options:'i'}}))return res.status(409).json({ok:false,error:'Platform email already exists'});
     const row=await PlatformAdmin.create({username,email,passwordHash:await bcrypt.hash(password,12),isSuper:false,isActive:true,createdBy:req.user.sub});
     // Do not return a login token or password to the creating administrator.
     res.status(201).json({ok:true,item:staffSummary(row)});

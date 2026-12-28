@@ -3,7 +3,7 @@ import { render,screen,fireEvent,waitFor } from "@testing-library/react";
 import { vi,it,expect,beforeEach } from "vitest";
 import PlatformStaff from "./PlatformStaff";
 const auth=vi.hoisted(()=>({status:"auth",authMode:"platform",user:{isSuper:true}}));
-const get=vi.hoisted(()=>vi.fn()),post=vi.hoisted(()=>vi.fn()),patch=vi.hoisted(()=>vi.fn());
+const {get,post,patch}=vi.hoisted(()=>({get:vi.fn(),post:vi.fn(),patch:vi.fn()}));
 vi.mock("../context/AuthContext",()=>({useAuth:()=>auth}));
 vi.mock("../lib/apiClient",()=>({platformApi:{get,post,patch}}));
 beforeEach(()=>{auth.user={isSuper:true};auth.authMode="platform";get.mockReset();post.mockReset();patch.mockReset();});
