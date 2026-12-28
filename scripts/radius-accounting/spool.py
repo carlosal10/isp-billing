@@ -236,6 +236,7 @@ def setup_receiver(config_path,debug=False):
     path='/run/swiftbridge-accounting'
     os.makedirs(path,mode=0o750,exist_ok=True)
     os.chown(path,0,account.pw_gid)
+    os.chmod(path,0o750)  # explicit after restrictive process umask
     def write_private(path,text,mode=0o640):
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode)
         with os.fdopen(fd,'w',encoding='utf-8') as stream: stream.write(text)
