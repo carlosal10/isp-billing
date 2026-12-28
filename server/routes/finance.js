@@ -52,9 +52,11 @@ router.post('/recovery/:kind/:id', requireRole('owner', 'admin'), async (req, re
         if (!payment) throw Object.assign(new Error('Payment not found'), { statusCode: 404 });
         await syncPaymentFinancials({ paymentId: payment._id, reason });
       } else {
-        const result = await AccessOutbox.updateOne({ _id: req.params.id, tenantId: req.tenantId, status: { $in: ['failed', 'pending'] } },
-          { $set: { status: 'pending', attempts: 0, nextAttemptAt: new Date() }, $inc: { generation: 1 } });
-        if (!result.matchedCount) throw Object.assign(new Error('Recoverable job not found'), { statusCode: 404 });
+        const job = await AccessOutbox.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantId, status: { $in: ['failed', 'pending'] } },
+          { $set: { status: 'pending', attempts: 0, nextAttemptAt: new Date() }, $inc: { generation: 1 } }, { returnDocument: 'after' });
+        if (!job) throw Object.assign(new Error('Recoverable job not found'), { statusCode: 404 });
+        // Repair the paid customer's billing status immediately; never run router commands here.
+        await require('../services/customerAccessService').recomputeCustomerBillingEntitlement({ tenantId: req.tenantId, customerId: job.customerId });
       }
       await AuditLog.create({ tenantId: req.tenantId, actor: String(req.user.sub), action: 'finance.recovery', payload: { kind: req.params.kind, id: req.params.id, reason } });
     });

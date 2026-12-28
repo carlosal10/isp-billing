@@ -152,7 +152,7 @@ export function enrichOnlineSessions({
   customerByAccount = new Map(),
   customerByStaticIp = new Map(),
 }) {
-  const mapSession = (s) => {
+  const mapSession = (s, source) => {
     const username = s.username || s.name || s.user || s.account || s.login || "";
     const acct = String(username || "").trim();
     const accountCandidates = [
@@ -183,8 +183,10 @@ export function enrichOnlineSessions({
         : typeof s.disabled !== "undefined"
           ? !!s.disabled
           : undefined;
+    // An observed PPPoE session is online even when its billing record is inactive.
+    // Don't derive its network action from billing status when the router flag is absent.
     const isDisabled =
-      apiDisabled !== undefined ? apiDisabled : status && status !== "active";
+      apiDisabled !== undefined ? apiDisabled : source === "PPPoE" ? false : Boolean(status && status !== "active");
     const toNum = (v) => {
       const n = Number(v);
       return Number.isFinite(n) ? n : 0;
@@ -211,18 +213,18 @@ export function enrichOnlineSessions({
   };
 
   const ppp = (Array.isArray(pppoeSessions) ? pppoeSessions : []).map((s) => ({
-    ...mapSession(s),
+    ...mapSession(s, "PPPoE"),
     source: "PPPoE",
   }));
   const hs = showHotspot
     ? (Array.isArray(hotspotSessions) ? hotspotSessions : []).map((s) => ({
-        ...mapSession(s),
+        ...mapSession(s, "Hotspot"),
         source: "Hotspot",
       }))
     : [];
   const st = showStatic
     ? (Array.isArray(staticSessions) ? staticSessions : []).map((s) => ({
-        ...mapSession(s),
+        ...mapSession(s, "Static"),
         source: "Static",
       }))
     : [];
