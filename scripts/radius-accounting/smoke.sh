@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp="$(mktemp -d)"
-name="swiftbridge-radius-ci-$"
+name="swiftbridge-radius-ci-$$"
 worker="${name}-worker"
 image="swiftbridge-radius-ci:local"
 vol="swiftbridge-radius-ci-$$"
