@@ -187,3 +187,32 @@ test('C2B receipt survives a failed first attempt and duplicate event IDs withou
   assert.equal(await Ledger.countDocuments({ payment: payment._id }), before);
   assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 0);
 });
+
+test('cash invoice settlement updates billing immediately while router access stays queued', async () => {
+  const f = await fixture();
+  const Outbox = require('../models/AccessOutbox');
+  await Customer.updateOne({ _id: f.customer._id, tenantId: f.tenantId }, { $set: { status: 'inactive' }, $unset: { expiryDate: 1 } });
+  const before = await Customer.findById(f.customer._id);
+  assert.equal(before.status, 'inactive');
+  const result = await finance.markInvoicePaidManually({ tenantId: f.tenantId, invoiceId: f.invoice._id, actor: 'test-owner' });
+  assert.equal(result.invoice.balanceDue, 0);
+  assert.equal(result.payment.method, 'manual');
+  assert.ok(result.payment.transactionId);
+  const customer = await Customer.findById(f.customer._id);
+  assert.equal(customer.status, 'active');
+  assert.ok(customer.expiryDate > new Date());
+  const pending = await Outbox.findOne({ tenantId: f.tenantId, customerId: f.customer._id });
+  assert.equal(pending.status, 'pending');
+  const replay = await finance.markInvoicePaidManually({ tenantId: f.tenantId, invoiceId: f.invoice._id, actor: 'test-owner' });
+  assert.equal(replay.payment, null);
+  assert.equal(await Payment.countDocuments({ tenantId: f.tenantId, customer: f.customer._id }), 1);
+  // Simulate an older settled invoice awaiting the previously disabled worker.
+  await Customer.updateOne({ _id: f.customer._id, tenantId: f.tenantId }, { $set: { status: 'inactive' }, $unset: { expiryDate: 1 } });
+  await require('../services/customerAccessService').recomputeCustomerBillingEntitlement({ tenantId: f.tenantId, customerId: f.customer._id });
+  assert.equal((await Customer.findById(f.customer._id)).status, 'active');
+  assert.equal((await Outbox.findById(pending._id)).status, 'pending');
+  assert.equal(await Payment.countDocuments({ tenantId: f.tenantId, customer: f.customer._id }), 1);
+  await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: result.payment._id, nextStatus: 'Refunded' });
+  assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
+  assert.equal((await Outbox.findById(pending._id)).status, 'pending');
+});

@@ -1,0 +1,45 @@
+name: Focused billing hotfix
+on:
+  push:
+    branches: ['hotfix/billing-entitlement-backend-20261228', 'hotfix/billing-entitlement-frontend-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    if: contains(github.ref, 'billing-entitlement-backend')
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      MONGO_URI: mongodb://127.0.0.1:27017/isp_billing_ci
+      JWT_SECRET: ci-jwt-secret-with-enough-length
+      CLIENT_URL: http://localhost:3000
+      PUBLIC_BASE_URL: http://localhost:3000
+      MPESA_ENV: sandbox
+      JOBS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check server/App.js && node -e "require('./server/App'); process.exit(0)"
+      - run: npm run test:server
+      - run: npm run test:integration
+  frontend:
+    if: contains(github.ref, 'billing-entitlement-frontend')
+    runs-on: ubuntu-latest
+    env:
+      CI: true
+      REACT_APP_API_URL: http://localhost:5000/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run ci:client
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

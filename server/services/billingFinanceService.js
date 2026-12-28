@@ -25,7 +25,13 @@ const {
   resolvePlanDurationDays,
   resolveEntitlementAnchor,
 } = require('./paymentEntitlementService');
-const { enqueueAccessSync: syncCustomerAccessFromPayments } = require('./accessOutboxService');
+const { enqueueAccessSync } = require('./accessOutboxService');
+// Keep the billing state and queued network intent in the same transaction.
+async function syncCustomerAccessFromPayments({ tenantId, customerId }) {
+  if (!customerId) return null;
+  await require('./customerAccessService').recomputeCustomerBillingEntitlement({ tenantId, customerId });
+  return enqueueAccessSync({ tenantId, customerId });
+}
 const { transactional } = require('./financialTransaction');
 const { createHash } = require('node:crypto');
 const { initiateSTKPush } = require('../utils/mpesa');
@@ -783,8 +789,10 @@ async function syncPaymentFinancials({ paymentId, actor = null, reason = null })
 
   const fingerprint = paymentFingerprint(payment);
   if (payment.isFinanciallyApplied && payment.financialFingerprint === fingerprint) return payment;
-  if (payment.isFinanciallyApplied) await reversePaymentFinancials(payment, reason || 'Payment financial sync');
+  const wasApplied = payment.isFinanciallyApplied;
+  if (wasApplied) await reversePaymentFinancials(payment, reason || 'Payment financial sync');
   if (!SETTLED_PAYMENT_STATUSES.has(String(payment.status || '')) || payment.isDeleted) {
+    if (wasApplied) await syncCustomerAccessFromPayments({ tenantId: payment.tenantId, customerId: payment.customer?._id || payment.customer });
     return loadPaymentForFinance(paymentId);
   }
 
@@ -830,11 +838,6 @@ async function markInvoicePaidManually({ tenantId, invoiceId, actor = null, note
     paymentId: payment._id,
     actor,
     reason: 'Manual invoice settlement',
-  });
-  await syncCustomerAccessFromPayments({
-    tenantId,
-    customerId: invoice.customer?._id || invoice.customer,
-    debugId: `invoice-manual-${String(payment._id)}`,
   });
 
   return {
