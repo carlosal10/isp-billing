@@ -371,3 +371,16 @@ tfoot td {
 }
 
 @media (max-width: 440px) { .quick-counters { grid-template-columns: 1fr; } }
+
+.dashboard-portal-access {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px 24px; margin: 0 0 18px; padding: 16px 20px;
+  border: 1px solid #dce4ee; border-radius: 13px; background: #fff;
+}
+.dashboard-portal-access > div { min-width: 0; }
+.dashboard-portal-access h2 { margin: 0 0 4px; color: #071a2f; font-size: 1.02rem; }
+.dashboard-portal-access p { margin: 0; color: #475569; font-size: .86rem; line-height: 1.5; }
+.dashboard-portal-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dashboard-portal-link a { color: #164bb7; overflow-wrap: anywhere; min-width: 0; }
+.dashboard-portal-link small, .dashboard-portal-link [role="status"]:not(:empty) { flex-basis: 100%; color: #475569; }
+.dashboard-portal-link .btn { margin: 0; }

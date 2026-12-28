@@ -49,16 +49,11 @@ function loginModeCopy(mode) {
   };
 }
 
-export default function Login() {
+export default function Login({ mode = "tenant" }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { login, loginCustomer, loginPlatform } = useAuth();
 
-  const queryMode = new URLSearchParams(location.search).get("mode");
-  const initialMode =
-    queryMode === "platform" ? "platform" : queryMode === "customer" ? "customer" : "tenant";
-
-  const [mode, setMode] = useState(initialMode);
   const [form, setForm] = useState({
     email: "",
     password: "",
@@ -74,17 +69,6 @@ export default function Login() {
 
   const from = location.state?.from?.pathname || "/";
   const copy = useMemo(() => loginModeCopy(mode), [mode]);
-
-  useEffect(() => {
-    const nextQueryMode = new URLSearchParams(location.search).get("mode");
-    setMode(
-      nextQueryMode === "platform"
-        ? "platform"
-        : nextQueryMode === "customer"
-          ? "customer"
-          : "tenant"
-    );
-  }, [location.search]);
 
   useEffect(() => {
     let mounted = true;
@@ -131,20 +115,6 @@ export default function Login() {
       setLoading(false);
     }
   }
-
-  const switchMode = (nextMode) => {
-    if (nextMode === mode) return;
-    setErr("");
-    setMode(nextMode);
-    navigate(
-      nextMode === "platform"
-        ? "/login?mode=platform"
-        : nextMode === "customer"
-          ? "/login?mode=customer"
-          : "/login",
-      { replace: true }
-    );
-  };
 
   return (
     <main className="login-shell" aria-label="Login">
@@ -204,29 +174,9 @@ export default function Login() {
 
       <section className="login-right">
         <form onSubmit={handleSubmit} className="login-form" aria-label="Sign in form">
-          <div className="login-mode-switch" role="group" aria-label="Login type">
-            <button
-              type="button"
-              className={mode === "tenant" ? "active" : ""}
-              onClick={() => switchMode("tenant")}
-            >
-              Tenant Workspace
-            </button>
-            <button
-              type="button"
-              className={mode === "platform" ? "active" : ""}
-              onClick={() => switchMode("platform")}
-            >
-              Platform Admin
-            </button>
-            <button
-              type="button"
-              className={mode === "customer" ? "active" : ""}
-              onClick={() => switchMode("customer")}
-            >
-              Customer Portal
-            </button>
-          </div>
+          <h2 className="login-realm-title">
+            {mode === "platform" ? "Platform Console" : mode === "customer" ? "Customer Portal" : "ISP Workspace"}
+          </h2>
 
           <div
             className="helper-text"
@@ -248,7 +198,7 @@ export default function Login() {
               ? "Use your separate platform administrator account. Super administrators have access to the full control center."
               : mode === "customer"
                 ? "Use your ISP workspace, account number, and portal PIN."
-                : "Use your tenant account to access billing, networking, and collections."}
+                : "Sign in to your ISP workspace to manage billing, networking, and collections."}
           </div>
 
           {mode === "customer" ? (

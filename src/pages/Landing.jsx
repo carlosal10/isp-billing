@@ -68,9 +68,6 @@ export default function Landing() {
           </div>
 
           <div className="landing-nav-actions">
-            <Link className="landing-link-button" to="/login?mode=customer">
-              Customer portal
-            </Link>
             <Link className="landing-primary-button compact" to="/login">
               Sign in <MdArrowForward aria-hidden="true" />
             </Link>

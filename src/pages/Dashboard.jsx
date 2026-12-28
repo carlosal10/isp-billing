@@ -9,6 +9,7 @@ import CustomerDetailsPanel from "../components/CustomerDetailsPanel";
 import CustomersBrowserModal from "../components/CustomersBrowserModal";
 import { CollectionsTrendCard } from "../components/dashboard/CollectionsTrendCard";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
+import { CustomerPortalAccess } from "../components/dashboard/CustomerPortalAccess";
 import { ExpiryTablesSection } from "../components/dashboard/ExpiryTablesSection";
 import { OnlineUsersSection } from "../components/dashboard/OnlineUsersSection";
 import { QuickCounters } from "../components/dashboard/QuickCounters";
@@ -453,6 +454,8 @@ export default function Dashboard() {
           }}
           onSelectCustomer={openCustomerDetails}
         />
+
+        <CustomerPortalAccess />
 
         {loading.stats ? (
           <div className="skel-row" aria-hidden>

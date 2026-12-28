@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
-import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { GiHamburgerMenu } from "react-icons/gi";
 import "./App.css";
 import "./theme.css";
@@ -62,7 +62,7 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { isAuthed, authMode, role, status, user } = useAuth();
   const isPlatformAdmin = role === "platform-admin" || authMode === "platform";
   const isPlatformOwner = isPlatformAdmin && user?.isSuper === true;
@@ -117,6 +117,39 @@ function AppRoutes() {
 
   if(status==="unknown")return <RouteFallback/>;
 
+  // Canonical sign-in entry points are separate. Keep prior bookmarked URLs
+  // working without offering a realm switch on the public sign-in page.
+  const loginPath = pathname.toLowerCase().replace(/\/+$/, "");
+  if (loginPath === "/login") {
+    const oldMode = new URLSearchParams(search).get("mode");
+    if (oldMode === "platform") return <Navigate to="/platform/login" replace />;
+    if (oldMode === "customer") return <Navigate to="/portal/login" replace />;
+  }
+
+  // Never silently switch an authenticated tab to another realm, reuse its
+  // token, or log the operator out just because they opened a portal link.
+  const requestedRealm =
+    loginPath === "/platform/login" ? "platform" :
+    loginPath === "/portal/login" ? "customer" :
+    loginPath === "/login" ? "tenant" : null;
+  if (isAuthed && requestedRealm) {
+    const currentRealm = isPlatformAdmin ? "platform" : isCustomerPortal ? "customer" : "tenant";
+    const home = isPlatformAdmin ? platformHome : isCustomerPortal ? "/portal" : "/";
+    if (requestedRealm === currentRealm) return <Navigate to={home} replace />;
+    const label = requestedRealm === "platform" ? "Platform Console" :
+      requestedRealm === "customer" ? "Customer Portal" : "ISP Workspace";
+    return (
+      <main className="route-loading">
+        <section aria-labelledby="separate-realm-title">
+          <h1 id="separate-realm-title">{label}</h1>
+          <p>You're already signed in to another workspace in this browser.</p>
+          <p>Open this link in a private window or separate browser profile to sign in without changing your current session.</p>
+          <Link to={home}>Return to your workspace</Link>
+        </section>
+      </main>
+    );
+  }
+
   if (!isAuthed) {
     return (
       <>
@@ -126,8 +159,11 @@ function AppRoutes() {
             <Route path="/hotspot/:tenantSlug" element={<HotspotPortal />} />
             <Route path="/hotspot" element={<HotspotPortal />} />
             <Route path="/invite/accept" element={<InviteAccept />} />
-            <Route path="/portal" element={<Navigate to="/login?mode=customer" replace />} />
-            <Route path="/login" element={<Login />} />
+            <Route path="/portal" element={<Navigate to="/portal/login" replace />} />
+            <Route path="/login" element={<Login key="tenant" mode="tenant" />} />
+            <Route path="/platform/login" element={<Login key="platform" mode="platform" />} />
+            <Route path="/platform/*" element={<Navigate to="/platform/login" replace />} />
+            <Route path="/portal/login" element={<Login key="customer" mode="customer" />} />
             <Route path="/portal/setup" element={<PortalSetup />} />
             <Route path="/register" element={<Register />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />

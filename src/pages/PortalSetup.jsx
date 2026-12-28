@@ -25,7 +25,7 @@ export default function PortalSetup() {
     finally { setBusy(false); }
   }
   return <main className="portal-setup-shell">
-    <Link to="/login?mode=customer" className="back-link">← Back to sign in</Link>
+    <Link to="/portal/login" className="back-link">← Back to sign in</Link>
     <section className="portal-setup-card">
       <span className="eyebrow">CUSTOMER ACCESS</span>
       <h1>{done ? 'Your PIN is ready' : challengeId ? 'Verify your account' : 'Set up your portal PIN'}</h1>
@@ -43,7 +43,7 @@ export default function PortalSetup() {
         <div className="form-actions"><button type="submit" disabled={!ready||busy}>{busy ? 'Please wait…' : challengeId ? 'Verify and save PIN' : 'Send verification code'}</button>
           {challengeId && <button type="button" className="secondary" disabled={busy} onClick={() => { setChallengeId(''); setMessage(''); setError(''); }}>Start again</button>}</div>
       </form>}
-      {done && <Link className="btn" to="/login?mode=customer">Sign in to your account</Link>}
+      {done && <Link className="btn" to="/portal/login">Sign in to your account</Link>}
     </section>
   </main>;
 }

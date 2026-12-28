@@ -134,3 +134,33 @@ test('provider receipt import preserves a discrepancy and its investigation', as
   await page.getByRole('button', { name: 'Save investigation' }).click();
   await expect(page.getByRole('cell', { name: 'Provider export issue logged for correction' })).toBeVisible();
 });
+
+test('dedicated login pages preserve legacy links without public realm buttons', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'ISP Workspace', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Platform Admin', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Customer Portal', exact: true })).toHaveCount(0);
+  await page.goto('/login?mode=platform');
+  await expect(page).toHaveURL(/\/platform\/login$/);
+  await expect(page.getByRole('button', { name: 'Sign In To Platform' })).toBeVisible();
+  await page.goto('/platform/overview');
+  await expect(page).toHaveURL(/\/platform\/login$/);
+  await page.goto('/login?mode=customer');
+  await expect(page).toHaveURL(/\/portal\/login$/);
+  await expect(page.getByRole('button', { name: 'Open Customer Portal' })).toBeVisible();
+  await page.goto('/portal');
+  await expect(page).toHaveURL(/\/portal\/login$/);
+});
+
+test('tenant dashboard shares the customer portal without switching active realms', async ({ page }) => {
+  await login(page);
+  const portal = page.getByRole('region', { name: 'Customer portal' });
+  await expect(portal).toBeVisible();
+  await expect(portal.getByRole('link', { name: /\/portal\/login/ })).toHaveAttribute('href', /\/portal\/login$/);
+  await expect(portal.getByRole('button', { name: 'Copy portal link' })).toBeVisible();
+  await page.goto('/portal/login');
+  await expect(page.getByText(/already signed in to another workspace/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Customer Portal' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Return to your workspace' }).click();
+  await expect(portal).toBeVisible();
+});

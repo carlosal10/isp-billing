@@ -89,7 +89,7 @@ export default function CustomerPortal() {
 
   const handleLogout = async () => {
     await logout();
-    navigate("/login?mode=customer", { replace: true });
+    navigate("/portal/login", { replace: true });
   };
 
   const submitTicket = async (event) => {

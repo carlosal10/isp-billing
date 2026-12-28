@@ -125,7 +125,7 @@ export default function Sidebar({ open, toggleSidebar }) {
     try {
       await logout();
     } finally {
-      navigate(isPlatformAdmin ? "/login?mode=platform" : "/login", { replace: true });
+      navigate(isPlatformAdmin ? "/platform/login" : "/login", { replace: true });
     }
   };
 

@@ -237,29 +237,15 @@
 .form-links{ display:flex; justify-content:center; gap:8px; align-items:center; margin-top:8px }
 .form-links .sep{ opacity:.5 }
 .sso-actions{ display:grid; grid-template-columns:1fr 1fr; gap:10px }
-.login-mode-switch{
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  gap:8px;
-  margin-bottom: 14px;
-  padding: 6px;
+.login-realm-title {
+  margin: 0 0 14px;
+  padding: 13px 12px;
   border-radius: 8px;
-  background: #e2e8f0;
-}
-.login-mode-switch button{
-  height: 42px;
-  border: none;
-  border-radius: 6px;
+  background: #e8f0fe;
+  color: #164bb7;
+  font-size: 1.12rem;
   font-weight: 800;
-  background: transparent;
-  color: #334155;
-  cursor: pointer;
-  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
-}
-.login-mode-switch button.active{
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 12px 24px rgba(15, 23, 42, .10);
+  text-align: center;
 }
 
 /* Ensure consistent control sizes across all auth forms */
