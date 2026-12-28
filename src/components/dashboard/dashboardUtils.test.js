@@ -100,6 +100,13 @@ describe("dashboardUtils", () => {
     expect(rows[1]).toMatchObject({bytesIn:null, bytesOut:null});
   });
 
+  test("retains recorded account usage on PPPoE rows without treating static usage as RADIUS",()=>{
+    const usage={quality:"radius_recorded",uploadBytes:"123",downloadBytes:"456",intervals:2};
+    const rows=enrichOnlineSessions({pppoeSessions:[{username:"p1",rollingUsage:usage}], staticSessions:[{address:"10.0.0.2",rollingUsage:usage}]});
+    expect(rows[0].rollingUsage).toEqual(usage);
+    expect(rows[1].rollingUsage).toBeNull();
+  });
+
   test("computes due soon, expired, counters, and 14-day payment chart", () => {
     const now = new Date("2026-10-10T12:00:00Z").getTime();
     const customers = [

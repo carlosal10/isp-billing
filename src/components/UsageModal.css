@@ -104,3 +104,49 @@
 }
 
 
+
+/* Recorded traffic analytics */
+.usage-panel-body { display: grid; gap: 14px; }
+.usage-panel-header { z-index: 2; }
+.usage-analytics { min-width: 0; }
+.usage-analytics-header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.usage-analytics-header h3 { color: #0a1f44; font-size: 1.35rem; margin: 4px 0; }
+.usage-analytics-header p, .usage-chart-card p { color: #475569; margin: 4px 0 12px; font-size: .88rem; }
+.usage-eyebrow { font-size: .72rem; letter-spacing: .09em; font-weight: 750; color: #475569; }
+.usage-analytics-controls { display: flex; flex-wrap: wrap; gap: 5px; border: 1px solid #dbe3ef; padding: 4px; border-radius: 10px; background: #f8fafc; }
+.usage-analytics-controls button { border: 1px solid transparent; color: #334155; background: transparent; }
+.usage-analytics-controls button.active { background: #175cd3; color: #fff; font-weight: 700; box-shadow: 0 1px 3px #0a1f4426; }
+.usage-coverage { margin: 14px 0; padding: 12px 14px; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 8px; background: #eff6ff; color: #1e3a5f; font-size: .85rem; }
+.usage-coverage p { margin: 5px 0 0; line-height: 1.5; }
+.usage-metric-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 14px 0; }
+.usage-metric { border: 1px solid #e2e8f0; border-radius: 11px; padding: 12px; background: #f8fafc; display: grid; align-content: start; gap: 6px; min-width: 0; }
+.usage-metric span { font-size: .75rem; color: #475569; font-weight: 650; }
+.usage-metric strong { color: #0a1f44; font-size: clamp(1rem,2vw,1.45rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage-metric small { font-size: .74rem; line-height: 1.4; color: #475569; }
+.usage-chart-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.usage-chart-card { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.usage-chart-heading { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; justify-content: space-between; }
+.usage-chart-heading h4 { color: #0a1f44; margin: 0; font-size: 1rem; font-weight: 700; }
+.usage-chart-count { font-size: .72rem; font-weight: 650; color: #475569; background: #f1f5f9; border-radius: 99px; padding: 4px 8px; }
+.usage-chart-canvas { position: relative; height: 246px; min-width: 0; }
+.usage-accounts-chart { grid-column: 1/-1; }
+.usage-chart-accounts { height: 310px; }
+.usage-panel .usage-chart-accounts canvas { max-height: 310px; }
+.usage-data-details { margin-top: 8px; }
+.usage-data-details summary { color: #175cd3; font-size: .82rem; font-weight: 700; cursor: pointer; padding: 6px 0; }
+.usage-data-details .table-scroll { max-height: 260px; overflow: auto; }
+.usage-panel .recorded-usage-cell { min-width: 140px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-panel .recorded-usage-cell strong, .usage-panel .recorded-usage-cell small { display: block; }
+.usage-panel .recorded-usage-cell small { margin-top: 2px; color: #475569; font-size: .74rem; }
+.usage-analytics-controls button:focus-visible, .usage-data-details summary:focus-visible { outline: 2px solid #175cd3; outline-offset: 2px; }
+@media(max-width:900px) {
+  .usage-metric-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .usage-chart-grid { grid-template-columns: 1fr; }
+}
+@media(max-width:420px) {
+  .usage-panel-header { align-items: flex-start; }
+  .usage-panel-header h2 { font-size: .98rem; }
+  .usage-chart-card { padding: 10px; }
+  .usage-chart-canvas { height: 210px; }
+  .usage-chart-accounts { height: 270px; }
+}

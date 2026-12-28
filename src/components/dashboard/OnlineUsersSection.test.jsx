@@ -16,3 +16,18 @@ it("formats each subscriber and known page totals without hiding exact bytes", (
   expect(within(total).getByText("2.58 GB")).toBeVisible();
   expect(within(total).getByText("31.52 GB")).toBeVisible();
 });
+
+it("displays account-level recorded usage separately from session counters",()=>{
+  render(<OnlineUsersSection enrichedOnline={[
+    {source:"PPPoE",accountNumber:"active",bytesIn:42,bytesOut:56,rollingUsage:{quality:"radius_recorded",uploadBytes:"2000000000",downloadBytes:"3000000000",intervals:2,observedFrom:"2026-12-28T10:00:00Z",observedTo:"2026-12-28T10:05:00Z"}},
+    {source:"PPPoE",accountNumber:"missing",bytesIn:0,bytesOut:0},
+    {source:"Static",accountNumber:"static",rollingUsage:{quality:"radius_recorded",uploadBytes:"9",downloadBytes:"9",intervals:1}},
+  ]} isAuthedContext acting={{}} showStatic onToggleStatic={vi.fn()} onToggleHotspot={vi.fn()}/>);
+  const row=screen.getByRole("row",{name:/^PPPoE active/});
+  expect(within(row).getByText("42 B")).toBeVisible();
+  expect(within(row).getByText("56 B")).toBeVisible();
+  expect(within(row).getByText("5 GB")).toBeVisible();
+  expect(within(row).getByText("↑ 2 GB · ↓ 3 GB")).toBeVisible();
+  expect(within(screen.getByRole("row",{name:/PPPoE missing/})).getByText("Not recorded")).toBeVisible();
+  expect(within(screen.getByRole("row",{name:/Static static/})).getByText("Not applicable")).toBeVisible();
+});

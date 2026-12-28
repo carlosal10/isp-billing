@@ -387,3 +387,8 @@ tfoot td {
 
 .traffic-counter { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .traffic-counter-hint { color: #475569; font-size: .82rem; margin: 6px 0 0; line-height: 1.5; }
+
+/* Account-level recorded usage; independent from the two session counters. */
+.recorded-usage-cell { min-width: 140px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.recorded-usage-cell strong { display: block; color: var(--ds-primary, #071a2f); }
+.recorded-usage-cell small { display: block; margin-top: 2px; color: #475569; font-size: .76rem; line-height: 1.45; }

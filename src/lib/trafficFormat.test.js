@@ -12,6 +12,12 @@ describe("human-readable decimal traffic", () => {
     expect(formatTrafficBytes(185198426201)).toBe("185.2 GB");
     expect(formatTrafficBytes(1234567890000)).toBe("1.23 TB");
   });
+  it("preserves exact decimal integer strings for recorded accounting", () => {
+    expect(exactTrafficBytes("9007199254740993")).toBe("9,007,199,254,740,993 bytes");
+    expect(formatTrafficBytes("0")).toBe("0 B");
+    expect(formatTrafficBytes("2500000000")).toBe("2.5 GB");
+    expect(formatTrafficBytes("broken")).toBe("—");
+  });
   it("preserves exact values in tooltips", () => {
     expect(exactTrafficBytes(185198426201)).toBe("185,198,426,201 bytes");
     expect(exactTrafficBytes(1)).toBe("1 byte");

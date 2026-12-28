@@ -213,6 +213,7 @@ export function enrichOnlineSessions({
       bytesIn: normalizeByteCounter(s.bytesIn, s.rx, s["bytes-in"]),
       bytesOut: normalizeByteCounter(s.bytesOut, s.tx, s["bytes-out"]),
       planName: c?.plan?.name || s.plan || "-",
+      rollingUsage: source === "PPPoE" ? s.rollingUsage || null : null,
       source: s.source || "PPPoE",
       isDisabled,
     };

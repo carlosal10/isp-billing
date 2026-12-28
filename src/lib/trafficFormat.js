@@ -3,7 +3,8 @@
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
 const base = 1000n;
 
-function integerBytes(value) {
+export function integerBytes(value) {
+  if (typeof value === "string" && /^\d{1,80}$/.test(value)) return BigInt(value);
   if (typeof value === "bigint") return value >= 0n ? value : null;
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : null;
 }

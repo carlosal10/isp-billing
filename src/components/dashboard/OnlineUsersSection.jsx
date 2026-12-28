@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PAGE_SIZE, exportOnlineUsersCsv } from "./dashboardUtils";
 import { exactTrafficBytes, formatTrafficBytes, sumKnownTrafficBytes } from "../../lib/trafficFormat";
+import { RecordedUsageCell } from "./RecordedUsageCell";
 
 export function OnlineUsersSection({
   enrichedOnline,
@@ -77,7 +78,7 @@ export function OnlineUsersSection({
         </div>
       </div>
 
-      <p className="traffic-counter-hint">Usage since each session connected. Hover for exact bytes; — means unavailable.</p>
+      <p className="traffic-counter-hint">Upload and download are current-session totals. Last 24h is recorded account usage across sessions; it can be partial. Hover for exact bytes.</p>
 
       {!loadingSessions && enrichedOnline.length === 0 && !sessionError && (
         <div
@@ -110,6 +111,7 @@ export function OnlineUsersSection({
               <th>Uptime</th>
               <th title="Bytes in from subscriber">Upload</th>
               <th title="Bytes out to subscriber">Download</th>
+              <th title="Recorded RADIUS traffic for the account across sessions, not an estimate">Last 24h recorded</th>
               <th>Plan</th>
               <th>Actions</th>
             </tr>
@@ -125,6 +127,7 @@ export function OnlineUsersSection({
                 <td>{u.uptime}</td>
                 <td className="num traffic-counter" title={exactTrafficBytes(u.bytesIn)}>{formatTrafficBytes(u.bytesIn)}</td>
                 <td className="num traffic-counter" title={exactTrafficBytes(u.bytesOut)}>{formatTrafficBytes(u.bytesOut)}</td>
+                <RecordedUsageCell usage={u.rollingUsage} applicable={u.source === "PPPoE"}/>
                 <td>{u.planName}</td>
                 <td>
                   {u.source === "Static" && u.accountNumber && (
@@ -176,7 +179,7 @@ export function OnlineUsersSection({
             ))}
             {enrichedOnline.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ textAlign: "center" }}>
+                <td colSpan={11} style={{ textAlign: "center" }}>
                   {sessionError
                     ? `Failed to load sessions: ${sessionError}`
                     : isAuthedContext
@@ -193,6 +196,7 @@ export function OnlineUsersSection({
               </td>
               <td className="num traffic-counter" title={exactTrafficBytes(pageBytesIn)}>{formatTrafficBytes(pageBytesIn)}</td>
               <td className="num traffic-counter" title={exactTrafficBytes(pageBytesOut)}>{formatTrafficBytes(pageBytesOut)}</td>
+              <td />
               <td />
               <td />
             </tr>

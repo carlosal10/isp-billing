@@ -27,10 +27,16 @@ import {
 } from "../components/dashboard/dashboardUtils";
 import { usePageVisibility } from "../components/dashboard/usePageVisibility";
 import { useAuth } from "../context/AuthContext";
+import { useServer } from "../context/ServerContext";
 import { api } from "../lib/apiClient";
 
 export default function Dashboard() {
   const { isAuthenticated, token, ispId, user } = useAuth();
+  const { selected: selectedServer = "" } = useServer();
+  const sessionScopeKey = JSON.stringify([ispId || "",selectedServer]);
+  const sessionScopeRef = useRef(sessionScopeKey);
+  sessionScopeRef.current = sessionScopeKey;
+  const [sessionScope, setSessionScope] = useState(null);
   const pageVisible = usePageVisibility();
   const mountedRef = useRef(true);
 
@@ -175,16 +181,18 @@ export default function Dashboard() {
   const loadSessions = useCallback(
     async (signal) => {
       if (!isAuthenticated || !token || !ispId) return;
+      const current = () => mountedRef.current && sessionScopeRef.current === sessionScopeKey && !signal?.aborted;
+      const options = { signal, ...(selectedServer ? { headers: { 'x-isp-server': selectedServer } } : {}) };
       try {
         setLoading((l) => ({ ...l, sessions: true }));
 
         const pppoe = await retry(
           async () => {
             try {
-              const { data } = await api.get("/pppoe/active", { signal });
+              const { data } = await api.get("/pppoe/active", options);
               return Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
             } catch {
-              const { data } = await api.get("/mikrotik/pppoe/active", { signal });
+              const { data } = await api.get("/mikrotik/pppoe/active", options);
               return Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
             }
           },
@@ -193,7 +201,7 @@ export default function Dashboard() {
 
         let hs = [];
         try {
-          const { data } = await api.get("/hotspot/active", { signal });
+          const { data } = await api.get("/hotspot/active", options);
           hs = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
         } catch {
           hs = [];
@@ -201,28 +209,30 @@ export default function Dashboard() {
 
         let st = [];
         try {
-          const { data } = await api.get("/static/active", { signal });
+          const { data } = await api.get("/static/active", options);
           st = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
         } catch {
           st = [];
         }
 
-        if (!mountedRef.current) return;
+        if (!current()) return;
+        setSessionScope(sessionScopeKey);
         setPppoeSessions(pppoe);
         setHotspotSessions(hs);
         setStaticSessions(st);
         setErrors((e) => ({ ...e, sessions: null }));
       } catch (e) {
-        if (!mountedRef.current) return;
+        if (!current()) return;
+        setSessionScope(sessionScopeKey);
         setErrors((er) => ({ ...er, sessions: e?.message || String(e) }));
         setPppoeSessions([]);
         setHotspotSessions([]);
         setStaticSessions([]);
       } finally {
-        if (mountedRef.current) setLoading((l) => ({ ...l, sessions: false }));
+        if (current()) setLoading((l) => ({ ...l, sessions: false }));
       }
     },
-    [isAuthenticated, token, ispId]
+    [isAuthenticated, token, ispId, selectedServer, sessionScopeKey]
   );
 
   const setActingFlag = useCallback((account, v) => {
@@ -280,7 +290,7 @@ export default function Dashboard() {
     ]);
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, token, ispId]);
+  }, [isAuthenticated, token, ispId, selectedServer]);
 
   useEffect(() => {
     if (!isAuthenticated || !token || !ispId || !pageVisible) return undefined;
@@ -291,7 +301,7 @@ export default function Dashboard() {
     }, REFRESH_FAST_MS);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, token, ispId, pageVisible]);
+  }, [isAuthenticated, token, ispId, pageVisible, selectedServer]);
 
   useEffect(() => {
     if (!isAuthenticated || !token || !ispId || !pageVisible) return undefined;
@@ -396,9 +406,9 @@ export default function Dashboard() {
   const enrichedOnline = useMemo(
     () =>
       enrichOnlineSessions({
-        pppoeSessions,
-        hotspotSessions,
-        staticSessions,
+        pppoeSessions: sessionScope === sessionScopeKey ? pppoeSessions : [],
+        hotspotSessions: sessionScope === sessionScopeKey ? hotspotSessions : [],
+        staticSessions: sessionScope === sessionScopeKey ? staticSessions : [],
         showHotspot,
         showStatic,
         customerByAccount,
@@ -408,6 +418,8 @@ export default function Dashboard() {
       pppoeSessions,
       hotspotSessions,
       staticSessions,
+      sessionScope,
+      sessionScopeKey,
       showHotspot,
       showStatic,
       customerByAccount,
@@ -492,8 +504,8 @@ export default function Dashboard() {
 
         <OnlineUsersSection
           enrichedOnline={enrichedOnline}
-          loadingSessions={loading.sessions}
-          sessionError={errors.sessions}
+          loadingSessions={loading.sessions || sessionScope !== sessionScopeKey}
+          sessionError={sessionScope === sessionScopeKey ? errors.sessions : null}
           isAuthedContext={Boolean(isAuthenticated && token && ispId)}
           showHotspot={showHotspot}
           onToggleHotspot={() => setShowHotspot((v) => !v)}
