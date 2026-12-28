@@ -7,7 +7,6 @@ import {
   MdDashboard,
   MdDns,
   MdHistory,
-  MdKey,
   MdLan,
   MdLogout,
   MdNotificationsActive,
@@ -64,8 +63,6 @@ const navigationGroups = [
   {
     label: "Administration",
     items: [
-      { to: "/team-access", label: "Team access", icon: FaUsers },
-      { to: "/api-keys", label: "API keys", icon: MdKey },
       { to: "/audit-logs", label: "Audit logs", icon: MdSecurity },
       { to: "/payment-settings", label: "Payment integrations", icon: RiLinksLine },
       { to: "/settings", label: "Settings", icon: MdSettings },
@@ -163,6 +160,7 @@ export default function Sidebar({ open, toggleSidebar }) {
             </NavLink>
             {user?.isSuper === true && <>
               <NavLink className={navClassName} to="/platform/managed-routers" onClick={handleNavigate}><MdWifiTethering /><span>Managed routers</span></NavLink>
+              <NavLink className={navClassName} to="/platform/staff" onClick={handleNavigate}><FaUsers /><span>Platform staff</span></NavLink>
               <NavLink className={navClassName} to="/platform/jobs" onClick={handleNavigate}><MdSchedule /><span>System jobs</span></NavLink>
             </>}
           </section>

@@ -60,6 +60,7 @@ export default function PlatformControlCenter({tenantsOnly = false}) {
         <div className="network-actions">
           <Link className="secondary" to="/platform/managed-routers">Managed router approvals</Link>
           <Link className="secondary" to="/platform/jobs">System jobs</Link>
+          <Link className="secondary" to="/platform/staff">Platform staff</Link>
           <Link className="secondary" to="/platform/gateway-events">Payment gateway incidents</Link>
         </div>
         <p>Scheduler: <strong>{infra.jobsEnabled==null?"Unknown":infra.jobsEnabled?"Enabled":"Disabled"}</strong> · Managed relay: <strong>{infra.managedRelayEnabled==null?"Unknown":infra.managedRelayEnabled?"Enabled":"Disabled"}</strong></p>

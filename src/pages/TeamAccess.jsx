@@ -2,6 +2,7 @@ import { Field } from "../components/ui/Field";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/apiClient";
 import { useAuth } from "../context/AuthContext";
+import { Link } from "react-router-dom";
 
 const ROLE_OPTIONS = ["owner", "admin", "operator"];
 
@@ -188,10 +189,11 @@ export default function TeamAccess() {
       }}
     >
       <header>
+        <Link to="/settings">← Settings</Link>
         <div style={{ color: "#1d4ed8", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Access Control</div>
         <h1 style={{ margin: "6px 0 4px", color: "#0f172a", fontSize: 34 }}>Team Access</h1>
         <p style={{ margin: 0, color: "#475569", maxWidth: 820 }}>
-          Manage tenant members, issue invites, and keep owner/admin/operator boundaries explicit.
+          Give technicians and billing staff individual accounts for this ISP. Owner, admin and operator roles apply only to your workspace.
         </p>
       </header>
 

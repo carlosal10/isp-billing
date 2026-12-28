@@ -3,9 +3,10 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/apiClient";
 import "./Login.css";
+import TenantAdministrationLinks from "./TenantAdministrationLinks";
 
 export default function AccountSettings() {
-  const { user,logout } = useAuth();
+  const { user,logout,role } = useAuth();
   const [email, setEmail] = useState(user?.email || "");
   const [emailPassword,setEmailPassword]=useState("");
   const emailChanged=email.trim().toLowerCase()!==String(user?.email||"").toLowerCase();
@@ -135,6 +136,7 @@ export default function AccountSettings() {
   return (
     <div className="settings-page" style={{ maxWidth: 720, margin: '24px auto', padding: '0 16px' }}>
       <h2 style={{ marginTop: 0 }}>Account Settings</h2>
+      <TenantAdministrationLinks role={role} />
 
       <form onSubmit={saveSubdomain} className="space-y-3" aria-label="Tenant Subdomain">
         <h3 style={{ margin: 0 }}>Tenant Subdomain</h3>

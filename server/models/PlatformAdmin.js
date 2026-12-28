@@ -12,6 +12,9 @@ const PlatformAdminSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true, index: true },
     sessionVersion: { type: Number, default: 0, min: 0 },
     revokedAt: { type: Date, default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "PlatformAdmin", default: null },
+    accessChangedBy: { type: mongoose.Schema.Types.ObjectId, ref: "PlatformAdmin", default: null },
+    accessChangedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

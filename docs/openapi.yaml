@@ -1251,6 +1251,60 @@ paths:
       responses:
         '200': { description: Tenant directory }
         '403': { description: Platform super administrator required }
+  /platform-api/control-center/staff:
+    get:
+      summary: Platform super administrator only - paginated platform staff directory, never credentials
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Platform staff directory }
+        '403': { description: Platform super administrator required }
+    post:
+      summary: Create a non-super platform support account only
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, email, password]
+              properties:
+                username: { type: string, minLength: 2, maxLength: 100 }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 16, maxLength: 72, format: password }
+      responses:
+        '201': { description: Support account created without returning credentials or token }
+        '400': { description: Invalid account input }
+        '403': { description: Platform super administrator required }
+        '409': { description: Email already exists }
+  /platform-api/control-center/staff/{id}/access:
+    patch:
+      summary: Disable or restore support access and invalidate sessions; super-admin accounts protected
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [isActive]
+              properties:
+                isActive: { type: boolean }
+      responses:
+        '200': { description: Status changed }
+        '400': { description: Invalid request }
+        '403': { description: Platform super administrator required }
+        '404': { description: Editable support account not found }
   /platform-api/managed-wireguard/routes:
     get:
       summary: List platform-approved relay bindings for exactly one tenant (super administrator only)

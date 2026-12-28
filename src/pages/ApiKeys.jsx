@@ -2,6 +2,7 @@ import { Field } from "../components/ui/Field";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/apiClient";
 import { useAuth } from "../context/AuthContext";
+import { Link } from "react-router-dom";
 
 function formatDateTime(value) {
   if (!value) return "-";
@@ -250,10 +251,11 @@ export default function ApiKeys() {
       }}
     >
       <header>
+        <Link to="/settings">← Settings</Link>
         <div style={{ color: "#0f766e", fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>Integrations</div>
         <h1 style={{ margin: "6px 0 4px", color: "#0f172a", fontSize: 34 }}>API Keys</h1>
         <p style={{ margin: 0, color: "#475569", maxWidth: 820 }}>
-          Issue scoped keys for integrations without sharing operator credentials. Plaintext keys are shown once.
+          Optional: connect accounting, support or network systems to your own ISP. Give each integration only the scopes it needs. Plaintext keys are shown once; these keys never grant platform administration.
         </p>
       </header>
 

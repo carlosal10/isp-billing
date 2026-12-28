@@ -188,7 +188,7 @@ const ROUTE_MODULE_POLICIES = Object.freeze([
   },
   {
     file: 'server/routes/platformControlCenter.js',
-    requiredSnippets: ['router.use(requirePlatformSuperAdmin)', "select('_id name subdomain createdAt')"],
+    requiredSnippets: ['router.use(requirePlatformSuperAdmin)', "select('_id name subdomain createdAt')", "select(staffFields)", "isSuper:false,isActive:true", "isSuper:{$ne:true}", "$inc:{sessionVersion:1}"],
     reason: 'Only verified platform super admins can read cross-tenant owner metrics.',
   },
   {

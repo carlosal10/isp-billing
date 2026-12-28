@@ -41,6 +41,7 @@ const HotspotPortal = lazy(() => import("./pages/HotspotPortal"));
 const PlatformGatewayEvents = lazy(() => import("./pages/PlatformGatewayEvents"));
 const PlatformManagedRouters = lazy(() => import("./pages/PlatformManagedRouters"));
 const PlatformControlCenter = lazy(() => import("./pages/PlatformControlCenter"));
+const PlatformStaff = lazy(() => import("./pages/PlatformStaff"));
 const Register = lazy(() => import("./pages/Register"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const Routers = lazy(() => import("./pages/Routers"));
@@ -184,6 +185,7 @@ function AppRoutes() {
                   <Route path="/platform/overview" element={isPlatformOwner ? <PlatformControlCenter /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/tenants" element={isPlatformOwner ? <PlatformControlCenter tenantsOnly /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/managed-routers" element={isPlatformOwner ? <PlatformManagedRouters /> : <Navigate to={platformHome} replace />} />
+                  <Route path="/platform/staff" element={isPlatformOwner ? <PlatformStaff /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/jobs" element={isPlatformOwner ? <Jobs /> : <Navigate to={platformHome} replace />} />
                   <Route
                     path="*"
@@ -204,10 +206,12 @@ function AppRoutes() {
                   <Route path="/routers" element={<Routers />} />
                   <Route path="/jobs" element={<Navigate to="/operations-health" replace />} />
                   <Route path="/audit-logs" element={<AuditLogs />} />
-                  <Route path="/api-keys" element={<ApiKeys />} />
+                  <Route path="/settings/integrations" element={<ApiKeys />} />
+                  <Route path="/api-keys" element={<Navigate to="/settings/integrations" replace />} />
                   <Route path="/communications" element={<Communications />} />
                   <Route path="/operations-health" element={<OperationsHealth />} />
-                  <Route path="/team-access" element={<TeamAccess />} />
+                  <Route path="/settings/staff" element={<TeamAccess />} />
+                  <Route path="/team-access" element={<Navigate to="/settings/staff" replace />} />
                   <Route path="/noc" element={<NocOperations />} />
                   <Route path="/service-ops" element={<ServiceOperations />} />
                   <Route path="/support-ops" element={<SupportOperations />} />
