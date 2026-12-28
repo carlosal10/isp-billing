@@ -37,7 +37,7 @@ export function usageBuckets(rows, {from, to, step}) {
   if (end - start > 32 * DAY) return [];
   const byDate = new Map();
   for (const row of rows || []) {
-    const time = usageDate(row.date), total = usageTotals(row);
+    const time = usageDate(row?.date), total = usageTotals(row);
     if (time === null || !total) continue;
     const bucket = Math.floor(time / step) * step;
     if (bucket < start || bucket > end) continue;
