@@ -4,10 +4,10 @@ const {
   firstIpFromTarget,
   isPrivateIPv4,
   mapHotspotActiveRow,
-  mapPPPActiveRow,
   rosPrint,
   stringValue,
 } = require("./mikrotikSupport");
+const { listPppoeWithTraffic } = require('./pppoeTrafficReadService');
 
 function queryFlagDefaultTrue(value) {
   return String(value || "true").toLowerCase() !== "false";
@@ -91,16 +91,8 @@ async function getRouterPing({ tenantId, serverId }) {
 }
 
 async function listPppoeActive({ tenantId, serverId }) {
-  const cacheKey = `pppoe_active:${tenantId}`;
-  const rows = await rosPrint(tenantId, "/ppp/active/print", [], 10_000, {
-    heavy: true,
-    cacheKey,
-    cacheTtlMs: 10_000,
-    allowStaleMs: 30_000,
-    serverId,
-  });
-
-  return { ok: true, count: rows.length, users: rows.map(mapPPPActiveRow) };
+  const users = await listPppoeWithTraffic({ tenantId, serverId });
+  return { ok: true, count: users.length, users };
 }
 
 async function listHotspotActive({ tenantId, serverId }) {
@@ -368,8 +360,8 @@ async function listStaticActive({ tenantId, serverId }) {
         username,
         address: ip,
         uptime: stringValue(arp?.["last-seen"] || arp?.uptime || ""),
-        "bytes-in": 0,
-        "bytes-out": 0,
+        "bytes-in": null,
+        "bytes-out": null,
         _raw: { source: "static", arp },
       });
     }

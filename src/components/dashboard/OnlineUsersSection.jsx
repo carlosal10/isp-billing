@@ -120,8 +120,8 @@ export function OnlineUsersSection({
                 <td>{u.phone}</td>
                 <td>{u.ip}</td>
                 <td>{u.uptime}</td>
-                <td className="num">{(Number.isFinite(u.bytesIn) ? u.bytesIn : 0).toLocaleString()}</td>
-                <td className="num">{(Number.isFinite(u.bytesOut) ? u.bytesOut : 0).toLocaleString()}</td>
+                <td className="num">{Number.isFinite(u.bytesIn) ? u.bytesIn.toLocaleString() : "—"}</td>
+                <td className="num">{Number.isFinite(u.bytesOut) ? u.bytesOut.toLocaleString() : "—"}</td>
                 <td>{u.planName}</td>
                 <td>
                   {u.source === "Static" && u.accountNumber && (
@@ -186,10 +186,10 @@ export function OnlineUsersSection({
           <tfoot>
             <tr>
               <td colSpan={6} style={{ textAlign: "right", fontWeight: 600 }}>
-                Totals
+                Known page totals
               </td>
-              <td className="num">{pageBytesIn.toLocaleString()}</td>
-              <td className="num">{pageBytesOut.toLocaleString()}</td>
+              <td className="num">{onlinePageItems.some(u => Number.isFinite(u.bytesIn)) ? pageBytesIn.toLocaleString() : "—"}</td>
+              <td className="num">{onlinePageItems.some(u => Number.isFinite(u.bytesOut)) ? pageBytesOut.toLocaleString() : "—"}</td>
               <td />
               <td />
             </tr>

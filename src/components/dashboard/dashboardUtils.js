@@ -143,6 +143,16 @@ export function buildCustomerByStaticIpIndex(customers = []) {
   return map;
 }
 
+export function normalizeByteCounter(...values) {
+  for (const value of values) {
+    if (typeof value !== 'number' && typeof value !== 'string') continue;
+    if (!/^\d+$/.test(String(value).trim())) continue;
+    const n = Number(value);
+    if (Number.isSafeInteger(n) && n >= 0) return n;
+  }
+  return null;
+}
+
 export function enrichOnlineSessions({
   pppoeSessions = [],
   hotspotSessions = [],
@@ -187,10 +197,6 @@ export function enrichOnlineSessions({
     // Don't derive its network action from billing status when the router flag is absent.
     const isDisabled =
       apiDisabled !== undefined ? apiDisabled : source === "PPPoE" ? false : Boolean(status && status !== "active");
-    const toNum = (v) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : 0;
-    };
     const uptimeStr = s.uptime || (s.lastSeen ? `Last seen ${s.lastSeen}` : "-");
     const uptimeMs =
       typeof s.uptimeMs === "number" && Number.isFinite(s.uptimeMs) ? s.uptimeMs : null;
@@ -204,8 +210,8 @@ export function enrichOnlineSessions({
       ip: s.address || s.ip || s.ipAddress || "-",
       uptime: uptimeStr,
       uptimeMs,
-      bytesIn: toNum(s.bytesIn || s.rx || s["bytes-in"] || s["bytesIn"]),
-      bytesOut: toNum(s.bytesOut || s.tx || s["bytes-out"] || s["bytesOut"]),
+      bytesIn: normalizeByteCounter(s.bytesIn, s.rx, s["bytes-in"]),
+      bytesOut: normalizeByteCounter(s.bytesOut, s.tx, s["bytes-out"]),
       planName: c?.plan?.name || s.plan || "-",
       source: s.source || "PPPoE",
       isDisabled,

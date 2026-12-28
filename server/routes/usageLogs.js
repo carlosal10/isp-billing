@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const DailyUsage = require('../models/UsageLog');
+const { getRecordedBandwidth } = require('../services/usageReportService');
 const { sendCommand } = require('../utils/mikrotikConnectionManager');
 
 // Record snapshot for today (idempotent per day per tenant)
@@ -31,17 +32,19 @@ router.post('/record', async (req, res) => {
 
 // Fetch last N days of snapshots
 router.get('/daily', async (req, res) => {
-  const days = parseInt(req.query.days) || 7;
-  const fromDate = new Date();
-  fromDate.setDate(fromDate.getDate() - days);
+  const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 7));
+  const now = new Date();
+  const fromDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days + 1));
+  const routerId = req.headers['x-isp-server'] || req.query.serverId || null;
   try {
     const data = await DailyUsage.find({ tenantId: req.tenantId, date: { $gte: fromDate } })
       .sort({ date: 1 })
       .select('date activeUsersCount')
       .lean();
-    res.json({ ok: true, items: data });
+    const bandwidthItems = await getRecordedBandwidth({ tenantId: req.tenantId, routerId, fromDate });
+    res.json({ ok: true, items: data, bandwidthItems, bandwidthScope: routerId ? 'router' : 'tenant' });
   } catch (e) {
-    res.status(500).json({ ok: false, error: 'Failed to load usage' });
+    res.status(e.statusCode === 400 ? 400 : 500).json({ ok: false, error: e.statusCode === 400 ? 'Invalid usage scope' : 'Failed to load usage' });
   }
 });
 

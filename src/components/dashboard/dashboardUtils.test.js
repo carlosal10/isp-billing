@@ -91,6 +91,15 @@ describe("dashboardUtils", () => {
     expect(sessions[1].isDisabled).toBe(true);
   });
 
+  test("preserves real zero but doesn't report missing usage as zero", () => {
+    const rows = enrichOnlineSessions({ pppoeSessions: [
+      {username:'known', 'bytes-in': '0', 'bytes-out': '12345678'},
+      {username:'unknown', 'bytes-in': null, 'bytes-out': ''},
+    ] });
+    expect(rows[0]).toMatchObject({bytesIn:0, bytesOut:12345678});
+    expect(rows[1]).toMatchObject({bytesIn:null, bytesOut:null});
+  });
+
   test("computes due soon, expired, counters, and 14-day payment chart", () => {
     const now = new Date("2026-10-10T12:00:00Z").getTime();
     const customers = [

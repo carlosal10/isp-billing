@@ -94,13 +94,25 @@ function isPrivateIPv4(ip) {
   }
 }
 
+// A missing or malformed counter is unknown, never a measured zero.
+function byteCounter(...values) {
+  for (const value of values) {
+    if (typeof value !== "number" && typeof value !== "string") continue;
+    const text = String(value).trim();
+    if (!/^\d+$/.test(text)) continue;
+    const n = Number(text);
+    if (Number.isSafeInteger(n) && n >= 0) return n;
+  }
+  return null;
+}
+
 function mapPPPActiveRow(row = {}) {
   return {
     username: stringValue(row.name || row.user || row.username),
     address: stringValue(row.address || row["remote-address"] || row["ip-address"]),
     uptime: stringValue(row.uptime),
-    "bytes-in": numberValue(row["bytes-in"] || row.rx || row["rx-bytes"]),
-    "bytes-out": numberValue(row["bytes-out"] || row.tx || row["tx-bytes"]),
+    "bytes-in": byteCounter(row["bytes-in"], row.rx, row["rx-bytes"], row["rx-byte"]),
+    "bytes-out": byteCounter(row["bytes-out"], row.tx, row["tx-bytes"], row["tx-byte"]),
     _raw: row,
   };
 }
@@ -110,8 +122,8 @@ function mapHotspotActiveRow(row = {}) {
     username: stringValue(row.user || row.name || row["mac-address"]),
     address: stringValue(row.address || row["ip-address"]),
     uptime: stringValue(row.uptime),
-    "bytes-in": numberValue(row["bytes-in"]),
-    "bytes-out": numberValue(row["bytes-out"]),
+    "bytes-in": byteCounter(row["bytes-in"]),
+    "bytes-out": byteCounter(row["bytes-out"]),
     _raw: row,
   };
 }
@@ -120,7 +132,9 @@ async function rosPrint(tenantId, path, words = [], timeoutMs = 10_000, options 
   if (!tenantId) throw new Error("missing tenantId");
 
   const heavy = Boolean(options.heavy);
-  const cacheKey = options.cacheKey || (heavy ? `heavy:${tenantId}:${path}:${words.join(",")}` : null);
+  const rawCacheKey = options.cacheKey || (heavy ? `heavy:${tenantId}:${path}:${words.join(",")}` : null);
+  // A router selection must never reuse another router's counters, even in the same tenant.
+  const cacheKey = rawCacheKey == null ? null : JSON.stringify([String(tenantId), options.serverId || null, rawCacheKey]);
 
   if (cacheKey) {
     const cacheHit = getCache(cacheKey, options.allowStaleMs || 30_000);
@@ -184,6 +198,7 @@ async function rosPrint(tenantId, path, words = [], timeoutMs = 10_000, options 
 }
 
 module.exports = {
+  byteCounter,
   delay,
   firstIpFromTarget,
   isPrivateIPv4,
