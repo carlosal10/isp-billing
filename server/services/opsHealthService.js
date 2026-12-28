@@ -10,7 +10,7 @@ const PaymentConfig = require('../models/PaymentConfig');
 const PaymentGatewayEvent = require('../models/PaymentGatewayEvent');
 const SmsSettings = require('../models/SmsSettings');
 const SupportTicket = require('../models/SupportTicket');
-const { getStatus: getRouterStatus } = require('../utils/mikrotikConnectionManager');
+const { readTenantRouterHealth } = require('./routerHealthReader');
 const { listScheduledJobs } = require('../utils/scheduler');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -81,34 +81,43 @@ function moduleStatusFromIssues(issues = []) {
   return 'healthy';
 }
 
-function summarizeRouters(tenantId, issues) {
-  const routers = getRouterStatus().filter((router) => String(router.tenantId) === String(tenantId));
-  const connected = routers.filter((router) => router.connected).length;
-  const disconnected = routers.length - connected;
-  const highQueue = routers.filter((router) => Number(router.queueLength || 0) >= 50).length;
+async function summarizeRouters(tenantId, issues, readHealth = readTenantRouterHealth) {
+  const routers = await readHealth(tenantId);
+  const connected = routers.filter(router => router.status === 'connected').length;
+  const unreachable = routers.filter(router => router.status === 'unreachable').length;
+  const unverified = routers.length - connected - unreachable;
+  const highQueue = routers.filter(router => router.queueLength >= 50).length;
 
   if (!routers.length) {
     issues.push(makeIssue({
       severity: 'warning',
-      code: 'router.no_active_session',
-      title: 'No active MikroTik pool session observed',
-      detail: 'The app has no live router connection in the in-memory pool for this tenant.',
-      action: 'Open Routers or run a lightweight router status check to verify connectivity.',
-      module: 'network',
-      metric: 0,
-    }));
-  } else if (disconnected > 0) {
-    issues.push(makeIssue({
-      severity: 'critical',
-      code: 'router.disconnected',
-      title: `${disconnected} router session(s) disconnected`,
-      detail: 'One or more MikroTik pool entries are disconnected or recently failed health probes.',
-      action: 'Inspect router credentials, reachability, and recent RouterOS command errors.',
-      module: 'network',
-      metric: disconnected,
+      code: 'router.none_registered',
+      title: 'No routers registered',
+      detail: 'This ISP workspace has no saved routers.',
+      action: 'Register a router under Network > Routers.',
+      module: 'network', metric: 0,
     }));
   }
-
+  if (unreachable > 0) {
+    issues.push(makeIssue({
+      severity: 'critical',
+      code: 'router.unreachable',
+      title: `${unreachable} router API connection(s) unavailable`,
+      detail: 'A recent read-only RouterOS probe failed to reach a registered router from the billing server. This does not prove subscriber service is down.',
+      action: 'Inspect the management path, WireGuard relay, API service and reachability.',
+      module: 'network', metric: unreachable,
+    }));
+  }
+  if (unverified > 0) {
+    issues.push(makeIssue({
+      severity: 'warning',
+      code: 'router.unverified',
+      title: `${unverified} router(s) not yet verified`,
+      detail: 'A current authenticated response is unavailable. The router may be busy, awaiting a probe, or require configuration or credential review.',
+      action: 'Refresh health or check the saved router in Network > Routers; review any relay configuration issues.',
+      module: 'network', metric: unverified,
+    }));
+  }
   if (highQueue > 0) {
     issues.push(makeIssue({
       severity: 'warning',
@@ -116,29 +125,16 @@ function summarizeRouters(tenantId, issues) {
       title: `${highQueue} router command queue(s) are backing up`,
       detail: 'Command queues above 50 can delay provisioning, disconnects, and health checks.',
       action: 'Check long-running jobs or slow RouterOS responses.',
-      module: 'network',
-      metric: highQueue,
+      module: 'network', metric: highQueue,
     }));
   }
 
   return {
     key: 'network',
     label: 'Network Routers',
-    status: routers.length && disconnected === 0 && highQueue === 0 ? 'healthy' : moduleStatusFromIssues(issues.filter((issue) => issue.module === 'network')),
-    metrics: {
-      totalRouters: routers.length,
-      connected,
-      disconnected,
-      highQueue,
-    },
-    sample: routers.slice(0, 5).map((router) => ({
-      host: router.host,
-      connected: router.connected === true,
-      fails: router.fails || 0,
-      queueLength: router.queueLength || 0,
-      lastOkAt: router.lastOkAt || null,
-      lastErr: router.lastErr || null,
-    })),
+    status: moduleStatusFromIssues(issues.filter(issue => issue.module === 'network')),
+    metrics: { totalRouters: routers.length, connected, unreachable, unverified, highQueue },
+    sample: routers.slice(0, 5),
   };
 }
 
@@ -461,14 +457,15 @@ async function getTenantOpsHealth(tenantId) {
     },
   });
 
-  const routerModule = summarizeRouters(tenantId, issues);
   const [
+    routerModule,
     jobsModule,
     billingModule,
     paymentsModule,
     operationsModule,
     communicationsModule,
   ] = await Promise.all([
+    summarizeRouters(tenantId, issues),
     summarizeJobs(tenantId, issues),
     summarizeBilling(tenantId, issues),
     summarizePayments(tenantId, issues),
@@ -504,5 +501,6 @@ module.exports = {
   makeIssue,
   moduleStatusFromIssues,
   severityRank,
+  summarizeRouters,
   tenantMatchValue,
 };
