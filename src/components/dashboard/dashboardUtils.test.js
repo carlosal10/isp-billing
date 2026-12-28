@@ -81,6 +81,16 @@ describe("dashboardUtils", () => {
     });
   });
 
+  test("online PPPoE actions don't infer disabled from inactive billing", () => {
+    const customerByAccount = buildCustomerByAccountIndex([{ _id: "c1", accountNumber: "TEST-1", status: "inactive", connectionType: "pppoe" }]);
+    const sessions = enrichOnlineSessions({
+      pppoeSessions: [{ username: "TEST-1" }, { username: "TEST-1", disabled: true }],
+      customerByAccount,
+    });
+    expect(sessions[0].isDisabled).toBe(false);
+    expect(sessions[1].isDisabled).toBe(true);
+  });
+
   test("computes due soon, expired, counters, and 14-day payment chart", () => {
     const now = new Date("2026-10-10T12:00:00Z").getTime();
     const customers = [

@@ -94,8 +94,9 @@ async function syncCustomerNetworkState({ customer, debugId }) {
   };
 }
 
-async function syncCustomerAccessFromPayments({ tenantId, customerId, debugId = `pay-sync-${Date.now()}` }) {
-  const customer = await require('./financialTransaction').financialTransaction(async () => {
+// Billing entitlement is database state, independent of RouterOS availability.
+async function recomputeCustomerBillingEntitlement({ tenantId, customerId }) {
+  return require('./financialTransaction').financialTransaction(async () => {
     const customer = await Customer.findOneAndUpdate({ _id: customerId, tenantId }, { $inc: { __v: 1 } }, { new: true }).populate('plan');
     if (!customer) return null;
     if (customer.status === 'archived') return customer;
@@ -140,6 +141,10 @@ async function syncCustomerAccessFromPayments({ tenantId, customerId, debugId = 
     await customer.save();
     return customer;
   });
+}
+
+async function syncCustomerAccessFromPayments({ tenantId, customerId, debugId = `pay-sync-${Date.now()}` }) {
+  const customer = await recomputeCustomerBillingEntitlement({ tenantId, customerId });
   if (!customer) return null;
   if (customer.status === 'archived') return { customerId: String(customer._id), active: false, archived: true };
   return syncCustomerNetworkState({ customer, debugId });
@@ -150,4 +155,5 @@ module.exports = {
   suspendCustomerAccess,
   syncCustomerNetworkState,
   syncCustomerAccessFromPayments,
+  recomputeCustomerBillingEntitlement,
 };

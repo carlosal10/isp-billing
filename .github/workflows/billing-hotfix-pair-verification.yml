@@ -1,0 +1,55 @@
+name: Billing hotfix compatibility verification
+on:
+  push:
+    branches: ['hotfix/billing-entitlement-verification-20261228']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    name: Confirm existing tax test failure on deployed backend
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      MONGO_URI: mongodb://127.0.0.1:27017/isp_billing_ci
+      JWT_SECRET: ci-jwt-secret-with-enough-length
+      CLIENT_URL: http://localhost:3000
+      PUBLIC_BASE_URL: http://localhost:3000
+      MPESA_ENV: sandbox
+      JOBS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d2b519a9b1d5bbaf885ec380dfb51d25b064bbf5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Compare original live tax fixture (known existing mismatch, not a release change)
+        shell: bash
+        run: |
+          set +e
+          node --test --test-name-pattern='real invoice creation resolves IDs' server/integration/billing.test.js > "$RUNNER_TEMP/baseline.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/baseline.log"
+          test "$result" -ne 0
+          grep -F '90.01 !== 104.41' "$RUNNER_TEMP/baseline.log"
+          grep -F '# fail 1' "$RUNNER_TEMP/baseline.log"
+          echo 'Original deployed revision has the same tax fixture mismatch.'
+  paired:
+    name: Test the two hotfixes together
+    runs-on: ubuntu-latest
+    env:
+      CI: true
+      REACT_APP_API_URL: http://localhost:5000/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run ci:client
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
