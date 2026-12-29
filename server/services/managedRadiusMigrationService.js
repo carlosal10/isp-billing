@@ -4,6 +4,7 @@
 // operator performs and verifies the reversible local backup under a separate
 // cutover approval. This endpoint refuses a still-online/local username.
 const {isIPv4}=require('node:net');
+const {createManagedRadiusReader}=require('./managedRadiusRouterReads');
 const ID=/^[a-f0-9]{24}$/;
 const USER=/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/;
 const PASS=/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/;
@@ -33,13 +34,11 @@ async function prepare({tenantId,assignmentId,radiusServerId,password,confirmAss
  const Router=RouterModel||require('../models/MikrotikConnection');
  const router=await Router.findOne({_id:a.routerId,tenant:tenantId}).select('host').lean();
  if(!router||!await check({tenantId,routerId:a.routerId,sourceIp:router.host},{env}))throw fail(409,'Router must have an approved private gateway binding');
- const context={tenantId,serverId:id(a.routerId),timeoutMs:5000,retryCount:0};
+ const read=createManagedRadiusReader(command,{tenantId,routerId:a.routerId});
  const props='=.proplist=.id,name,disabled,service,profile,comment,caller-id,local-address,remote-address';
- const [original,backup,active]=await Promise.all([
-  command('/ppp/secret/print',[props,'?name='+a.username],context),
-  command('/ppp/secret/print',[props,'?name='+backupName(assignmentId)],context),
-  command('/ppp/active/print',['=.proplist=name,service','?name='+a.username],context),
- ]);
+ const original=await read('the original local account','/ppp/secret/print',[props,'?name='+a.username]);
+ const backup=await read('the disabled recovery account','/ppp/secret/print',[props,'?name='+backupName(assignmentId)]);
+ const active=await read('the current session','/ppp/active/print',['=.proplist=name,service','?name='+a.username]);
  if(![original,backup,active].every(Array.isArray)||original.some(r=>r.name===a.username)||active.some(r=>r.name===a.username)||backup.length!==1)throw fail(409,'Exact suspended recovery account and absent original/session must be verified');
  const row=backup[0];
  const owned=a.provisioningMode==='link'?row['.id']===a.linkedAccount?.routerId:row.comment==='billing-assignment:'+assignmentId;

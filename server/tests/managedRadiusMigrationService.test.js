@@ -42,3 +42,22 @@ test('fallback eligibility requires settled entitlement, paid-through date and n
  entitlements=[{expiryDate:new Date(now()+30000)}];assert.equal((await recoveryPlan(args,deps)).eligibleForManualRecovery,true);
  row.manualState='suspended';assert.equal((await recoveryPlan(args,deps)).eligibleForManualRecovery,false);
 });
+test('migration queues no concurrent reads and gives each exact command an independent realistic deadline',async()=>{
+ const f=fixture(),original=f.deps.send;
+ let pending=0;const checks=[];
+ f.deps.send=async(path,words,context)=>{
+  assert.equal(pending++,0);assert.equal(context.retryCount,1);assert.ok(context.timeoutMs>=14000&&context.timeoutMs<=15000);
+  checks.push(path);
+  await new Promise(resolve=>setImmediate(resolve));
+  const result=await original(path,words,context);pending--;return result;
+ };
+ await prepare(input,f.deps);
+ assert.deepEqual(checks,['/ppp/secret/print','/ppp/secret/print','/ppp/active/print']);
+ assert.equal(f.writes.length,1);
+});
+test('router timeout fails closed with a sanitized phase-specific error and zero database changes',async()=>{
+ const f=fixture();
+ f.deps.send=async()=>{throw Object.assign(Error('secret-value-that-must-not-be-returned'),{code:'QUEUE_TIMEOUT'})};
+ await assert.rejects(prepare(input,f.deps),e=>e.statusCode===503&&/timed out while checking the original local account/.test(e.message)&&!e.message.includes('secret-value'));
+ assert.equal(f.writes.length,0);
+});

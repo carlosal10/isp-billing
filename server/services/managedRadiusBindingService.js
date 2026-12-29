@@ -3,6 +3,7 @@ const {randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
 const {tokenDigest,tokenMatches,approvedSource}=require('./managedRadiusSnapshotService');
 const {key}=require('./managedRadiusPolicyEnvelope');
 const {staticBinding}=require('./managedWireGuardRelay');
+const {createManagedRadiusReader}=require('./managedRadiusRouterReads');
 const ID=/^[a-f0-9]{24}$/;
 const valid=v=>typeof v==='string'&&ID.test(v);
 const fail=(statusCode,message)=>Object.assign(Error(message),{statusCode});
@@ -66,10 +67,11 @@ async function activate({bindingId,confirmBindingId},{env=process.env,Binding,As
  if(!binding||!binding.gatewayReadyAt||now()-+new Date(binding.gatewayReadyAt)>600000||!await sourceCheck(binding,{env}))throw fail(409,'Fresh private gateway readiness and approved router required');
  const rows=await A.find({_id:{$in:binding.approvedAssignmentIds},tenantId:binding.tenantId,routerId:binding.routerId,radiusServerId:binding.radiusServerId,authenticationMode:'radius',accessType:'pppoe',status:{$ne:'released'},desiredState:{$ne:'absent'}}).select('username').lean();
  if(!rows.length||rows.length!==binding.approvedAssignmentIds.length)throw fail(409,'Approved cohort changed');
+ const read=createManagedRadiusReader(call,{tenantId:binding.tenantId,routerId:binding.routerId});
  for(const a of rows){
   if(typeof a.username!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/.test(a.username))throw fail(409,'Unsupported subscriber identity');
-  const context={tenantId:String(binding.tenantId),serverId:String(binding.routerId),timeoutMs:5000,retryCount:0};
-  const [secrets,active]=await Promise.all([call('/ppp/secret/print',['=.proplist=name,disabled','?name='+a.username],context),call('/ppp/active/print',['=.proplist=name,service','?name='+a.username],context)]);
+  const secrets=await read('the original local account','/ppp/secret/print',['=.proplist=name,disabled','?name='+a.username]);
+  const active=await read('the current session','/ppp/active/print',['=.proplist=name,service','?name='+a.username]);
   if(!Array.isArray(secrets)||!Array.isArray(active)||secrets.some(r=>r.name===a.username)||active.some(r=>r.name===a.username))throw fail(409,'Local account shadow or active session remains; do not activate before the controlled cutover');
  }
  const updated=await B.findOneAndUpdate({_id:bindingId,enabled:false,revokedAt:null,gatewayReadyAt:binding.gatewayReadyAt,revision:binding.revision},{$set:{enabled:true,activatedAt:new Date(now())},$inc:{desiredGeneration:1}},{new:true}).lean();

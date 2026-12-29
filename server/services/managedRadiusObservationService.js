@@ -4,6 +4,7 @@
 const {receiptMac}=require('./managedRadiusReceiptService');
 const {tokenMatches,approvedSource}=require('./managedRadiusSnapshotService');
 const {timingSafeEqual}=require('node:crypto');
+const {createManagedRadiusReader}=require('./managedRadiusRouterReads');
 const ID=/^[a-f0-9]{24}$/;
 const fail=statusCode=>Object.assign(Error('Managed RADIUS observation unavailable'),{statusCode});
 const affirmative=v=>v===true||v==='yes'||v==='true';
@@ -21,14 +22,12 @@ async function observe({bindingId,token,revision,generation,proof},{env=process.
  if(b.revision!==revision||b.desiredGeneration!==generation||b.acknowledgedRevision!==revision||b.acknowledgedGeneration!==generation)throw fail(409);
  const rows=await A.find({_id:{$in:b.approvedAssignmentIds},tenantId:b.tenantId,routerId:b.routerId,radiusServerId:b.radiusServerId,authenticationMode:'radius',accessType:'pppoe',status:{$ne:'released'}}).select('username desiredState accessRevision credentialVersion status').limit(50).lean();
  const summary={confirmed:0,pending:0,confirmedDenied:[]};
+ const read=createManagedRadiusReader(call,{tenantId:b.tenantId,routerId:b.routerId});
  for(const a of rows){
    if(typeof a.username!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/.test(a.username)){summary.pending++;continue;}
-   const context={tenantId:String(b.tenantId),serverId:String(b.routerId),timeoutMs:5000,retryCount:0};
    try{
-     const [secrets,sessions]=await Promise.all([
-       call('/ppp/secret/print',['=.proplist=name,disabled,service','?name='+a.username],context),
-       call('/ppp/active/print',['=.proplist=name,service,radius','?name='+a.username],context),
-     ]);
+     const secrets=await read('the original local account','/ppp/secret/print',['=.proplist=name,disabled,service','?name='+a.username]);
+     const sessions=await read('the current session','/ppp/active/print',['=.proplist=name,service,radius','?name='+a.username]);
      if(!Array.isArray(secrets)||!Array.isArray(sessions)||secrets.some(r=>r.name===a.username)){summary.pending++;continue;}
      const matching=sessions.filter(r=>r.name===a.username&&r.service==='pppoe');
      const present=a.desiredState==='present';
