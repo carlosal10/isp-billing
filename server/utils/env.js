@@ -56,7 +56,7 @@ function getEnvReport(env = process.env) {
   } else if (String(normalized.JWT_SECRET).length < 10) {
     findings.push(issue('error', 'JWT_SECRET', 'JWT_SECRET must be at least 10 characters.'));
   } else if (production && String(normalized.JWT_SECRET).length < 32) {
-    findings.push(issue('warning', 'JWT_SECRET', 'Production JWT_SECRET should be at least 32 characters.'));
+    findings.push(issue('error', 'JWT_SECRET', 'Production JWT_SECRET must be at least 32 characters.'));
   }
 
   if (production && hasValue(normalized.PLATFORM_BOOTSTRAP_TOKEN) && String(normalized.PLATFORM_BOOTSTRAP_TOKEN).length < 32) {
@@ -113,7 +113,12 @@ function getEnvReport(env = process.env) {
 
 function validateEnv(env = process.env) {
   const report = getEnvReport(env);
-  const warnings = [...report.errors, ...report.warnings];
+  if (!report.ok) {
+    const error = new Error(`Invalid application configuration: ${report.errors.map((item) => `${item.key}: ${item.message}`).join('; ')}`);
+    error.code = 'CONFIG_INVALID';
+    throw error;
+  }
+  const warnings = report.warnings;
   if (warnings.length) {
     console.warn(
       '[config] env validation warnings:',

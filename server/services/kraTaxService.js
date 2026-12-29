@@ -154,6 +154,13 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
   if (!isValidKraPin(tp.kraPin)) {
     throw httpError(400, 'Tenant KRA PIN is missing or invalid (expected format e.g. P051234567X).');
   }
+  const simulated = tp.etimsMode === 'sandbox';
+  if (!simulated && !String(tp.etimsEndpoint || '').trim()) {
+    throw httpError(400, 'A live eTIMS endpoint is required outside sandbox mode.');
+  }
+  if (!simulated && invoice.etims?.status === 'submitted' && !String(invoice.etims.cuInvoiceNumber || '').startsWith('SBX-')) {
+    throw httpError(409, 'Invoice already submitted. Reconcile its provider receipt before submitting again.');
+  }
 
   const payload = buildEtimsInvoicePayload({
     tenant,
@@ -172,7 +179,7 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
   let receiptSignature = '';
   let qrUrl = '';
 
-  if (tp.etimsMode === 'sandbox' || !tp.etimsEndpoint) {
+  if (simulated) {
     const hash = crypto
       .createHash('sha256')
       .update(`${tp.kraPin}|${payload.invcNo}|${payload.totAmt}`)
@@ -180,9 +187,8 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
       .toUpperCase();
     cuInvoiceNumber = `SBX-${tp.etimsBranchId || '00'}-${hash.slice(0, 10)}`;
     receiptSignature = hash.slice(0, 16);
-    qrUrl = `https://etims-sbx.kra.go.ke/common/link/etims/receipt/indexEtimsReceiptData?Data=${encodeURIComponent(
-      `${tp.kraPin}${tp.etimsBranchId || '00'}${receiptSignature}`
-    )}`;
+    // A local simulation is not a provider-verifiable receipt.
+    qrUrl = '';
   } else {
     const apiKey = tp.etimsApiKey ? decryptField(tp.etimsApiKey) : '';
     const res = await httpPost(tp.etimsEndpoint, {
@@ -191,8 +197,18 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
       },
       body: payload,
     });
-    cuInvoiceNumber = res?.data?.rcptNo || res?.cuInvoiceNumber || `CU-${Date.now()}`;
-    receiptSignature = res?.data?.rcptSign || res?.receiptSignature || '';
+    if (String(res?.resultCd || '') !== '000') {
+      throw httpError(502, 'eTIMS did not acknowledge success. Reconcile provider status before retrying.');
+    }
+    const receipt = res?.data?.rcptNo ?? res?.cuInvoiceNumber;
+    const signature = res?.data?.rcptSign ?? res?.receiptSignature;
+    const validReceipt = (typeof receipt === 'string' && receipt.trim()) ||
+      (typeof receipt === 'number' && Number.isSafeInteger(receipt) && receipt > 0);
+    if (!validReceipt || typeof signature !== 'string' || !signature.trim()) {
+      throw httpError(502, 'eTIMS acknowledgement is missing a receipt number or signature. Reconcile provider status before retrying.');
+    }
+    cuInvoiceNumber = String(receipt).trim();
+    receiptSignature = signature.trim();
     qrUrl =
       res?.data?.qrUrl ||
       `https://etims.kra.go.ke/common/link/etims/receipt/indexEtimsReceiptData?Data=${encodeURIComponent(
@@ -211,11 +227,11 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
     customerKraPin: invoice.customer?.kraPin || '',
   };
   invoice.etims = {
-    status: 'submitted',
+    status: simulated ? 'simulated' : 'submitted',
     cuInvoiceNumber,
     receiptSignature,
     qrUrl,
-    submittedAt: new Date(),
+    submittedAt: simulated ? null : new Date(),
     lastError: '',
   };
   await invoice.save();
@@ -224,6 +240,7 @@ async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEti
     invoiceId: invoice._id,
     invoiceNumber: invoice.invoiceNumber,
     etimsMode: tp.etimsMode,
+    simulated,
     taxBreakdown: invoice.taxBreakdown,
     etims: invoice.etims,
     payload,
@@ -250,6 +267,7 @@ async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
   let outputVat = 0;
   let grossSales = 0;
   let etimsSubmittedCount = 0;
+  let etimsSimulatedCount = 0;
 
   for (const inv of invoices) {
     const vat = Number(inv.taxTotal || 0);
@@ -264,13 +282,16 @@ async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
     if (vat > 0) taxableSales += taxable;
     else exemptSales += total;
 
-    if (inv.etims?.status === 'submitted') etimsSubmittedCount += 1;
+    const isSimulation = inv.etims?.status === 'simulated' || String(inv.etims?.cuInvoiceNumber || '').startsWith('SBX-');
+    if (isSimulation) etimsSimulatedCount += 1;
+    else if (inv.etims?.status === 'submitted') etimsSubmittedCount += 1;
   }
 
   return {
     period: { fromDate: fromDate || null, toDate: toDate || null },
     invoiceCount: invoices.length,
     etimsSubmittedCount,
+    etimsSimulatedCount,
     etimsPendingCount: invoices.length - etimsSubmittedCount,
     taxableSales: round2(taxableSales),
     exemptSales: round2(exemptSales),

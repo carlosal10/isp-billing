@@ -39,7 +39,7 @@ test('getEnvReport validates URLs and MPESA environment values', () => {
   );
 });
 
-test('getEnvReport warns on short production secrets without exposing values', () => {
+test('getEnvReport rejects short production secrets without exposing values', () => {
   const report = getEnvReport({
     NODE_ENV: 'production',
     MONGO_URI: 'mongodb://example/app',
@@ -48,10 +48,32 @@ test('getEnvReport warns on short production secrets without exposing values', (
     DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   });
 
-  assert.equal(report.ok, true);
-  assert.deepEqual(report.warnings.map((item) => item.key), ['JWT_SECRET']);
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.errors.map((item) => item.key), ['JWT_SECRET']);
   assert.equal(report.sanitized.JWT_SECRET, '<set:12 chars>');
   assert.equal(report.sanitized.MONGO_URI, '<set>');
+});
+
+test('validateEnv fails before startup on invalid production configuration without exposing secrets', () => {
+  const secret = 'short-but-private';
+  assert.throws(() => validateEnv({ NODE_ENV: 'production', MONGO_URI: 'mongodb://example/app', JWT_SECRET: secret }), (error) => {
+    assert.equal(error.code, 'CONFIG_INVALID');
+    assert.match(error.message, /JWT_SECRET/);
+    assert.match(error.message, /DATA_ENCRYPTION_KEY/);
+    assert.equal(error.message.includes(secret), false);
+    assert.equal(error.message.includes('mongodb://example/app'), false);
+    return true;
+  });
+});
+
+test('validateEnv accepts a valid production keyring and strong JWT secret', () => {
+  const env = {
+    NODE_ENV: 'production', MONGO_URI: 'mongodb://example/app',
+    JWT_SECRET: 'a-production-secret-with-more-than-32-characters',
+    DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    CLIENT_URL: 'https://isp.example.com',
+  };
+  assert.equal(validateEnv(env).NODE_ENV, 'production');
 });
 
 test('sanitizedValue redacts known secrets', () => {

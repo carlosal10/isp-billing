@@ -9,12 +9,33 @@ async function login(page) {
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await expect(page).not.toHaveURL(/login/);
 }
+
+test('staff hotspot navigation is separate from the public captive portal', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Hotspot', exact: true }).click();
+  await expect(page).toHaveURL(/\/network\/hotspot$/);
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toBeVisible();
+
+  await page.route('**/api/public/hotspot/demo/portal', route => route.fulfill({ json: {
+    tenant: { name: 'Demo public Wi-Fi' }, plans: [],
+  } }));
+  await page.goto('/hotspot/demo');
+  await expect(page.getByRole('heading', { name: 'Demo public Wi-Fi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toHaveCount(0);
+});
 test('portal enrollment explains verification and requires a six-digit code', async ({ page }) => {
   await page.goto('/login?mode=customer');
   await page.getByRole('link', { name: 'Set up or reset your PIN' }).click();
   await page.getByLabel('ISP workspace').fill('Unknown Fiber');
   await page.getByLabel('Account number').fill('UNKNOWN');
+  const challengeResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/portal-api/auth/challenge' && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Send verification code' }).click();
+  const response = await challengeResponse;
+  expect(response.status(), await response.text()).toBe(200);
+  expect(await response.json()).toMatchObject({ ok: true, challengeId: expect.any(String) });
   await expect(page.getByLabel('Verification code')).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('status')).toContainText('If this account');
 });

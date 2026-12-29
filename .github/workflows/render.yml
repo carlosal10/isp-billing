@@ -1,68 +1,36 @@
 name: Render Deploy Hook
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: render-${{ github.ref }}
+  group: render-production
   cancel-in-progress: false
 
 jobs:
   verify:
-    name: Verify Render Release Candidate
+    name: Verify Full Release Candidate
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy Verified Revision
+    needs: verify
+    if: github.ref == 'refs/heads/main' && vars.RENDER_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    env:
-      NODE_ENV: test
-      CI: true
-      MONGO_URI: mongodb://127.0.0.1:27017/isp_billing_ci
-      JWT_SECRET: ci-jwt-secret-with-enough-length
-      MPESA_ENV: sandbox
-      CLIENT_URL: http://localhost:3000
-      PUBLIC_BASE_URL: http://localhost:3000
-      REACT_APP_API_URL: http://localhost:5000/api
+    environment: production
     steps:
-      - name: Checkout
+      - name: Checkout the verified revision
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Install
-        run: npm ci
-      - name: Validate Render blueprint exists
-        run: |
-          test -f render.yaml
-          grep -q "isp-billing-api" render.yaml
-          grep -q "isp-billing-client" render.yaml
-      - name: Validate environment contract
-        run: npm run env:check
-      - name: Run server tests
-        run: npm run test:server
-      - name: Syntax-check security scripts
-        run: |
-          node --check server/scripts/encrypt-configuration-secrets.js
-          node --check server/scripts/reissue-tokens.js
-      - name: Build client
-        run: npm run build
-
-  deploy:
-    name: Trigger Render Deploy Hook
-    needs: verify
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && vars.RENDER_DEPLOY_ENABLED == 'true'
-    steps:
-      - name: Trigger deploy hook
+      - name: Trigger deploy hook for the exact verified commit
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: |
-          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "RENDER_DEPLOY_HOOK_URL secret is not configured; skipping deploy."
-            exit 0
-          fi
-          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+        run: node scripts/trigger-render-deploy.cjs

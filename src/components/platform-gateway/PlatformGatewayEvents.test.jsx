@@ -91,13 +91,12 @@ describe("PlatformGatewayEvents page", () => {
   test("renders orphan queue summary, event workspace, and allows claiming ownership", async () => {
     render(<PlatformGatewayEvents />);
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Claim Queue Ownership" })).toBeInTheDocument()
-    );
+    const claimButton = await screen.findByText("Claim Queue Ownership", { selector: "button" });
+    expect(claimButton).toBeVisible();
     expect(screen.getByText("Mpesa: 1")).toBeInTheDocument();
     expect(screen.getAllByText("ACC-404").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Claim Queue Ownership" }));
+    fireEvent.click(claimButton);
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith(
         "/gateway-events/orphans/evt-1/claim",

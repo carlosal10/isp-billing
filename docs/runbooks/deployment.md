@@ -12,11 +12,12 @@ Run these locally or in CI before promoting a build:
 ```powershell
 npm ci
 npm run env:check
+npm run verify:startup
 npm run api:contract:audit
 npm run security:routes:audit
 npm run privacy:policy:audit
 npm run test:server
-CI=true npm test -- --watch=false
+npm test
 npm run build
 ```
 
@@ -55,11 +56,62 @@ The root `render.yaml` defines both the API and static client. Configure secrets
 
 Keep `SERVE_CLIENT=false` when the frontend is deployed as a separate static service.
 
+## Recovery from the 21 December startup failure
+
+The `requireRole is not a function` stack in `subscriberImport.js` is caused by
+destructuring a module that exports a function. Commit `68687af` fixes all nine
+affected route imports. Deploy a revision containing that fix; rebuilding the
+older `main` revision repeats the crash. Confirm the service's linked branch and
+full deployment commit instead of treating a successful build as a working API.
+
+The reported Yarn 1.22 installation also differs from this repository's npm
+lockfile and Blueprint. Keep `package-lock.json`; do not remove it to suppress
+Yarn's warning. The repository declares npm and rejects other package managers
+at install time. Yarn without its own lock resolved newer dependencies than the
+tested lock, including jest-dom 6.10.0 rather than the locked 6.8.0. Deprecation
+and peer warnings are maintenance work; they did not cause this import exception.
+
+For an existing manually configured Render service, verify settings in the
+dashboard even after editing `render.yaml`: a repository file does not itself
+prove that the service is Blueprint-managed or that its settings were synced.
+
+| Setting | API | Static client |
+| --- | --- | --- |
+| Root directory | Repository root | Repository root |
+| Build command | `npm ci --omit=dev && npm run verify:startup` | `npm ci && npm run build` |
+| Start / publish | `npm run start:server` | `build` |
+| Runtime | Node 22 (reference CI runtime) | Node 22 |
+| Auto deploy | After CI Checks Pass | After CI Checks Pass |
+| Revision | Approved commit containing the startup fixes | Matching approved client revision |
+
+The API build intentionally omits test/build development packages. The startup
+check imports the actual application and every mounted route without connecting
+MongoDB, listening on a port or executing jobs. It validates configuration before
+imports. Keep full dependency installation in CI and client builds.
+
+Production now refuses invalid required configuration instead of printing errors
+as warnings and continuing. Set `NODE_ENV=production`, the replica-set database
+URI, a JWT secret of at least 32 characters, and a valid data-encryption keyring.
+Use independent randomly generated secrets. For a new installation only, generate
+each secret locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`
+and store it in the service's secret settings, never Git or chat.
+
+If encrypted records already exist, restore the original key and key ID from the
+secret manager/backup. A replacement key cannot decrypt those records. Rotate
+only with both keys present and the documented migration. Replacing the JWT
+secret invalidates existing JWTs and requires users to sign in again. Never
+relax production validation to mask missing secrets.
+
+After applying the correct revision, npm settings and secrets, deploy and check
+`/health`, `/ready` and `npm run verify:deployment` against the expected full SHA.
+Only then exercise a dedicated test tenant. No live deployment is implied by the
+local startup smoke check.
+
 Tenant, platform-admin, and customer-portal access tokens use distinct JWT audiences. Deploying the strict-realm release invalidates older access tokens that did not carry an audience and issuer; active staff can recover through refresh, while platform and portal users must sign in again.
 
 Tenant refresh tokens are single-use. New tokens are stored as one-way SHA-256 digests, and each successful refresh atomically revokes the presented token before issuing its replacement. Clients must persist the rotated `refreshToken` returned by `/api/auth/refresh`. A replayed, expired, logged-out, or already rotated token receives `401 Invalid refresh`. Legacy plaintext refresh-token records remain readable only until their first rotation, logout, or expiry.
 
-When a customer portal PIN exists, the PIN is mandatory. Email or phone matching remains available only for legacy portal profiles that do not yet have a PIN, allowing those customers to sign in and establish one without permitting contact details to bypass a configured PIN.
+Customer portal sign-in requires a PIN. A bounded one-time SMS challenge establishes or resets a PIN; contact details alone do not authenticate a customer.
 
 The first platform administrator can be created only while no platform administrator exists and must send `X-Platform-Bootstrap-Token` matching `PLATFORM_BOOTSTRAP_TOKEN`. The first account is always a super administrator. After bootstrap, only an authenticated super administrator can create another platform administrator.
 
@@ -75,10 +127,21 @@ Integration clients must send `x-api-key`; query-string API keys are no longer a
 
 Uncorrelated M-Pesa STK callbacks remain unmatched until an operator resolves them within the correct tenant. C2B accounts must belong to the configured shortcode tenant. Verify existing shortcode mappings and STK correlation persistence in staging before deployment.
 
-- `CI`: validates env, API, route-security, and privacy-policy contracts; syntax-checks operational scripts; runs backend tests; runs frontend tests; and builds the client.
+- `CI`: validates env, API, route-security, and privacy-policy contracts; imports the real API; runs server/database integration/client/browser and restore checks; builds the client; and checks dependencies/secrets. It runs on main, timon branches and pull requests, and is reusable by manual deployment.
 - `CodeQL Advanced`: scans JavaScript and GitHub Actions.
 - `Deploy Client To GitHub Pages`: publishes the built `build/` directory only.
-- `Render Deploy Hook`: runs CI-equivalent checks and triggers Render only if `RENDER_DEPLOY_HOOK_URL` is configured.
+- `Render Deploy Hook`: manually dispatched, reuses the complete CI workflow, and can request deployment only from main with `RENDER_DEPLOY_ENABLED=true`. Configure protection for the GitHub `production` environment. A missing/invalid hook fails rather than silently succeeding; the request pins the exact verified `GITHUB_SHA`.
+
+The Blueprint uses `autoDeployTrigger: checksPass`; sync it or select **After CI
+Checks Pass** on existing services. Verify actual hosting settings and repository
+branch protections before marking the release gate operational. Render deploy
+hooks with an explicit `ref` disable automatic deployments; after a deliberate
+pinned/manual release, review the service's automatic deployment setting before
+expecting subsequent CI-gated releases.
+
+References: [Render Blueprint deploy triggers](https://render.com/docs/blueprint-spec),
+[deploy hooks and pinned commits](https://render.com/docs/deploy-hooks), and
+[Node version precedence](https://render.com/docs/node-version).
 
 ## API Contract Gate
 
