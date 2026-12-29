@@ -26,9 +26,9 @@ async function stage({tenantId,routerId,radiusServerId,assignmentIds,adminId},{e
   const binding={tenantId,routerId,radiusServerId,sourceIp:router.host,approvedBy:adminId,approvedAssignmentIds:assignmentIds,enabled:false};
   if(!await sourceCheck(binding,{env}))throw fail(409,'Router lacks an approved private gateway binding');
   // The externally visible server cannot choose an arbitrary NAS destination.
-  const radius=await S.findOne({_id:radiusServerId,tenantId,enabled:true,protocol:'udp',connectionMode:'wireguard',authenticationPort:1812,accountingPort:1813}).select('host').lean();
+  const radius=await S.findOne({_id:radiusServerId,tenantId,enabled:true,protocol:'udp',connectionMode:'wireguard',authenticationPort:1812,accountingPort:1813}).select('host managedRouterId').lean();
   const hub=staticBinding(tenantId,routerId,env)?env.MANAGED_RADIUS_LEGACY_HUB_IP:env.WG_MANAGED_TUNNEL_HUB_IP;
-  if(!radius||!hub||radius.host!==hub)throw fail(409,'RADIUS server must use the exact approved private gateway address');
+  if(!radius||!hub||radius.host!==hub||(radius.managedRouterId&&String(radius.managedRouterId)!==routerId))throw fail(409,'RADIUS server must use the exact approved private gateway address');
   const cohort=await A.find({_id:{$in:assignmentIds},tenantId,routerId,radiusServerId,authenticationMode:'radius',accessType:'pppoe',status:{$ne:'released'},desiredState:{$ne:'absent'}}).select('_id').lean();
   if(cohort.length!==assignmentIds.length||cohort.some(row=>!assignmentIds.includes(String(row._id))))throw fail(409,'Each assignment must be explicitly prepared for this exact RADIUS server and router');
   const gatewayToken=makeSecret(),policyKey=makeSecret();

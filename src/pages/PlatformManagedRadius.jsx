@@ -23,10 +23,17 @@ export default function PlatformManagedRadius(){
  useEffect(()=>{load();},[load]);
  const chosen=options?.assignments?.find(a=>a._id===assignmentId);
  const eligible=chosen&&chosen.routerId===routerId;
+ const selectedRouter=options?.routers?.find(r=>r._id===routerId);
+ const availableServers=(options?.servers||[]).filter(r=>!r.managedRouterId||String(r.managedRouterId)===routerId);
+ const hasManagedServer=availableServers.some(r=>String(r.managedRouterId)===routerId);
  async function execute(){
   setBusy(true);setError('');setMessage('');
   try{
-   if(review.type==='prepare'){
+   if(review.type==='register'){
+    const {data}=await platformApi.post('/managed-radius/register-server',{tenantId,routerId,confirmRouterId:routerId,sharedSecret:password});
+    setRadiusServerId(data.item._id);
+    setMessage('Private RADIUS server registered. No router, subscriber or authorization state changed.');
+   }else if(review.type==='prepare'){
     await platformApi.post('/managed-radius/prepare-migration',{tenantId,assignmentId,radiusServerId,password,confirmAssignmentId:assignmentId});
     setMessage('Existing subscriber prepared. No RADIUS authorization is enabled.');
    }else if(review.type==='stage'){
@@ -55,9 +62,10 @@ export default function PlatformManagedRadius(){
    <label>Workspace ID <input value={tenantId} onChange={e=>{setTenantId(e.target.value.trim());setRouterId('');setRadiusServerId('');setAssignmentId('');setHandoff(null);setOptions(null);setItems([]);}}/></label>
   </section>
   {options&&<section className="workspace-card"><h2>Controlled subscriber migration</h2><p>One existing subscriber at a time. Back up and rename the original local secret, preserving its password and disabled recovery state, before preparing it here. Do not create a payment for testing in a live ISP.</p>
-   <label>Router <select value={routerId} onChange={e=>{setRouterId(e.target.value);setAssignmentId('');}}><option value="">Select router</option>{options.routers.map(r=><option key={r._id} value={r._id}>{r.name} · {r.host}</option>)}</select></label>
-   <label>Private RADIUS server <select value={radiusServerId} onChange={e=>setRadiusServerId(e.target.value)}><option value="">Select RADIUS server</option>{options.servers.map(r=><option key={r._id} value={r._id}>{r.name} · {r.host}</option>)}</select></label>
-   <label>Subscriber <select value={assignmentId} onChange={e=>setAssignmentId(e.target.value)}><option value="">Select existing assignment</option>{options.assignments.filter(a=>a.routerId===routerId).map(a=><option key={a._id} value={a._id}>{a.username} · {a.authenticationMode} · {a.status}</option>)}</select></label>
+   <div className="managed-radius-form"><label>Router <select value={routerId} onChange={e=>{setRouterId(e.target.value);setAssignmentId('');setRadiusServerId('');}}><option value="">Select router</option>{options.routers.map(r=><option key={r._id} value={r._id}>{r.name} · {r.host}</option>)}</select></label>
+   <label>Private RADIUS server <select value={radiusServerId} onChange={e=>setRadiusServerId(e.target.value)}><option value="">Select RADIUS server</option>{availableServers.map(r=><option key={r._id} value={r._id}>{r.managedRouterId?'Platform gateway':r.name} · {r.host}</option>)}</select></label>
+   {selectedRouter&&!hasManagedServer&&<div><p>Register an already configured private RADIUS service for this router. The approved WireGuard hub and standard UDP ports are selected by the server, not supplied manually.</p><button type="button" disabled={busy||!options.migrationEnabled} onClick={()=>setReview({type:'register'})}>Review RADIUS server registration</button></div>}
+   <label>Subscriber <select value={assignmentId} onChange={e=>setAssignmentId(e.target.value)}><option value="">Select existing assignment</option>{options.assignments.filter(a=>a.routerId===routerId).map(a=><option key={a._id} value={a._id}>{a.username} · {a.authenticationMode} · {a.status}</option>)}</select></label></div>
    {eligible&&chosen.authenticationMode==='local'&&<><p>Expected disabled recovery account: <code>sb-recovery-{chosen._id}</code>. Preserve the original PPPoE password privately.</p><button disabled={busy||!radiusServerId||!options.migrationEnabled} onClick={()=>setReview({type:'prepare'})}>Review migration preparation</button></>}
    {eligible&&chosen.authenticationMode==='radius'&&<button disabled={busy||!radiusServerId||String(chosen.radiusServerId)!==radiusServerId} onClick={()=>setReview({type:'stage'})}>Review binding staging</button>}
   </section>}
@@ -66,11 +74,12 @@ export default function PlatformManagedRadius(){
    {items.map(b=><tr key={b._id}><td>{b.sourceIp}</td><td>{b.retiring?'Retiring':b.enabled?'Authorized binding':'Staged, disabled'}</td><td>{b.lastCacheAckAt?new Date(b.lastCacheAckAt).toLocaleString():'Not confirmed'}</td><td>{!b.enabled&&!b.revokedAt&&<button disabled={busy||!b.gatewayReadyAt||Date.now()-new Date(b.gatewayReadyAt).getTime()>600000} onClick={()=>setReview({type:'activate',binding:b})}>Review activation</button>}</td></tr>)}
    </tbody></table></div>:<p>No bindings loaded.</p>}
   </section>
-  <Modal open={!!review} title={review?.type==='prepare'?'Prepare exact existing PPPoE assignment':review?.type==='stage'?'Stage disabled gateway binding':'Activate approved cohort'} onClose={()=>{if(!busy){setReview(null);setPassword('');}}}>
+  <Modal open={!!review} title={review?.type==='register'?'Register existing private RADIUS server':review?.type==='prepare'?'Prepare exact existing PPPoE assignment':review?.type==='stage'?'Stage disabled gateway binding':'Activate approved cohort'} onClose={()=>{if(!busy){setReview(null);setPassword('');}}}>
+   {review?.type==='register'&&<><p>Register the existing private service for {selectedRouter?.name}. This stores the existing router-to-RADIUS shared secret encrypted; it does not change the router, authorize a subscriber, or create a binding.</p><label>Existing RADIUS shared secret <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)}/></label></>}
    {review?.type==='prepare'&&<><p>Confirm the named backup is disabled and the original session is absent. This saves the existing credential encrypted; it does not enable service.</p><label>Existing PPPoE password <input type="password" value={password} autoComplete="off" onChange={e=>setPassword(e.target.value)}/></label></>}
    {review?.type==='stage'&&<p>This reserves a disabled binding for the selected subscriber and generates private one-time gateway credentials.</p>}
    {review?.type==='activate'&&<p>Activate only this staged binding at {review.binding.sourceIp}. The server verifies readiness and rejects a matching local secret or active session.</p>}
-   <div className="form-actions"><button disabled={busy||review?.type==='prepare'&&!password} onClick={execute}>Confirm {review?.type==='prepare'?'preparation':review?.type==='stage'?'staging':'activation'}</button><button className="secondary" disabled={busy} onClick={()=>{setReview(null);setPassword('');}}>Cancel</button></div>
+   <div className="form-actions"><button disabled={busy||['prepare','register'].includes(review?.type)&&!password} onClick={execute}>Confirm {review?.type==='register'?'registration':review?.type==='prepare'?'preparation':review?.type==='stage'?'staging':'activation'}</button><button className="secondary" disabled={busy} onClick={()=>{setReview(null);setPassword('');}}>Cancel</button></div>
   </Modal>
   <Modal open={!!handoff} title="Private gateway credential handoff" onClose={()=>setHandoff(null)}><p>Download once and install privately on the approved gateway. These credentials authorize only the staged binding. Never share this file in chat.</p><button onClick={download}>Download private gateway credentials</button><button className="secondary" onClick={()=>setHandoff(null)}>Close without downloading</button></Modal>
  </main>

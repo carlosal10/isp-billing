@@ -16,6 +16,7 @@ const schema = new mongoose.Schema({
   enabled: { type: Boolean, default: true, index: true },
   fupIntegration: { type: String, enum: ['disabled', 'rest'], default: 'disabled' },
   connectionMode: { type: String, enum: ['direct', 'wireguard'], default: 'direct' },
+  managedRouterId: { type: mongoose.Schema.Types.ObjectId, ref: 'MikroTikConnection', default: null },
   wireguardPeerId: { type: mongoose.Schema.Types.ObjectId, ref: 'WireGuardPeer', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

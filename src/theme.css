@@ -237,3 +237,7 @@ td input[type="checkbox"] { min-width:0; }
 .login-form > a { display:block; margin:12px 0; font-size:13px; }
 @media(max-width:767px) { .workspace-page { padding:18px 12px; } .workspace-header { flex-direction:column; } .workspace-card { padding:16px; } .recovery-metrics { grid-template-columns:1fr; } .portal-setup-card { padding:22px; } }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
+
+.managed-radius-form { display: grid; gap: 16px; max-width: 680px; }
+.managed-radius-form > label { display: grid; gap: 6px; min-width: 0; }
+.managed-radius-form select { width: 100%; min-width: 0; }

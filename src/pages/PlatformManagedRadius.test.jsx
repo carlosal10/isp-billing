@@ -31,3 +31,22 @@ it('stages one selected RADIUS assignment only after explicit review',async()=>{
  expect(post).toHaveBeenCalledWith('/managed-radius/stage',{tenantId,routerId,radiusServerId,assignmentIds:[assignmentId]});
  expect(screen.queryByText('fixture-token')).not.toBeInTheDocument();
 });
+it('registers existing private RADIUS for selected router only after review, without returning a password',async()=>{
+ const item={_id:radiusServerId,name:'Managed RADIUS',host:'10.8.0.1',managedRouterId:routerId};
+ let registered=false;
+ get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{
+   routers:[{_id:routerId,name:'Router',host:'10.8.0.2'}],servers:registered?[item]:[],assignments:[],migrationEnabled:true
+ }:{items:[]}}));
+ post.mockImplementation(async()=>{registered=true;return {data:{item,authorizationEnabled:false}}});
+ open();
+ fireEvent.change(await screen.findByLabelText('Router'),{target:{value:routerId}});
+ fireEvent.click(screen.getByRole('button',{name:'Review RADIUS server registration'}));
+ expect(post).not.toHaveBeenCalled();
+ const dialog=screen.getByRole('dialog');
+ fireEvent.change(within(dialog).getByLabelText('Existing RADIUS shared secret'),{target:{value:'a'.repeat(64)}});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Confirm registration'}));
+ expect(await screen.findByText('Private RADIUS server registered. No router, subscriber or authorization state changed.')).toBeVisible();
+ expect(post).toHaveBeenCalledWith('/managed-radius/register-server',{tenantId,routerId,confirmRouterId:routerId,sharedSecret:'a'.repeat(64)});
+ expect(screen.getByLabelText('Private RADIUS server')).toHaveValue(radiusServerId);
+ expect(screen.queryByLabelText('Existing RADIUS shared secret')).not.toBeInTheDocument();
+});

@@ -29,7 +29,7 @@ async function prepare({tenantId,assignmentId,radiusServerId,password,confirmAss
  if(!radius)throw fail(409,'Approved private RADIUS server required');
  const legacy=require('./managedWireGuardRelay').staticBinding(tenantId,a.routerId,env);
  const hub=legacy?env.MANAGED_RADIUS_LEGACY_HUB_IP:env.WG_MANAGED_TUNNEL_HUB_IP;
- if(!hub||radius.host!==hub)throw fail(409,'RADIUS server must use the exact approved private gateway address');
+ if(!hub||radius.host!==hub||(radius.managedRouterId&&String(radius.managedRouterId)!==String(a.routerId)))throw fail(409,'RADIUS server must use the exact approved private gateway address');
  const Router=RouterModel||require('../models/MikrotikConnection');
  const router=await Router.findOne({_id:a.routerId,tenant:tenantId}).select('host').lean();
  if(!router||!await check({tenantId,routerId:a.routerId,sourceIp:router.host},{env}))throw fail(409,'Router must have an approved private gateway binding');
