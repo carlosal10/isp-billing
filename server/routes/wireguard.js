@@ -56,7 +56,8 @@ router.post('/managed/enrollments/:id/revoke', async (req,res) => {
   const binding=await ManagedRoute.findOneAndUpdate({_id:req.params.id,tenantId:req.tenantId,origin:'enrollment',revokedAt:null},{$set:{enabled:false,revokedAt:new Date(),revokedBy:req.user.sub}},{returnDocument:'after'}).lean();
   if (!binding) return res.status(404).json({ok:false,error:'Enrollment not found'});
   await require('../utils/mikrotikConnectionManager').invalidate(String(binding.tenantId),String(binding.routerId));
-  res.json({ok:true});
+  const reconciliation=await require('../services/managedEnrollmentWake').signal();
+  res.json({ok:true,reconciliation});
 });
 router.use((req,res,next) => {
   if (managedModeEnabled()) {

@@ -3,7 +3,7 @@ const net = require('node:net');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { Client, utils } = require('ssh2');
-const { authorizeChannel, managedSshEnv, managedModeEnabled, settings } = require('../services/managedWireGuardRelay');
+const { authorizeChannel, wakeGrant, acknowledgeChannel, managedSshEnv, managedModeEnabled, settings } = require('../services/managedWireGuardRelay');
 
 const failure = code => Object.assign(new Error(code), { code });
 const badConfig = () => failure('WG_RELAY_CONFIGURATION');
@@ -143,13 +143,14 @@ function safeManagedDiagnostic(error) {
 // Once per managed service startup, exercise the *same* key parser, pin and
 // forward-only SSH account as normal routing. No peer, signed grant, RouterOS
 // command, database mutation or loopback listener is created by this probe.
-async function probeManagedTransport({ env = process.env, clientFactory = () => new Client(), readKey = readFileSync, timeoutMs = 8000 } = {}) {
+async function probeManagedTransport({ env = process.env, clientFactory = () => new Client(), readKey = readFileSync, timeoutMs = 8000, wake = false } = {}) {
   if (!managedModeEnabled(env)) return { ok:true, skipped:true, code:'WG_MANAGED_DISABLED' };
-  let options, target, ssh;
+  let options, target, ssh, message;
   try {
     target = settings(env);
     options = sshOptions(managedSshEnv(env),timeoutMs,readKey);
     ssh = clientFactory();
+    if(wake)message=wakeGrant(env,readKey);
   } catch (error) { return { ok:false, code:safeManagedDiagnostic(error) }; }
   return new Promise(resolve => {
     let finished=false, forwarding=false, pinRejected=false, channel;
@@ -176,12 +177,18 @@ async function probeManagedTransport({ env = process.env, clientFactory = () => 
       if(finished)return;
       forwarding=true;
       try{
-        ssh.forwardOut('127.0.0.1',0,target.host,target.port,(err,stream)=>{
+        ssh.forwardOut('127.0.0.1',0,target.host,target.port,async (err,stream)=>{
           if(finished){stream?.destroy();return;}
           if(err||!stream)return finish(false,'WG_RELAY_FORWARD_FAILED');
           channel=stream;
           channel.on('error',()=>finish(false,'WG_RELAY_FORWARD_FAILED'));
-          // Opening the fixed private port is the whole probe; never transmit data.
+          // Diagnostic probes still transmit no data. A wake uses the same
+          // pinned, fixed forwarding channel but only requests reconciliation.
+          if(wake){
+            try{await acknowledgeChannel(stream,message,Math.min(3000,timeoutMs));}
+            catch(error){return finish(false,safeManagedDiagnostic(error));}
+            return finish(true,'WG_MANAGED_WAKE_QUEUED');
+          }
           finish(true,'WG_MANAGED_SSH_FORWARD_OK');
         });
       }catch{finish(false,'WG_RELAY_FORWARD_FAILED');}

@@ -513,6 +513,9 @@ async function stop() {
 if (require.main === module) {
   start().then(() => {
     console.log(`HTTP+WS server listening on ${PORT}`);
+    // Recover notifications lost between a database commit and delivery. Runs
+    // once when Render is already awake; no timer or remote keepalive.
+    void require('./services/managedEnrollmentWake').signal();
     if (require('./services/managedWireGuardRelay').managedModeEnabled()) {
       // A failed managed-only readiness check must not take the existing static
       // router or application offline; the result is a private Render log.

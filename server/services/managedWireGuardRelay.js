@@ -95,10 +95,20 @@ function grant(route, env = process.env, read = readFileSync, now = Date.now()) 
   const mac = createHmac('sha256',secret).update(payload,'ascii').digest('base64url');
   return Buffer.from(payload+'.'+mac+'\n','ascii');
 }
+// Domain-separated wake: no route, peer, tenant, or command in the request.
+function wakeGrant(env = process.env, read = readFileSync, now = Date.now()) {
+  const secret=readGrantSecret(env,read);
+  const payload=Buffer.from(JSON.stringify({v:1,exp:Math.floor(now/1000)+20,nonce:randomBytes(16).toString('hex')})).toString('base64url');
+  const mac=createHmac('sha256',secret).update('swiftbridge-managed-wake-v1:','ascii').update(payload,'ascii').digest('base64url');
+  return Buffer.from('WAKE1 '+payload+'.'+mac+'\n','ascii');
+}
 // Gateway must acknowledge authorization before exposing the legacy RouterOS socket.
 async function authorizeChannel(stream, route, env, timeoutMs) {
   let message;
   try { message = grant(route,env); } catch (err) { stream.destroy(); throw err; }
+  return acknowledgeChannel(stream,message,timeoutMs);
+}
+function acknowledgeChannel(stream,message,timeoutMs) {
   return new Promise((resolve,reject) => {
     let response = Buffer.alloc(0);
     const timer = setTimeout(() => done(failure('WG_RELAY_FORWARD_TIMEOUT')), Math.max(50,timeoutMs));
@@ -116,4 +126,4 @@ async function authorizeChannel(stream, route, env, timeoutMs) {
     stream.write(message);
   });
 }
-module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, authorizeChannel, validateManagedStartup, managedModeEnabled, staticBindings, staticBinding, managedSshEnv, validateHybridSeparation };
+module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, wakeGrant, acknowledgeChannel, authorizeChannel, validateManagedStartup, managedModeEnabled, staticBindings, staticBinding, managedSshEnv, validateHybridSeparation };

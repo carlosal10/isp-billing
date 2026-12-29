@@ -80,3 +80,38 @@ class ForwardingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await r.readexactly(7),b'fixture')
                 w.close();await w.wait_closed()
                 self.assertEqual(dials,[('10.8.0.2',8728)])
+
+def wake_ticket(now,nonce='c'*32,**updates):
+    p={'v':1,'exp':now+20,'nonce':nonce};p.update(updates)
+    body=base64.urlsafe_b64encode(json.dumps(p,separators=(',',':')).encode()).rstrip(b'=')
+    sig=base64.urlsafe_b64encode(hmac.new(SECRET,b'swiftbridge-managed-wake-v1:'+body,hashlib.sha256).digest()).rstrip(b'=')
+    return b'WAKE1 '+body+b'.'+sig+b'\n'
+
+class WakeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_wake_coalesces_and_never_dials_router(self):
+        from managed_relay import WakeAuthorizer
+        with tempfile.TemporaryDirectory() as d:
+            now=int(time.time());root=Path(d)
+            snapshot=root/'snapshot';write_snapshot(snapshot,{'10.8.0.2':KEY},lambda:now)
+            wake=WakeAuthorizer(SECRET,root,lambda:now)
+            auth=Authorizer(SECRET,'10.8.0.0/24','10.8.0.1',snapshot,lambda:now)
+            dials=[]
+            async def dial(*args):dials.append(args);raise AssertionError('Wake must not dial')
+            relay=ManagedRelay('127.0.0.1',auth,dial=dial,wake=wake)
+            s=await asyncio.start_server(relay.handle,'127.0.0.1',0,limit=1024)
+            async with s:
+                async def send(data):
+                    r,w=await asyncio.open_connection('127.0.0.1',s.sockets[0].getsockname()[1])
+                    w.write(data);await w.drain();out=await r.read();w.close();await w.wait_closed();return out
+                for bad in [b'WAKE1 invalid.invalid\n',b'WAKE1 '+ticket(now=now),wake_ticket(now,exp=now),wake_ticket(now,ip='10.8.0.2')]:
+                    self.assertEqual(await send(bad),b'')
+                    self.assertFalse((root/'pending').exists())
+                first=wake_ticket(now)
+                self.assertEqual(await send(first),b'OK\n')
+                self.assertTrue((root/'pending').is_file())
+                self.assertEqual(await send(first),b'')
+                self.assertEqual(await send(wake_ticket(now,nonce='d'*32)),b'OK\n')
+                self.assertEqual(dials,[])
+                (root/'pending').unlink()
+                self.assertEqual(await send(wake_ticket(now,nonce='e'*32)),b'OK\n')
+                self.assertTrue((root/'pending').exists())

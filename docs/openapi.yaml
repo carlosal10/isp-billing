@@ -1366,6 +1366,16 @@ paths:
       responses:
         '200': { description: Pending enrollments }
         '403': { description: Forbidden }
+  /platform-api/managed-wireguard/routes/reconcile:
+    post:
+      summary: Request an on-demand approved-peer inventory reconciliation (platform super administrator)
+      security:
+        - bearerAuth: []
+      responses:
+        '202': { description: Wake queued at gateway; peer connectivity not yet verified }
+        '403': { description: Platform super administrator required }
+        '404': { description: On-demand reconciliation disabled }
+        '503': { description: Wake delivery unconfirmed; approvals not changed }
   /platform-api/managed-wireguard/routes/{id}/approve:
     post:
       summary: Approve allocated router enrollment (platform super administrator)

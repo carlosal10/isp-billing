@@ -3,21 +3,28 @@ import {platformApi} from '../lib/apiClient';
 import {Modal} from '../components/ui/Modal';
 
 export default function PlatformManagedRouters(){
+ const [onDemand,setOnDemand]=useState(false);
  const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false);
  const load=useCallback(async()=>{
    setLoading(true);setError('');
-   try{const {data}=await platformApi.get('/managed-wireguard/routes/pending');setRows(data.bindings||[]);}
-   catch(e){setRows([]);setError(e.response?.status===404?'Managed relay is not enabled.':e.response?.data?.error||'Unable to load pending enrollments.');}
+   try{const {data}=await platformApi.get('/managed-wireguard/routes/pending');setRows(data.bindings||[]);setOnDemand(data.onDemandEnabled===true);}
+   catch(e){setRows([]);setOnDemand(false);setError(e.response?.status===404?'Managed relay is not enabled.':e.response?.data?.error||'Unable to load pending enrollments.');}
    finally{setLoading(false);}
  },[]);
  useEffect(()=>{load();},[load]);
  async function approve(){
    setBusy(true);setError('');setMessage('');
-   try{await platformApi.post('/managed-wireguard/routes/'+selected._id+'/approve',{});setSelected(null);setMessage('Enrollment approved. The dedicated gateway will reconcile the peer.');await load();}
+   try{const {data}=await platformApi.post('/managed-wireguard/routes/'+selected._id+'/approve',{});setSelected(null);setMessage(data.reconciliation==='queued'?'Enrollment approved. Gateway reconciliation queued; test the router to confirm connectivity.':data.reconciliation==='unconfirmed'?'Enrollment approved, but gateway notification was not confirmed. Use Retry gateway reconciliation.':'Enrollment approved. The dedicated gateway will reconcile the peer.');await load();}
    catch(e){setError(e.response?.data?.error||'Unable to approve enrollment.');}
    finally{setBusy(false);}
  }
- return <main className="network-workspace"><header className="workspace-header"><div><h1>Managed router approvals</h1><p>Review pending tenant enrollments. Each approved router has a globally reserved tunnel address and public key.</p></div><button className="secondary" onClick={load} disabled={loading||busy}>Refresh</button></header>
+ async function reconcile(){
+   setBusy(true);setError('');setMessage('');
+   try{await platformApi.post('/managed-wireguard/routes/reconcile',{});setMessage('Gateway reconciliation queued. This does not confirm a router is connected.');}
+   catch(e){setError(e.response?.data?.error||'Gateway notification did not complete. Retry later.');}
+   finally{setBusy(false);}
+ }
+ return <main className="network-workspace"><header className="workspace-header"><div><h1>Managed router approvals</h1><p>Review pending tenant enrollments. Each approved router has a globally reserved tunnel address and public key.</p></div><div className="network-actions"><button className="secondary" onClick={load} disabled={loading||busy}>Refresh</button>{onDemand&&<button className="secondary" onClick={reconcile} disabled={loading||busy}>Retry gateway reconciliation</button>}</div></header>
  {error&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
  <section className="workspace-card"><h2>Pending enrollments</h2><p>Approval authorizes an independent gateway agent to create the peer; it does not prove the router is online. Review ISP ownership before approving.</p>
  {loading?<p role="status">Loading…</p>:rows.length?<div className="table-scroll" role="region" aria-label="Pending managed router enrollments" tabIndex={0}><table><thead><tr><th>Workspace</th><th>Router</th><th>Allocated address</th><th>Peer public key</th><th>Action</th></tr></thead><tbody>

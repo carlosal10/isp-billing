@@ -5,6 +5,7 @@ const Route = require('../models/ManagedWireGuardRoute');
 const Router = require('../models/MikrotikConnection');
 const { settings, validTunnel, id, key, managedModeEnabled, staticBinding } = require('../services/managedWireGuardRelay');
 const manager = require('../utils/mikrotikConnectionManager');
+const wake = require('../services/managedEnrollmentWake');
 const router = express.Router();
 
 router.use((req,res,next) => {
@@ -25,7 +26,7 @@ router.get('/pending', async (req,res) => {
   const byRouter=new Map(routers.map(r=>[String(r._id),r]));
   const tenants=await require('../models/Tenant').find({_id:{$in:rows.map(r=>r.tenantId)}}).select('name').lean();
   const byTenant=new Map(tenants.map(r=>[String(r._id),r.name]));
-  res.json({ok:true,bindings:rows.filter(r=>!staticBinding(r.tenantId,r.routerId)).map(r=>{
+  res.json({ok:true,onDemandEnabled:wake.enabled(),bindings:rows.filter(r=>!staticBinding(r.tenantId,r.routerId)).map(r=>{
     const saved=byRouter.get(String(r.routerId)),owned=saved&&String(saved.tenant)===String(r.tenantId);
     return {_id:r._id,tenantId:r.tenantId,routerId:r.routerId,tenantName:byTenant.get(String(r.tenantId))||null,
       routerName:owned?saved.name:null,routerHost:owned?saved.host:null,tunnelHost:r.tunnelHost,peerPublicKey:r.peerPublicKey,createdAt:r.createdAt};
@@ -51,6 +52,11 @@ router.post('/', async (req,res) => {
     res.status(500).json({ok:false,error:'Managed route could not be approved'});
   }
 });
+router.post('/reconcile', async (req,res) => {
+  if (!wake.enabled()) return res.status(404).json({ok:false,error:'On-demand reconciliation not enabled'});
+  const reconciliation=await wake.signal();
+  res.status(reconciliation==='queued'?202:503).json({ok:reconciliation==='queued',reconciliation,...(reconciliation==='queued'?{}:{error:'Gateway notification unconfirmed; approval records remain unchanged'})});
+});
 router.post('/:id/approve', async (req,res) => {
   if (!id(req.params.id) || !id(req.user.sub)) return res.status(400).json({ok:false,error:'Invalid route ID'});
   const pending=await Route.findOne({_id:req.params.id,origin:'enrollment',enabled:false,revokedAt:null,approvedBy:null}).lean();
@@ -61,13 +67,15 @@ router.post('/:id/approve', async (req,res) => {
   const binding=await Route.findOneAndUpdate({_id:pending._id,enabled:false,revokedAt:null,approvedBy:null},{$set:{enabled:true,approvedBy:req.user.sub}},{returnDocument:'after'}).lean();
   if (!binding) return res.status(409).json({ok:false,error:'Enrollment changed; reload'});
   await manager.invalidate(String(binding.tenantId),String(binding.routerId));
-  res.json({ok:true,binding});
+  const reconciliation=await wake.signal();
+  res.json({ok:true,binding,reconciliation});
 });
 router.post('/:id/revoke', async (req,res) => {
   if (!id(req.params.id) || !id(req.user.sub)) return res.status(400).json({ok:false,error:'Invalid route ID'});
   const binding=await Route.findOneAndUpdate({_id:req.params.id,revokedAt:null},{$set:{enabled:false,revokedAt:new Date(),revokedBy:req.user.sub}},{returnDocument:'after'}).lean();
   if (!binding) return res.status(404).json({ok:false,error:'Active binding not found'});
   await manager.invalidate(String(binding.tenantId),String(binding.routerId));
-  res.json({ok:true});
+  const reconciliation=binding.origin==='enrollment'?await wake.signal():'not_required';
+  res.json({ok:true,reconciliation});
 });
 module.exports=router;

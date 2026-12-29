@@ -11,7 +11,7 @@ export default function ManagedWireGuardPanel({managed,routers,onRefresh,onRoute
   const gateway=managed.gateway||{};
   async function act(fn,ok){
     setBusy(true);setError('');setMessage('');
-    try{await fn();setMessage(ok);await onRefresh?.();}
+    try{const result=await fn();setMessage(typeof ok==='function'?ok(result):ok);await onRefresh?.();}
     catch(e){setError(e.response?.data?.error||'Unable to complete managed WireGuard operation.');}
     finally{setBusy(false);}
   }
@@ -38,6 +38,6 @@ export default function ManagedWireGuardPanel({managed,routers,onRefresh,onRoute
         {row.origin==='enrollment'&&row.status!=='revoked'&&<button className="secondary" disabled={busy} onClick={()=>setRevoke(row)}>Revoke</button>}</div></td></tr>;
       })}</tbody></table></div>:<p className="empty-state">No managed enrollments yet. Save a WireGuard router on port 8728 first.</p>}
     </>}
-    <Modal open={!!revoke} title="Revoke managed router" onClose={()=>{if(!busy)setRevoke(null);}}><p>This stops the approved connection and removes the managed peer after the gateway reconciles. The assigned address remains reserved.</p><div className="form-actions"><button disabled={busy} onClick={()=>act(async()=>{await api.post('/network/wireguard/managed/enrollments/'+revoke.id+'/revoke',{});setRevoke(null);},'Enrollment revoked.')}>Confirm revocation</button><button className="secondary" disabled={busy} onClick={()=>setRevoke(null)}>Cancel</button></div></Modal>
+    <Modal open={!!revoke} title="Revoke managed router" onClose={()=>{if(!busy)setRevoke(null);}}><p>This stops the approved connection and removes the managed peer after the gateway reconciles. The assigned address remains reserved.</p><div className="form-actions"><button disabled={busy} onClick={()=>act(async()=>{const {data}=await api.post('/network/wireguard/managed/enrollments/'+revoke.id+'/revoke',{});setRevoke(null);return data;},data=>data?.reconciliation==='unconfirmed'?'Enrollment revoked. Gateway removal notification unconfirmed; contact platform support.':data?.reconciliation==='queued'?'Enrollment revoked. Physical peer removal queued.':'Enrollment revoked.')}>Confirm revocation</button><button className="secondary" disabled={busy} onClick={()=>setRevoke(null)}>Cancel</button></div></Modal>
   </section>;
 }

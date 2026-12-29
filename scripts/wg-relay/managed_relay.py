@@ -18,6 +18,8 @@ NONCE = re.compile(r'[a-f0-9]{32}\Z')
 KEY = re.compile(r'[A-Za-z0-9+/]{43}=\Z')
 MAX_TICKET = 1024
 MAX_PEERS = 4096
+WAKE_PREFIX = b"WAKE1 "
+WAKE_DOMAIN = b"swiftbridge-managed-wake-v1:"
 
 
 def b64url(value):
@@ -86,9 +88,47 @@ class Authorizer:
         return str(ip)
 
 
+class WakeAuthorizer:
+    """A wake is only a durable notification; never accepts keys, routes or commands."""
+    def __init__(self, secret, directory, clock=time.time):
+        if len(secret)!=32: raise ValueError('Invalid wake secret')
+        self.secret,self.directory,self.clock=secret,Path(directory),clock
+        self.seen={}
+
+    def queue(self,line):
+        now=int(self.clock())
+        if len(line)>MAX_TICKET or not line.startswith(WAKE_PREFIX) or not line.endswith(b'\n'):
+            raise ValueError('Invalid wake')
+        encoded, signature=line[len(WAKE_PREFIX):-1].decode('ascii').split('.')
+        expected=hmac.new(self.secret,WAKE_DOMAIN+encoded.encode('ascii'),hashlib.sha256).digest()
+        if not hmac.compare_digest(expected,b64url(signature)):
+            raise ValueError('Invalid wake')
+        p=json.loads(b64url(encoded))
+        if not isinstance(p,dict) or set(p)!={'v','exp','nonce'} or type(p['v']) is not int or p['v']!=1 or type(p['exp']) is not int or not now<p['exp']<=now+25 or not isinstance(p['nonce'],str) or not NONCE.fullmatch(p['nonce']):
+            raise ValueError('Invalid wake')
+        self.seen={n:expiry for n,expiry in self.seen.items() if expiry>now}
+        if p['nonce'] in self.seen or len(self.seen)>=1024:
+            raise ValueError('Replay or capacity')
+        # The only permitted side effect is one coalescing marker. The privileged
+        # agent independently fetches and validates the approved inventory.
+        fd=os.open(self.directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            try:
+                marker=os.open('pending',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+            except FileExistsError:
+                marker=None
+            if marker is not None:
+                try:os.fsync(marker)
+                finally:os.close(marker)
+            os.fsync(fd)
+        finally:os.close(fd)
+        self.seen[p['nonce']]=p['exp']
+
+
 class ManagedRelay:
-    def __init__(self, source, authorizer, limit=100, dial=asyncio.open_connection):
+    def __init__(self, source, authorizer, limit=100, dial=asyncio.open_connection, wake=None):
         self.source,self.auth,self.limit,self.active,self.dial = source,authorizer,limit,0,dial
+        self.wake=wake
 
     async def handle(self,reader,writer):
         peer=writer.get_extra_info('peername')
@@ -99,7 +139,14 @@ class ManagedRelay:
         upstream=None
         tasks=[]
         try:
-            target=self.auth.authorize(await asyncio.wait_for(reader.readuntil(b'\n'),3))
+            line=await asyncio.wait_for(reader.readuntil(b'\n'),3)
+            if line.startswith(WAKE_PREFIX):
+                if self.wake is None:raise ValueError('Wake disabled')
+                self.wake.queue(line)
+                writer.write(b'OK\n')
+                await writer.drain()
+                return
+            target=self.auth.authorize(line)
             remote,upstream=await asyncio.wait_for(self.dial(target,8728),5)
             writer.write(b'OK\n')
             await writer.drain()
@@ -125,7 +172,9 @@ async def main():
     if not valid_key(raw):raise ValueError('Invalid secret')
     auth=Authorizer(base64.b64decode(raw),os.environ['WG_MANAGED_TUNNEL_CIDR'],os.environ['WG_MANAGED_TUNNEL_HUB_IP'],os.environ['WG_MANAGED_PEER_SNAPSHOT'])
     if ipaddress.IPv4Address(bind) in auth.network or ipaddress.IPv4Address(source) in auth.network:raise ValueError('Relay network overlaps tunnel')
-    relay=ManagedRelay(source,auth)
+    wake_dir=os.environ.get('WG_MANAGED_WAKE_DIR')
+    wake=WakeAuthorizer(base64.b64decode(raw),wake_dir) if wake_dir else None
+    relay=ManagedRelay(source,auth,wake=wake)
     server=await asyncio.start_server(relay.handle,bind,port,limit=MAX_TICKET)
     async with server:
         print('Managed relay listening privately',flush=True)

@@ -34,3 +34,53 @@ class EnrollmentAgentTests(unittest.TestCase):
         with self.assertRaises(ValueError):build_plan({A:'10.90.0.2'},actual,{})
         with self.assertRaises(ValueError):build_plan({A:'10.90.0.3'},actual,{A:'10.90.0.2'})
         with self.assertRaises(ValueError):build_plan({},actual,{A:'10.90.0.3'})
+
+    def test_local_idle_schedule_and_recovery(self):
+        from enrollment_agent import EventSchedule
+        c=EventSchedule(100)
+        self.assertTrue(c.due(100,False))
+        c.attempted(100,True)
+        self.assertFalse(any(c.due(t,False) for t in range(101,43300)))
+        self.assertFalse(c.due(105,True))
+        self.assertTrue(c.due(110,True))
+        c.attempted(110,False)
+        self.assertFalse(c.due(184,False))
+        self.assertTrue(c.due(185,False))
+        c.attempted(185,False)
+        self.assertTrue(c.due(305,False))
+        c.attempted(305,False)
+        self.assertFalse(c.due(1000,False))
+        self.assertTrue(c.due(43505,False))
+        with self.assertRaises(ValueError):EventSchedule(0,60)
+
+    def test_crash_during_add_preserves_owned_intent(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import subprocess
+        from enrollment_agent import run_once,load_state
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'owned.json'; token=Path(tmp)/'token';token.write_text('fixture')
+            args=SimpleNamespace(container='swiftbridge-managed-gateway',interface='sbwg-managed',state=str(p),hub_key=HUB,api='fixture',token_file=str(token),subnet='10.90.0.0/24',hub_address='10.90.0.1',apply=True)
+            payload={**PAYLOAD,'peers':[{'publicKey':A,'tunnelIp':'10.90.0.2'}]}
+            def inspect(cmd,**_):return HUB if cmd[-1]=='public-key' else ''
+            with patch('enrollment_agent.fetch_inventory',return_value=payload),patch('enrollment_agent.subprocess.check_output',side_effect=inspect),patch('enrollment_agent.subprocess.run',side_effect=subprocess.SubprocessError):
+                with self.assertRaises(subprocess.SubprocessError):run_once(args)
+            self.assertEqual(load_state(p,HUB,'sbwg-managed'),{A:'10.90.0.2'})
+
+    def test_local_restart_detected_without_inventory_request(self):
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from pathlib import Path
+        from enrollment_agent import local_peer_drift,save_state
+        from snapshot_peers import write_snapshot
+        with TemporaryDirectory() as d:
+            root=Path(d);p=root/'owned';snapshot=root/'snapshot'
+            args=SimpleNamespace(snapshot_file=str(snapshot),state=str(p),hub_key=HUB,interface='sbwg-managed')
+            save_state(p,HUB,args.interface,{A:'10.90.0.2'})
+            write_snapshot(snapshot,{'10.90.0.2':A},lambda:100)
+            self.assertFalse(local_peer_drift(args,wall=lambda:100))
+            write_snapshot(snapshot,{},lambda:100)
+            self.assertTrue(local_peer_drift(args,wall=lambda:100))
+            self.assertFalse(local_peer_drift(args,wall=lambda:120))

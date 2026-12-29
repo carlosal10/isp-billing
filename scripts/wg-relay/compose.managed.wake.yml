@@ -1,0 +1,7 @@
+# Opt-in override applied only to the dedicated managed relay.
+services:
+  managed-router-relay:
+    environment:
+      WG_MANAGED_WAKE_DIR: /run/enrollment-wake
+    volumes:
+      - /opt/swiftbridge-managed-gateway/relay/enrollment-wake:/run/enrollment-wake:rw

@@ -152,13 +152,90 @@ def run_once(args):
             actual=actual_peers(show('allowed-ips'))
             if (action,k,ip) not in build_plan(desired,actual,owned):raise ValueError('Gateway state changed; retry')
             if action=='add':
-                subprocess.run(prefix+['set',args.interface,'peer',k,'allowed-ips',ip+'/32'],check=True,timeout=5,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 owned[k]=ip
+                # Persist intent before adding so a crash after wg set cannot
+                # strand a new peer as unowned. A failed add is retried safely.
+                save_state(p,args.hub_key,args.interface,owned)
+                subprocess.run(prefix+['set',args.interface,'peer',k,'allowed-ips',ip+'/32'],check=True,timeout=5,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             elif action=='remove':
                 subprocess.run(prefix+['set',args.interface,'peer',k,'remove'],check=True,timeout=5,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 owned.pop(k,None)
             else:owned.pop(k,None)
             save_state(p,args.hub_key,args.interface,owned)
+
+
+class EventSchedule:
+    """Local-only idle checks. Bounded cloud calls on boot, wake, or recovery."""
+    def __init__(self, now, fallback=43200):
+        if fallback<21600:raise ValueError('Recovery interval must be at least six hours')
+        self.fallback=fallback
+        self.next_recovery=now
+        self.retry_at=None
+        self.failures=0
+        self.last_attempt=float('-inf')
+
+    def due(self,now,pending):
+        return now-self.last_attempt>=10 and (pending or now>=self.next_recovery or (self.retry_at is not None and now>=self.retry_at))
+
+    def attempted(self,now,ok):
+        self.last_attempt=now
+        self.next_recovery=now+self.fallback
+        if ok:
+            self.failures=0;self.retry_at=None
+        else:
+            self.failures+=1
+            self.retry_at=now+(75 if self.failures==1 else 120) if self.failures<=2 else None
+            if self.failures>2:self.failures=0
+
+
+def local_peer_drift(args, wall=time.time):
+    """Detect loss of owned peers on local container restart without cloud polling."""
+    if not args.snapshot_file:return None
+    try:
+        path=Path(args.snapshot_file)
+        if path.stat().st_size>524288:return None
+        snapshot=json.loads(path.read_text())
+        timestamp=snapshot.get('observedAt')
+        if type(timestamp) is not int or not wall()-15<=timestamp<=wall()+2:return None
+        peers=snapshot.get('peers')
+        if not isinstance(peers,dict):return None
+        owned=load_state(Path(args.state),args.hub_key,args.interface)
+        return any(peers.get(ip)!=k for k,ip in owned.items())
+    except (OSError,ValueError,TypeError,AttributeError):return None
+
+
+def event_loop(args, clock=time.monotonic, sleep=time.sleep, reconcile=run_once):
+    wake=Path(args.wake_dir)
+    if not wake.is_dir() or wake.is_symlink():raise ValueError('Dedicated wake directory required')
+    marker=wake/'pending'
+    # A crash after marker consumption is recovered by the mandatory boot run.
+    schedule=EventSchedule(clock(),args.fallback_seconds)
+    print('Managed enrollment event-driven; no idle cloud polling',flush=True)
+    next_local=clock()
+    last_drift=False
+    drift_pending=False
+    while True:
+        now=clock()
+        if now>=next_local:
+            drift=local_peer_drift(args)
+            if drift is not None:
+                if drift and not last_drift:drift_pending=True
+                last_drift=drift
+            next_local=now+30
+        if not schedule.due(now,marker.exists() or drift_pending):
+            sleep(2);continue
+        # Unlink before fetching: a concurrent new notification can recreate it,
+        # and will not be lost by the completion of the current reconciliation.
+        try:marker.unlink()
+        except FileNotFoundError:pass
+        drift_pending=False
+        ok=False
+        try:
+            reconcile(args);ok=True
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError) as ex:
+            print('Managed peer reconciliation refused:',type(ex).__name__,flush=True)
+        schedule.attempted(clock(),ok)
+        sleep(2)
 
 
 def main():
@@ -167,7 +244,12 @@ def main():
     p.add_argument('--interface',required=True);p.add_argument('--container',default='')
     p.add_argument('--hub-key',required=True);p.add_argument('--subnet',required=True);p.add_argument('--hub-address',required=True)
     p.add_argument('--state',required=True);p.add_argument('--apply',action='store_true');p.add_argument('--watch',action='store_true')
+    p.add_argument('--event-driven',action='store_true');p.add_argument('--wake-dir');p.add_argument('--snapshot-file');p.add_argument('--fallback-seconds',type=int,default=43200)
     args=p.parse_args()
+    if args.event_driven:
+        if args.watch or not args.apply or not args.wake_dir:p.error('Event-driven requires --apply and --wake-dir, not --watch')
+        event_loop(args);return
+    if args.wake_dir:p.error('Wake directory requires event-driven mode')
     while True:
         try:run_once(args)
         except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError) as ex:

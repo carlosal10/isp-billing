@@ -3,6 +3,7 @@ const express = require('express');
 const { z } = require('zod');
 const Router = require('../models/MikrotikConnection');
 const manager = require('../utils/mikrotikConnectionManager');
+const wake = require('../services/managedEnrollmentWake');
 const requireRole = require('../middleware/requireRole');
 const { validRouterHost, connectionDiagnostic } = require('../services/routerConnectionDiagnostics');
 const router = express.Router();
@@ -57,11 +58,12 @@ router.put('/:id', requireRole('owner', 'admin'), async (req, res) => {
     if (!existing) return res.status(404).json({ ok: false, error: 'Router not found.' });
     const update = { ...parsed.data, updatedBy: req.user?.sub };
     if (update.tls !== undefined && update.port === undefined && [8728, 8729].includes(existing.port)) update.port = update.tls ? 8729 : 8728;
-    const connectionChanged = ['host', 'port', 'username', 'password', 'tls'].some(key => update[key] !== undefined);
+    const connectionChanged = ['host', 'port', 'username', 'password', 'tls','connectionMode'].some(key => update[key] !== undefined);
     if (connectionChanged) update.lastVerifiedAt = null;
     const record = await Router.findOneAndUpdate({ _id: existing._id, tenant: req.tenantId }, { $set: update }, { new: true, runValidators: true });
     if (update.primary) await Router.updateMany({ tenant: req.tenantId, _id: { $ne: record._id }, primary: true }, { $set: { primary: false } });
     if (connectionChanged) await manager.invalidate(req.tenantId, record._id);
+    if (['host','port','tls','connectionMode'].some(key=>update[key]!==undefined)) await wake.forRouter(req.tenantId,record._id);
     if (req.query.verify === 'true') return res.json({ ok: true, verified: true, identity: await verify(req.tenantId, record) });
     res.json({ ok: true });
   } catch (error) { report(res, error); }
@@ -80,6 +82,7 @@ router.delete('/:id', requireRole('owner', 'admin'), async (req, res) => {
     const { record } = result;
     if (!record) return res.status(404).json({ ok: false, error: 'Router not found.' });
     await manager.invalidate(req.tenantId, record._id);
+    await wake.forRouter(req.tenantId,record._id);
     res.json({ ok: true });
   } catch (error) { report(res, error); }
 });

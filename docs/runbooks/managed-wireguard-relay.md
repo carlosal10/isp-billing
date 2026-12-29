@@ -365,3 +365,58 @@ files on success or error. A failed test or incomplete cleanup is a blocker,
 not permission to start a production gateway. Passing this verifies the VPS
 kernel/network isolation behavior, **not yet** the actual production
 managed sidecar or platform-approved database bindings.
+
+
+### Event-driven permanent enrollment (after successful two-tenant acceptance)
+
+Keep the existing legacy route, SSH credentials, hub key, firewall, observer,
+and accounting services. The dedicated managed gateway must have no enrolled
+peers for this initial upgrade. Do not approve new enrollments during the
+upgrade. Run the guarded installer on the VPS from a pinned reviewed commit:
+
+    bash -n scripts/wg-relay/install-managed-enrollment-on-demand.sh
+    sudo bash scripts/wg-relay/install-managed-enrollment-on-demand.sh
+
+It backs up the existing relay source, enrollment agent and inactive bounded
+service, checks the authoritative inventory is empty, upgrades only the
+managed relay sidecar, and tests forged, valid and replayed wake requests.
+The relay can write only a coalescing marker into a dedicated local directory;
+it receives no Docker socket or privileged commands. The agent uses the same
+read-only gateway token, validates the full approved inventory independently,
+and modifies only the agent-owned peers on the dedicated interface. Ownership
+is persisted before adding a peer so a crash cannot strand it as unowned.
+
+After the VPS installer and full release CI pass, deploy the application with
+the non-secret flag `WG_MANAGED_WAKE_ENABLED=true` (both existing managed relay
+and enrollment flags must remain enabled). The API sends a short-lived,
+domain-separated HMAC wake on the **already authorized** private SSH
+forwarding channel after approval/revocation or relevant router changes.
+It sends no router identity, IP, peer public key, shell command or secret.
+The actual inventory still comes only from the existing authenticated
+gateway API. An acknowledgement means a durable wake marker, not a successful
+peer change or router connection. Platform Console → Managed routers exposes
+a super-admin-only retry; tenants cannot trigger an arbitrary peer change.
+
+The enabled service runs on boot and checks the local marker every two seconds.
+It makes no idle network requests except a recovery check every 12 hours
+(configured minimum six hours) and at most two bounded retries after failure.
+A cold Render startup also signals once, rather than continuously polling.
+With no activity, two recovery windows a day are approximately 15–17 hours
+per 30 days on a 15-minute idle service, not a guarantee of cost or uptime.
+The shared free plan is still inappropriate for reliable production billing.
+
+Validate: `systemctl is-enabled swiftbridge-managed-enrollment.service`,
+`systemctl is-active swiftbridge-managed-enrollment.service`, and
+`journalctl -u swiftbridge-managed-enrollment.service --since '5 min ago'`.
+Verify the empty hub remains empty, the legacy router responds, and the
+platform retry returns queued without creating any new tenant. A revoked
+binding denies new app traffic immediately; physical peer removal can be
+delayed by delivery failure, so retry and verify removal when urgent.
+
+Rollback **before any live peer is enrolled**: disable the Render wake flag
+and redeploy the previous revision if needed; stop and disable only
+`swiftbridge-managed-enrollment.service`, restore the installer-printed
+rollback snapshot into the original paths, reload systemd, and recreate only
+the managed relay with its original compose file (omit the wake override).
+Never stop wg-easy or delete live peers. If any live managed peer exists,
+do not revert to the bounded pilot; plan a controlled migration/rollback.

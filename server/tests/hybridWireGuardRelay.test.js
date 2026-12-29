@@ -137,3 +137,84 @@ test('managed startup probe reports only fixed key and connection errors without
   class AuthDenied extends EventEmitter{connect(){queueMicrotask(()=>this.emit('error',{level:'client-authentication',message:'sensitive'}));}end(){}}
   assert.deepEqual(await probeManagedTransport({env,readKey:()=>newKey,clientFactory:()=>new AuthDenied()}),{ok:false,code:'WG_RELAY_SSH_AUTH_FAILED'});
 });
+
+test('managed wake uses fixed SSH target, domain-separated HMAC and waits for queue acknowledgement',async()=>{
+  const {probeManagedTransport}=require('../utils/wireguardSshRelay');
+  const {createHmac}=require('node:crypto');
+  const secret=Buffer.alloc(32,7);
+  const active={...env,WG_MANAGED_RELAY_SECRET_FILE:'/grant'};
+  const readKey=file=>file==='/grant'?secret.toString('base64'):newKey;
+  let sent=0;
+  class Probe extends EventEmitter{
+    connect(opts){assert.equal(opts.username,'managed-relay');assert.equal(opts.hostVerifier(utils.parseKey(hostKey).getPublicSSH()),true);queueMicrotask(()=>this.emit('ready'));}
+    forwardOut(_from,_port,host,port,cb){
+      assert.equal(host,'10.42.43.42');assert.equal(port,18730);
+      const channel=new EventEmitter();
+      channel.destroy=()=>{};channel.pause=()=>{};
+      channel.write=message=>{
+        sent++;
+        assert.match(String(message),/^WAKE1 [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\n$/);
+        const [payload,sig]=String(message).trim().slice(6).split('.');
+        assert.equal(sig,createHmac('sha256',secret).update('swiftbridge-managed-wake-v1:').update(payload).digest('base64url'));
+        assert.deepEqual(Object.keys(JSON.parse(Buffer.from(payload,'base64url'))).sort(),['exp','nonce','v']);
+        queueMicrotask(()=>channel.emit('data',Buffer.from('OK\n')));
+      };
+      cb(null,channel);
+    }
+    end(){}
+  }
+  assert.deepEqual(await probeManagedTransport({env:active,readKey,clientFactory:()=>new Probe(),timeoutMs:1000,wake:true}),{ok:true,code:'WG_MANAGED_WAKE_QUEUED'});
+  assert.equal(sent,1);
+  class NoAck extends Probe{
+    forwardOut(_from,_port,_host,_target,cb){
+      const channel=new EventEmitter();channel.destroy=()=>{};channel.pause=()=>{};
+      channel.write=()=>queueMicrotask(()=>channel.emit('data',Buffer.from('NO\n')));cb(null,channel);
+    }
+  }
+  assert.deepEqual(await probeManagedTransport({env:active,readKey,clientFactory:()=>new NoAck(),timeoutMs:1000,wake:true}),{ok:false,code:'WG_RELAY_FORWARD_FAILED'});
+});
+
+test('enrollment wake is explicitly opt-in, scoped and never claims a peer is applied',async()=>{
+ const {signal,forRouter}=require('../services/managedEnrollmentWake');
+ const active={...env,WG_MANAGED_ENROLLMENT_ENABLED:'true',WG_MANAGED_WAKE_ENABLED:'true'};
+ const never=()=>assert.fail('disabled or unrelated route should not notify');
+ const log={warn:()=>{}};
+ assert.equal(await signal({env,transport:never,log}),'disabled');
+ assert.equal(await signal({env:active,transport:async x=>{assert.equal(x.wake,true);return {ok:true,code:'WG_MANAGED_WAKE_QUEUED'};},log}),'queued');
+ assert.equal(await signal({env:active,transport:async()=>({ok:true,code:'WG_MANAGED_SSH_FORWARD_OK'}),log}),'unconfirmed');
+ assert.equal(await signal({env:active,transport:async()=>{throw Error('secret');},log}),'unconfirmed');
+ assert.equal(await forRouter(legacyTenant,legacyRouter,{env:active,Route:{exists:async q=>{assert.deepEqual(q,{tenantId:legacyTenant,routerId:legacyRouter,origin:'enrollment',enabled:true,revokedAt:null});return null;}},notify:never}),'not_required');
+ assert.equal(await forRouter(managedTenant,managedRouter,{env:active,Route:{exists:async()=>true},notify:async()=> 'queued'}),'queued');
+});
+
+test('manual reconciliation endpoint denies tenant and non-super platform actors and queues only for a super admin',async()=>{
+ const express=require('express');
+ const wake=require('../services/managedEnrollmentWake');
+ const router=require('../routes/platformManagedWireGuard');
+ const keep=Object.fromEntries(['WG_RELAY_MODE','WG_RELAY_ENABLED','WG_MANAGED_ENROLLMENT_ENABLED','WG_MANAGED_WAKE_ENABLED'].map(k=>[k,process.env[k]]));
+ const original=wake.signal;let calls=0;
+ Object.assign(process.env,{WG_RELAY_MODE:'managed',WG_RELAY_ENABLED:'true',WG_MANAGED_ENROLLMENT_ENABLED:'true',WG_MANAGED_WAKE_ENABLED:'true'});
+ wake.signal=async()=>{calls++;return 'queued';};
+ const app=express();
+ app.use((req,_res,next)=>{req.authRealm=req.headers['x-fixture-realm'];req.user={isSuper:req.headers['x-fixture-super']==='yes'};next();});
+ app.use(router);
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ try{
+  const url='http://127.0.0.1:'+server.address().port+'/reconcile';
+  const send=(realm,superuser)=>fetch(url,{method:'POST',headers:{'x-fixture-realm':realm,'x-fixture-super':superuser}});
+  assert.equal((await send('tenant-staff','yes')).status,403);
+  assert.equal((await send('platform-admin','no')).status,403);
+  assert.equal(calls,0);
+  const result=await send('platform-admin','yes');
+  assert.equal(result.status,202);
+  assert.deepEqual(await result.json(),{ok:true,reconciliation:'queued'});
+  assert.equal(calls,1);
+  wake.signal=async()=> 'unconfirmed';
+  assert.equal((await send('platform-admin','yes')).status,503);
+ }finally{
+  wake.signal=original;
+  for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
