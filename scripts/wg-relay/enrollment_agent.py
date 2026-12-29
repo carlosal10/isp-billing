@@ -118,18 +118,26 @@ def fetch_inventory(base,token):
     return json.loads(raw)
 
 
-def run_once(args):
-    if not re.fullmatch(r'sbwg-[A-Za-z0-9_-]{1,10}',args.interface):
+def managed_wg_command(container, interface):
+    if not re.fullmatch(r'sbwg-[A-Za-z0-9_-]{1,10}',interface):
         raise ValueError('Only a dedicated sbwg-* interface is permitted')
+    if not container:
+        return ['wg']
+    if container == 'swiftbridge-managed-gateway':
+        if interface != 'sbwg-managed':
+            raise ValueError('Permanent gateway requires its dedicated interface')
+    elif not re.fullmatch(r'sbwg-[A-Za-z0-9_.-]{1,50}',container):
+        raise ValueError('Only dedicated gateway containers are permitted')
+    return ['docker','exec',container,'wg']
+
+
+def run_once(args):
+    prefix=managed_wg_command(args.container,args.interface)
     p=Path(args.state)
     if not p.parent.is_dir():raise ValueError('Operator must create private ownership-state directory')
     if p.parent.stat().st_mode & 0o077:raise ValueError('Ownership-state directory must be private')
     with open(p.parent/'.agent.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        prefix=['wg']
-        if args.container:
-            if not re.fullmatch(r'sbwg-[A-Za-z0-9_.-]{1,50}',args.container):raise ValueError('Only dedicated sbwg-* containers are permitted')
-            prefix=['docker','exec',args.container,'wg']
         def show(field):return subprocess.check_output(prefix+['show',args.interface,field],text=True,timeout=5,stderr=subprocess.DEVNULL).strip()
         if show('public-key')!=args.hub_key:raise ValueError('Interface public key mismatch')
         desired=desired_peers(fetch_inventory(args.api,Path(args.token_file).read_text().strip()),args.hub_key,args.subnet,args.hub_address)
