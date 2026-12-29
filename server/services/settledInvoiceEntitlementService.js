@@ -57,8 +57,17 @@ async function settledInvoiceEntitlements({ tenantId, customerId }) {
     const contributing = rows.map(row => row.paymentRecord).filter(payment => payment && id(payment.invoice) === id(invoice));
     const adjusted = contributing.filter(payment => expiryEdit(payment) && coerceDate(payment.expiryDate))
       .sort((a,b) => +new Date(b.editedAt || 0) - +new Date(a.editedAt || 0))[0];
-    let expiry = coerceDate(adjusted?.expiryDate) || coerceDate(invoice.servicePeriodEnd);
+    const billedStart = coerceDate(invoice.servicePeriodStart);
+    const billedEnd = coerceDate(invoice.servicePeriodEnd);
+    const usableBilledEnd = billedEnd && (!billedStart || +billedEnd > +billedStart);
+    // Older manual invoices were created with both service dates set to
+    // the same default day. That is not a usable service window. Once
+    // fully paid, recover the historically granted term from the actual
+    // closing payment instead of immediately expiring a paid customer.
+    const legacyManualPlaceholder = invoice.billingReason === 'manual' && billedStart && billedEnd && +billedStart === +billedEnd;
+    let expiry = coerceDate(adjusted?.expiryDate) || (usableBilledEnd ? billedEnd : null);
     if (!expiry) {
+      if (billedEnd && !usableBilledEnd && !legacyManualPlaceholder) continue;
       // Manual/legacy invoices may lack service-period dates. Use the actual
       // final contributing payment, not an unapplied overpayment or a
       // payment that references a different invoice.

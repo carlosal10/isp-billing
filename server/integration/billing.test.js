@@ -326,3 +326,24 @@ test('audited expiry adjustment can extend a fully paid period but not an unpaid
   await write.adjustPayment({ tenantId: f.tenantId, payload: { customerId: f.customer._id, extendDays: 1, notes: 'Compensation test' } });
   assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +initial + 86400000);
 });
+
+test('fully paid legacy manual invoice with equal service dates preserves the paid term', async () => {
+  const f = await fixture();
+  const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  await Invoice.updateOne({ _id: f.invoice._id }, { $set: { servicePeriodStart: day, servicePeriodEnd: day, billingReason: 'manual' } });
+  const first = await pay(f, 1000);
+  assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
+  const settled = await finance.markInvoicePaidManually({ tenantId: f.tenantId, invoiceId: f.invoice._id, actor: 'test-owner' });
+  assert.equal(settled.invoice.balanceDue, 0);
+  assert.equal(+settled.invoice.servicePeriodStart, +day);
+  assert.equal(+settled.invoice.servicePeriodEnd, +day);
+  const days = require('../services/paymentEntitlementService').resolvePlanDurationDays(f.plan);
+  const expected = +settled.payment.validatedAt + days * 86400000;
+  const customer = await Customer.findById(f.customer._id);
+  assert.equal(customer.status, 'active');
+  assert.equal(+customer.expiryDate, expected);
+  await require('../services/customerAccessService').recomputeCustomerBillingEntitlement({ tenantId: f.tenantId, customerId: f.customer._id });
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, expected);
+  await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: first._id, nextStatus: 'Refunded' });
+  assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
+});
