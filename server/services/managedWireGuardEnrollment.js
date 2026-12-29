@@ -1,7 +1,7 @@
 'use strict';
 const { allocateNextTunnelIp } = require('./wireguardCryptoService');
 const { validRouterHost } = require('./routerConnectionDiagnostics');
-const { settings, validTunnel, key, id } = require('./managedWireGuardRelay');
+const { settings, validTunnel, key, id, staticBinding } = require('./managedWireGuardRelay');
 const MAX_ROUTES=4096;
 const error=(statusCode,message)=>Object.assign(new Error(message),{statusCode});
 function enrollmentConfig(env=process.env) {
@@ -23,6 +23,7 @@ function configForTenant(env=process.env) {
 async function requestEnrollment({tenantId,routerId,peerPublicKey,actorId}, env=process.env, deps={}) {
   if (![tenantId,routerId,actorId].every(id)||!key(peerPublicKey)) throw error(400,'Invalid router enrollment');
   const Router=deps.Router||require('../models/MikrotikConnection'), Route=deps.Route||require('../models/ManagedWireGuardRoute');
+  if (staticBinding(tenantId,routerId,env)) throw error(409,'Existing legacy relay requires a separately approved migration');
   const cfg=enrollmentConfig(env);
   if(peerPublicKey===cfg.hubPublicKey||peerPublicKey===Buffer.alloc(32).toString('base64'))throw error(400,'Invalid peer public key');
   const saved=await Router.findOne({_id:routerId,tenant:tenantId}).select('connectionMode port tls').lean();

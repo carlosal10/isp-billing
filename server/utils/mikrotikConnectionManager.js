@@ -4,13 +4,19 @@ const { isIP } = require('node:net');
 const { CompatibleRouterOSAPI } = require('./routerOsClient');
 const { connectionDiagnostic } = require('../services/routerConnectionDiagnostics');
 const { selectRelay, createRelay } = require('./wireguardSshRelay');
-const { selectManagedRelay } = require('../services/managedWireGuardRelay');
-function configuredRelay(tenantId, cfg) {
-  const mode = process.env.WG_RELAY_MODE || 'static';
-  if (process.env.WG_RELAY_ENABLED !== 'true') return null;
-  if (mode === 'managed') return selectManagedRelay(tenantId,cfg);
+const { selectManagedRelay, staticBinding } = require('../services/managedWireGuardRelay');
+function configuredRelay(tenantId, cfg, env = process.env, lookup) {
+  const mode = env.WG_RELAY_MODE || 'static';
+  if (env.WG_RELAY_ENABLED !== 'true') return null;
+  if (mode === 'managed') return selectManagedRelay(tenantId, cfg, env, lookup);
+  if (mode === 'hybrid') {
+    // Exact legacy matches remain on their original isolated SSH route.
+    // A bad legacy host/port must fail, not fall through to managed mode.
+    if (staticBinding(tenantId, cfg.id, env)) return selectRelay(tenantId, cfg, env);
+    return selectManagedRelay(tenantId, cfg, env, lookup);
+  }
   if (mode !== 'static') throw failure('WG_RELAY_CONFIGURATION');
-  return selectRelay(tenantId,cfg);
+  return selectRelay(tenantId, cfg, env);
 }
 
 const failure = code => Object.assign(new Error(code), { code });
@@ -226,4 +232,4 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     },
   };
 }
-module.exports = { ...createConnectionManager(), createConnectionManager };
+module.exports = { ...createConnectionManager(), createConnectionManager, configuredRelay };

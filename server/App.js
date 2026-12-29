@@ -477,8 +477,8 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
   if (process.env.WG_RELAY_ENABLED === 'true' && require('./utils/scheduler').jobsEnabledByDefault()) {
     throw new Error('Read-only staging relay requires JOBS_ENABLED=false');
   }
-  const managedRelay = process.env.WG_RELAY_ENABLED === "true" && process.env.WG_RELAY_MODE === "managed";
-  if (process.env.WG_RELAY_ENABLED === "true" && !["static", "managed"].includes(process.env.WG_RELAY_MODE || "static")) {
+  const managedRelay = require("./services/managedWireGuardRelay").managedModeEnabled();
+  if (process.env.WG_RELAY_ENABLED === "true" && !["static", "managed", "hybrid"].includes(process.env.WG_RELAY_MODE || "static")) {
     throw new Error("WG_RELAY_CONFIGURATION");
   }
   if (managedRelay) {

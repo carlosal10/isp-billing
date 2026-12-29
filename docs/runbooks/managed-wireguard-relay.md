@@ -287,3 +287,57 @@ acceptance test: prove each authorized router answers its own identity query,
 cannot reach another peer, cannot connect to gateway/other network services,
 and is no longer reachable after revocation. Do not apply it to wg-easy or
 the existing production VPS namespace.
+
+## Controlled coexistence (hybrid mode, candidate only)
+
+The platform must not switch the existing working service from static to
+managed routing in one step. Use opt-in `WG_RELAY_MODE=hybrid` only after
+the dedicated gateway's peer isolation, two-tenant reads, and rollback
+have been tested. Do not deploy this mode merely because CI passed.
+
+Hybrid mode keeps the exact legacy tenant/router routes in
+`WG_RELAY_ROUTES_JSON` and their existing `WG_RELAY_*` SSH identity.
+All other routes require a centrally approved managed database binding;
+there is no direct fallback and a mismatched legacy address/port does
+not fall through to managed mode. Existing scoped linked-PPPoE control
+can continue on the legacy routes with `JOBS_ENABLED=false`. Managed
+routes remain **read-only**, including router operations submitted with
+a legacy PPPoE capability. Platform approval and enrollment reject a
+legacy router until a separately controlled migration.
+
+For hybrid mode, set separate managed SSH credentials once:
+```text
+WG_RELAY_MODE=hybrid
+WG_MANAGED_SSH_HOST=<dedicated-managed-SSH-endpoint>
+WG_MANAGED_SSH_PORT=22
+WG_MANAGED_SSH_USER=<dedicated-forward-only-managed-account>
+WG_MANAGED_SSH_KEY_FILE=/etc/secrets/managed-relay-ssh
+WG_MANAGED_HOST_KEY_SHA256=SHA256:<verified-host-fingerprint>
+WG_MANAGED_CLIENT_KEY_SHA256=SHA256:<unique-managed-client-fingerprint>
+```
+
+Retain the existing legacy SSH variables unchanged. Startup rejects
+shared SSH usernames, key files/client fingerprints, an overlapping
+managed tunnel subnet with existing static tunnel or relay IPs, or a
+shared forwarding target. The VPS may be the same physical VPS, but
+the managed gateway uses its own interface, subnet, UDP listener,
+SSH principal, grant secret and inventory credential. Choose a subnet
+disjoint from every existing LAN and WireGuard subnet (not merely the
+currently registered router IPs). Set up the default-deny peer forwarding
+policy on the dedicated interface only. No gateway port, firewall, or
+peer change is performed by switching the application routing mode.
+
+Pilot acceptance:
+- Confirm all legacy routes retain their exact old connection, read
+  behavior and permitted operations. Keep existing approved customer
+  service states untouched.
+- Use two independent test workspaces and fresh test peer identities.
+  Verify each management route and prove cross-tenant and peer-forwarding
+  attempts fail closed. Verify wrong/revoked bindings cannot reach any
+  router, managed mutations are denied, and separate SSH credentials
+  cannot forward to the other's destination.
+- Roll back by restoring `WG_RELAY_MODE=static` and leaving all legacy
+  route and SSH settings untouched. Stop only the new dedicated test
+  gateway services if needed; never restart wg-easy as part of rollback.
+- Promote managed writes, customer migration, and full scheduler control
+  as separate releases only after the live isolation pilot passes.

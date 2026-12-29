@@ -3,13 +3,13 @@ const express = require('express');
 const { z } = require('zod');
 const Route = require('../models/ManagedWireGuardRoute');
 const Router = require('../models/MikrotikConnection');
-const { settings, validTunnel, id, key } = require('../services/managedWireGuardRelay');
+const { settings, validTunnel, id, key, managedModeEnabled, staticBinding } = require('../services/managedWireGuardRelay');
 const manager = require('../utils/mikrotikConnectionManager');
 const router = express.Router();
 
 router.use((req,res,next) => {
   if (req.authRealm !== 'platform-admin' || req.user?.isSuper !== true) return res.status(403).json({ok:false,error:'Platform super administrator required'});
-  if (process.env.WG_RELAY_ENABLED !== 'true' || process.env.WG_RELAY_MODE !== 'managed') return res.status(404).json({ok:false,error:'Managed relay not enabled'});
+  if (!managedModeEnabled()) return res.status(404).json({ok:false,error:'Managed relay not enabled'});
   res.setHeader('Cache-Control','no-store');
   next();
 });
@@ -25,7 +25,7 @@ router.get('/pending', async (req,res) => {
   const byRouter=new Map(routers.map(r=>[String(r._id),r]));
   const tenants=await require('../models/Tenant').find({_id:{$in:rows.map(r=>r.tenantId)}}).select('name').lean();
   const byTenant=new Map(tenants.map(r=>[String(r._id),r.name]));
-  res.json({ok:true,bindings:rows.map(r=>{
+  res.json({ok:true,bindings:rows.filter(r=>!staticBinding(r.tenantId,r.routerId)).map(r=>{
     const saved=byRouter.get(String(r.routerId)),owned=saved&&String(saved.tenant)===String(r.tenantId);
     return {_id:r._id,tenantId:r.tenantId,routerId:r.routerId,tenantName:byTenant.get(String(r.tenantId))||null,
       routerName:owned?saved.name:null,routerHost:owned?saved.host:null,tunnelHost:r.tunnelHost,peerPublicKey:r.peerPublicKey,createdAt:r.createdAt};
@@ -36,6 +36,7 @@ router.post('/', async (req,res) => {
   if (!parsed.success || !id(req.user.sub)) return res.status(400).json({ok:false,error:'Invalid binding'});
   const {tenantId,routerId,peerPublicKey}=parsed.data;
   try {
+    if (staticBinding(tenantId,routerId)) return res.status(409).json({ok:false,error:'Existing legacy relay requires a separately approved migration'});
     const saved=await Router.findOne({_id:routerId,tenant:tenantId}).select('host port tls connectionMode').lean();
     if (!saved || saved.connectionMode !== 'wireguard' || saved.tls || Number(saved.port)!==8728 || !validTunnel(saved.host,settings())) {
       return res.status(409).json({ok:false,error:'Saved router must use a valid managed WireGuard address and port 8728'});
@@ -54,6 +55,7 @@ router.post('/:id/approve', async (req,res) => {
   if (!id(req.params.id) || !id(req.user.sub)) return res.status(400).json({ok:false,error:'Invalid route ID'});
   const pending=await Route.findOne({_id:req.params.id,origin:'enrollment',enabled:false,revokedAt:null,approvedBy:null}).lean();
   if (!pending) return res.status(404).json({ok:false,error:'Pending enrollment not found'});
+  if (staticBinding(pending.tenantId,pending.routerId)) return res.status(409).json({ok:false,error:'Existing legacy relay requires a separately approved migration'});
   const saved=await Router.findOne({_id:pending.routerId,tenant:pending.tenantId}).select('host port tls connectionMode').lean();
   if (!saved||saved.host!==pending.tunnelHost||saved.connectionMode!=='wireguard'||saved.tls||Number(saved.port)!==8728||!validTunnel(saved.host,settings())) return res.status(409).json({ok:false,error:'Set saved router management address to the allocated tunnel IP first'});
   const binding=await Route.findOneAndUpdate({_id:pending._id,enabled:false,revokedAt:null,approvedBy:null},{$set:{enabled:true,approvedBy:req.user.sub}},{returnDocument:'after'}).lean();

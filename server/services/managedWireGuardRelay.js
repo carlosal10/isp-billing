@@ -16,6 +16,43 @@ function settings(env = process.env) {
     !isIpv4InSubnet(hub,cidr) || isIpv4InSubnet(host,cidr)) throw failure('WG_RELAY_CONFIGURATION');
   return { host, port, cidr, hub };
 }
+function managedModeEnabled(env = process.env) {
+  return env.WG_RELAY_ENABLED === 'true' && ['managed', 'hybrid'].includes(env.WG_RELAY_MODE);
+}
+function staticBindings(env = process.env) {
+  if (env.WG_RELAY_ENABLED !== 'true' || env.WG_RELAY_MODE !== 'hybrid') return [];
+  // Deferred require avoids a circular module initialization dependency.
+  return require('../utils/wireguardSshRelay').parseRoutes(env.WG_RELAY_ROUTES_JSON);
+}
+function staticBinding(tenantId, routerId, env = process.env) {
+  return staticBindings(env).find(route => String(route.tenantId).toLowerCase() === String(tenantId).toLowerCase() &&
+    String(route.routerId).toLowerCase() === String(routerId).toLowerCase()) || null;
+}
+function managedSshEnv(env = process.env) {
+  if (env.WG_RELAY_MODE !== 'hybrid') return env;
+  // In hybrid mode never reuse the static pilot's SSH login or key, even
+  // if a managed route happens to share the same VPS host/host fingerprint.
+  const result = { ...env };
+  for (const suffix of ['SSH_HOST', 'SSH_PORT', 'SSH_USER', 'SSH_KEY_FILE', 'HOST_KEY_SHA256', 'CLIENT_KEY_SHA256']) {
+    result['WG_RELAY_' + suffix] = env['WG_MANAGED_' + suffix];
+  }
+  const pin = value => /^SHA256:[A-Za-z0-9+/]{43}$/.test(value || '');
+  if (!result.WG_RELAY_SSH_HOST || !result.WG_RELAY_SSH_USER || result.WG_RELAY_SSH_USER === 'root' ||
+      !result.WG_RELAY_SSH_KEY_FILE || !pin(result.WG_RELAY_HOST_KEY_SHA256) || !pin(result.WG_RELAY_CLIENT_KEY_SHA256) ||
+      !env.WG_RELAY_SSH_USER || !env.WG_RELAY_SSH_KEY_FILE || !pin(env.WG_RELAY_CLIENT_KEY_SHA256) ||
+      result.WG_RELAY_SSH_USER === env.WG_RELAY_SSH_USER || result.WG_RELAY_SSH_KEY_FILE === env.WG_RELAY_SSH_KEY_FILE ||
+      result.WG_RELAY_CLIENT_KEY_SHA256 === env.WG_RELAY_CLIENT_KEY_SHA256) throw failure('WG_RELAY_CONFIGURATION');
+  return result;
+}
+function validateHybridSeparation(env = process.env) {
+  if (env.WG_RELAY_MODE !== 'hybrid') return;
+  managedSshEnv(env);
+  const cfg = settings(env);
+  if (staticBindings(env).some(route => isIpv4InSubnet(route.tunnelHost, cfg.cidr) ||
+      isIpv4InSubnet(route.relayHost, cfg.cidr) || (route.relayHost === cfg.host && route.relayPort === cfg.port))) {
+    throw failure('WG_RELAY_CONFIGURATION');
+  }
+}
 function validTunnel(host, config) {
   return privateIp(host) && host !== config.hub && isIpv4InSubnet(host,config.cidr);
 }
@@ -24,6 +61,7 @@ async function findApproved(tenantId, routerId) {
 }
 async function selectManagedRelay(tenantId, cfg, env = process.env, lookup = findApproved) {
   const config = settings(env);
+  if (staticBinding(tenantId, cfg.id, env)) throw failure('WG_RELAY_NOT_ALLOWED');
   if (!id(tenantId) || !id(cfg.id) || cfg.connectionMode !== 'wireguard' || cfg.tls || Number(cfg.port) !== 8728) throw failure('WG_RELAY_NOT_ALLOWED');
   const binding = await lookup(String(tenantId), String(cfg.id));
   if (!binding || String(binding.tenantId) !== String(tenantId) || String(binding.routerId) !== String(cfg.id) ||
@@ -41,9 +79,11 @@ function readGrantSecret(env, read = readFileSync) {
 }
 function validateManagedStartup(env = process.env, read = readFileSync) {
   settings(env);
+  validateHybridSeparation(env);
+  const ssh = managedSshEnv(env);
   if (Buffer.byteLength(env.JWT_SECRET || '', 'utf8') < 32 ||
-      !/^SHA256:[A-Za-z0-9+/]{43}$/.test(env.WG_RELAY_CLIENT_KEY_SHA256 || '') ||
-      !/^SHA256:[A-Za-z0-9+/]{43}$/.test(env.WG_RELAY_HOST_KEY_SHA256 || '')) throw failure('WG_RELAY_CONFIGURATION');
+      !/^SHA256:[A-Za-z0-9+/]{43}$/.test(ssh.WG_RELAY_CLIENT_KEY_SHA256 || '') ||
+      !/^SHA256:[A-Za-z0-9+/]{43}$/.test(ssh.WG_RELAY_HOST_KEY_SHA256 || '')) throw failure('WG_RELAY_CONFIGURATION');
   require('../security/fieldEncryption').getEncryptionKeyring(env);
   readGrantSecret(env,read);
 }
@@ -76,4 +116,4 @@ async function authorizeChannel(stream, route, env, timeoutMs) {
     stream.write(message);
   });
 }
-module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, authorizeChannel, validateManagedStartup };
+module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, authorizeChannel, validateManagedStartup, managedModeEnabled, staticBindings, staticBinding, managedSshEnv, validateHybridSeparation };

@@ -1,7 +1,7 @@
 'use strict';
 const express=require('express');
 const { enrollmentConfig,MAX_ROUTES }=require('../services/managedWireGuardEnrollment');
-const { validTunnel,id,key }=require('../services/managedWireGuardRelay');
+const { validTunnel,id,key,staticBinding }=require('../services/managedWireGuardRelay');
 const Route=require('../models/ManagedWireGuardRoute');
 const Router=require('../models/MikrotikConnection');
 const router=express.Router();
@@ -15,6 +15,7 @@ router.get('/', async (req,res)=>{
     const byId=new Map(saved.map(r=>[String(r._id),r]));
     const peers=[];
     for(const binding of rows){
+      if(staticBinding(binding.tenantId,binding.routerId))continue;
       if(!id(binding.approvedBy)||!validTunnel(binding.tunnelHost,cfg)||!key(binding.peerPublicKey))throw Error();
       const record=byId.get(String(binding.routerId));
       if(!record||String(record.tenant)!==String(binding.tenantId)||record.host!==binding.tunnelHost||record.connectionMode!=='wireguard'||record.tls||Number(record.port)!==8728)continue;

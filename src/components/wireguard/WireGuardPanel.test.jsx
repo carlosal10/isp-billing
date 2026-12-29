@@ -167,3 +167,15 @@ it('shows managed tenant enrollment instead of mutable hub settings',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Request tunnel address'}));
   await waitFor(()=>expect(apiPost).toHaveBeenCalledWith('/network/wireguard/managed/enrollments',{routerId:'r-1',peerPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='}));
 });
+
+it('in hybrid mode excludes existing static router from guided enrollment',async()=>{
+  apiGet.mockImplementation(url=>Promise.resolve({data:url==='/network/wireguard/managed/enrollments'?{managed:true,enabled:true,staticRouterIds:['legacy'],gateway:{endpointHost:'vpn.example.test',udpPort:51920,hubAddress:'10.90.0.1',hubPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='},enrollments:[]}:{}}));
+  render(<WireGuardPanel routers={[
+    {id:'legacy',name:'Existing ISP router',host:'10.8.0.2',connectionMode:'wireguard',port:8728,tls:false},
+    {id:'new',name:'New ISP router',host:'10.90.0.2',connectionMode:'wireguard',port:8728,tls:false}
+  ]}/>);
+  expect(await screen.findByText(/Existing legacy router connections continue to operate unchanged/)).toBeInTheDocument();
+  expect(screen.queryByRole('option',{name:'Existing ISP router'})).not.toBeInTheDocument();
+  expect(screen.getByRole('option',{name:'New ISP router'})).toBeInTheDocument();
+  expect(screen.queryByText('WireGuard Hub')).not.toBeInTheDocument();
+});

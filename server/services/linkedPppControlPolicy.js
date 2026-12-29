@@ -7,7 +7,7 @@ const lower = value => String(value).toLowerCase();
 function scopes(env = process.env) {
   if (!env.WG_LINKED_PPP_CONTROL_ROUTES_JSON) return [];
   const bad = () => { throw Error('Invalid linked PPPoE control scope'); };
-  if (env.WG_RELAY_ENABLED !== 'true' || (env.WG_RELAY_MODE || 'static') !== 'static' || env.JOBS_ENABLED !== 'false') bad();
+  if (env.WG_RELAY_ENABLED !== 'true' || !['static','hybrid'].includes(env.WG_RELAY_MODE || 'static') || env.JOBS_ENABLED !== 'false') bad();
   let rows;
   try { rows = JSON.parse(env.WG_LINKED_PPP_CONTROL_ROUTES_JSON); } catch { bad(); }
   if (!Array.isArray(rows) || !rows.length || rows.length > 50) bad();

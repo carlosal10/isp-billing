@@ -6,7 +6,7 @@ import {Modal} from '../ui/Modal';
 export default function ManagedWireGuardPanel({managed,routers,onRefresh,onRoutersChanged}){
   const [routerId,setRouterId]=useState(''),[peerPublicKey,setPeerPublicKey]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[revoke,setRevoke]=useState(null);
-  const available=routers.filter(r=>r.connectionMode==='wireguard'&&Number(r.port)===8728&&!r.tls);
+  const available=routers.filter(r=>r.connectionMode==='wireguard'&&Number(r.port)===8728&&!r.tls&&!(managed.staticRouterIds||[]).includes(String(r.id||r._id)));
   const entries=managed.enrollments||[];
   const gateway=managed.gateway||{};
   async function act(fn,ok){
@@ -21,6 +21,7 @@ export default function ManagedWireGuardPanel({managed,routers,onRefresh,onRoute
     {message&&<div className="notice" role="status">{message}</div>}
     {!managed.enabled?<p role="status">Managed enrollment is not open yet. Contact your platform administrator; do not configure or rotate the shared hub.</p>:<>
       <dl><dt>Gateway endpoint</dt><dd>{gateway.endpointHost}:{gateway.udpPort}</dd><dt>Hub tunnel address</dt><dd>{gateway.hubAddress}</dd><dt>Gateway public key</dt><dd><code style={{overflowWrap:'anywhere'}}>{gateway.hubPublicKey}</code></dd></dl>
+      {(managed.staticRouterIds||[]).length>0&&<p role="status">Existing legacy router connections continue to operate unchanged. They cannot be enrolled here until the platform approves a migration.</p>}
       <p>On the MikroTik, create a dedicated WireGuard interface and copy only its public key. Never share its private key. Use the gateway public key and endpoint as the peer, the allocated address as the interface address, and the hub address as the allowed destination.</p>
       <form className="network-form" onSubmit={e=>{e.preventDefault();act(async()=>{await api.post('/network/wireguard/managed/enrollments',{routerId,peerPublicKey:peerPublicKey.trim()});setPeerPublicKey('');setRouterId('');},'Address reserved. Configure your router and await platform approval.');}}>
         <div className="network-form-grid">

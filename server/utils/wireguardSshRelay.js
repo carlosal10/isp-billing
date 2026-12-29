@@ -3,7 +3,7 @@ const net = require('node:net');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { Client, utils } = require('ssh2');
-const { authorizeChannel } = require('../services/managedWireGuardRelay');
+const { authorizeChannel, managedSshEnv } = require('../services/managedWireGuardRelay');
 
 const failure = code => Object.assign(new Error(code), { code });
 const badConfig = () => failure('WG_RELAY_CONFIGURATION');
@@ -19,7 +19,7 @@ function parseRoutes(raw) {
   if (!Array.isArray(routes) || !routes.length || routes.length > 50) throw badConfig();
   const ids = new Set(), targets = new Set();
   for (const r of routes) {
-    if (!r || typeof r !== 'object' || !/^[a-f\d]{24}$/i.test(r.tenantId || '') || !/^[a-f\d]{24}$/i.test(r.routerId || '') ||
+    if (!r || typeof r !== 'object' || Object.keys(r).some(k => !['tenantId','routerId','tunnelHost','relayHost','relayPort'].includes(k)) || !/^[a-f\d]{24}$/i.test(r.tenantId || '') || !/^[a-f\d]{24}$/i.test(r.routerId || '') ||
         !privateIPv4(r.tunnelHost) || !privateIPv4(r.relayHost) || !port(r.relayPort) || r.relayPort < 1024) throw badConfig();
     const id = `${r.tenantId}:${r.routerId}`.toLowerCase(), target = `${r.relayHost}:${r.relayPort}`;
     if (ids.has(id) || targets.has(target)) throw badConfig();
@@ -69,7 +69,7 @@ function sshOptions(env, timeoutMs, readKey) {
 // Expose one ephemeral, loopback-only listener for exactly one API connection.
 // Close the listener after accept; the SSH direct-tcpip channel is the data path.
 function createRelay(route, timeoutMs, { env = process.env, clientFactory = () => new Client(), readKey = readFileSync } = {}) {
-  const options = sshOptions(env, timeoutMs, readKey);
+  const options = sshOptions(route.managed ? managedSshEnv(env) : env, timeoutMs, readKey);
   const ssh = clientFactory();
   let listener, channel, socket, timer, closed = false, rejectReady, pinRejected = false, forwarding = false;
   const verify = options.hostVerifier;

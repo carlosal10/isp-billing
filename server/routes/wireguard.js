@@ -28,14 +28,16 @@ function handleError(res, error, fallback) {
 // Managed gateway requests reserve addresses globally but cannot authorize themselves.
 const managedEnrollment = require('../services/managedWireGuardEnrollment');
 const ManagedRoute = require('../models/ManagedWireGuardRoute');
-const managedEnabled = () => process.env.WG_RELAY_ENABLED === 'true' && process.env.WG_RELAY_MODE === 'managed' && process.env.WG_MANAGED_ENROLLMENT_ENABLED === 'true';
+const { managedModeEnabled, staticBindings } = require('../services/managedWireGuardRelay');
+const managedEnabled = () => managedModeEnabled() && process.env.WG_MANAGED_ENROLLMENT_ENABLED === 'true';
 router.get('/managed/enrollments', async (req,res) => {
   res.setHeader('Cache-Control','no-store');
-  if (!managedEnabled()) return res.json({ok:true,managed:process.env.WG_RELAY_ENABLED==='true'&&process.env.WG_RELAY_MODE==='managed',enabled:false,enrollments:[]});
+  if (!managedEnabled()) return res.json({ok:true,managed:managedModeEnabled(),enabled:false,enrollments:[]});
   try {
     const gateway=managedEnrollment.configForTenant();
+    const staticRouterIds = staticBindings().filter(r=>String(r.tenantId)===String(req.tenantId)).map(r=>String(r.routerId));
     const rows=await ManagedRoute.find({tenantId:req.tenantId}).sort({createdAt:-1}).limit(100).lean();
-    res.json({ok:true,managed:true,enabled:true,gateway,enrollments:rows.map(managedEnrollment.serialize)});
+    res.json({ok:true,managed:true,enabled:true,gateway,staticRouterIds,enrollments:rows.filter(r=>!staticRouterIds.includes(String(r.routerId))).map(managedEnrollment.serialize)});
   } catch (err) { handleError(res,err,'Managed enrollment unavailable'); }
 });
 router.post('/managed/enrollments', async (req,res) => {
@@ -57,7 +59,7 @@ router.post('/managed/enrollments/:id/revoke', async (req,res) => {
   res.json({ok:true});
 });
 router.use((req,res,next) => {
-  if (process.env.WG_RELAY_ENABLED === 'true' && process.env.WG_RELAY_MODE === 'managed') {
+  if (managedModeEnabled()) {
     return res.status(409).json({ok:false,error:'The managed WireGuard hub is administered by the platform'});
   }
   next();
