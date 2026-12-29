@@ -15,17 +15,24 @@ function scopes(env = process.env) {
   const seen = new Set();
   return rows.map(row => {
     if (!row || !id(row.tenantId) || !id(row.routerId) ||
-        Object.keys(row).some(k => !['tenantId','routerId','existingAssignmentIds'].includes(k))) bad();
+        Object.keys(row).some(k => !['tenantId','routerId','existingAssignmentIds','allowNewLinks','newLinkUsernames'].includes(k))) bad();
     const tenantId = lower(row.tenantId), routerId = lower(row.routerId), key = tenantId + ':' + routerId;
     const existing = row.existingAssignmentIds || [];
+    const newLinkUsernames = row.newLinkUsernames || [];
+    if ((row.allowNewLinks !== undefined && typeof row.allowNewLinks !== 'boolean') || !Array.isArray(newLinkUsernames) || newLinkUsernames.length > 50 ||
+        newLinkUsernames.some(n => typeof n !== 'string' || !n.trim() || n !== n.trim() || n.length > 128 || /[\x00-\x1f\x7f]/.test(n))) bad();
     if (!Array.isArray(existing) || existing.length > 50 || existing.some(x => !id(x)) || seen.has(key) ||
         !routes.some(r => lower(r.tenantId) === tenantId && lower(r.routerId) === routerId)) bad();
     seen.add(key);
-    return { tenantId, routerId, existingAssignmentIds: [...new Set(existing.map(lower))] };
+    return { tenantId, routerId, existingAssignmentIds: [...new Set(existing.map(lower))], allowNewLinks: row.allowNewLinks === true, newLinkUsernames: [...new Set(newLinkUsernames)] };
   });
 }
 function scopeFor(tenantId, routerId, env = process.env) {
   return scopes(env).find(s => s.tenantId === lower(tenantId) && s.routerId === lower(routerId));
+}
+function approvesNewLink(tenantId, routerId, username, env = process.env) {
+  const scope = scopeFor(tenantId, routerId, env);
+  return !!scope && (scope.allowNewLinks || scope.newLinkUsernames.includes(username));
 }
 function approved(a, env = process.env) {
   if (!a || a.accessType !== 'pppoe' || a.authenticationMode !== 'local' || a.provisioningMode !== 'link' ||
@@ -40,4 +47,4 @@ function allowsWrite(route, path, words, token, env = process.env) {
   return path === '/ppp/secret/set' && words.length === 2 &&
     (/^=disabled=(yes|no)$/.test(words[1]) || /^=comment=billing-assignment:[a-f0-9]{24}$/i.test(words[1]));
 }
-module.exports = { CAPABILITY, scopes, scopeFor, approved, allowsWrite };
+module.exports = { CAPABILITY, scopes, scopeFor, approvesNewLink, approved, allowsWrite };

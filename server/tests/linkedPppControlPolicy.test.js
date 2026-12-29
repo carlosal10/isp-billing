@@ -31,3 +31,12 @@ test('internal capability allows only exact PPPoE link/access words on opted-in 
   assert.equal(allowed('/ppp/active/remove', ['=numbers=all']), false);
   assert.equal(allowed('/ip/firewall/filter/remove', ['=.id=*A5']), false);
 });
+
+test('hardware canary permits just one named new link until broad enrollment is explicitly approved', () => {
+  const limited = { ...env, WG_LINKED_PPP_CONTROL_ROUTES_JSON: JSON.stringify([{ tenantId, routerId, newLinkUsernames: ['pilot-local'] }]) };
+  assert.equal(p.approvesNewLink(tenantId, routerId, 'pilot-local', limited), true);
+  assert.equal(p.approvesNewLink(tenantId, routerId, 'paying-customer', limited), false);
+  assert.equal(p.approvesNewLink(tenantId, routerId, 'pilot-local', env), false);
+  const all = { ...env, WG_LINKED_PPP_CONTROL_ROUTES_JSON: JSON.stringify([{ tenantId, routerId, allowNewLinks: true }]) };
+  assert.equal(p.approvesNewLink(tenantId, routerId, 'any-new-link', all), true);
+});

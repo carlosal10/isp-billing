@@ -102,7 +102,7 @@ router.post('/link', requireRole('owner', 'admin'), async (req, res) => {
     if (await A.exists({ tenantId: req.tenantId, routerId, accessType: 'pppoe', username: row.name, status: { $ne: 'released' } })) throw fail(409, 'Account already assigned');
     const billingState = isBillable(c) ? 'allowed' : 'blocked';
     const manualState = ['yes', 'true', true].includes(row.disabled) ? 'suspended' : 'present';
-    const control = require('../services/linkedPppControlPolicy').scopeFor(req.tenantId, routerId);
+    const control = require('../services/linkedPppControlPolicy').approvesNewLink(req.tenantId, routerId, row.name);
     const assignment = new A({ tenantId: req.tenantId, customerId, routerId, accessType: 'pppoe', username: row.name, pppProfile: row.profile,
       ...(control ? { metadata: { linkedPppControl: true } } : {}),
       provisioningMode: 'link', linkedAccount: { routerId: row['.id'], originalComment: row.comment || '' }, billingState, manualState, status: 'provisioning' });

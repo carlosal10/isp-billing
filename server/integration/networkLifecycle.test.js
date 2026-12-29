@@ -211,7 +211,7 @@ test('controlled HTTP link suspends an unpaid PPPoE account and real settlement 
   const payload = await input();
   const route = { tenantId: String(tenant), routerId: payload.routerId, tunnelHost: '10.80.0.2', relayHost: '10.90.0.2', relayPort: 18728 };
   const env = { WG_RELAY_ENABLED: 'true', WG_RELAY_MODE: 'static', JOBS_ENABLED: 'false', WG_RELAY_ROUTES_JSON: JSON.stringify([route]),
-    WG_LINKED_PPP_CONTROL_ROUTES_JSON: JSON.stringify([{ tenantId: route.tenantId, routerId: route.routerId }]) };
+    WG_LINKED_PPP_CONTROL_ROUTES_JSON: JSON.stringify([{ tenantId: route.tenantId, routerId: route.routerId, newLinkUsernames: [payload.username] }]) };
   const originalEnv = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
   Object.assign(process.env, env);
   const fake = fakeNetworkRouter({
