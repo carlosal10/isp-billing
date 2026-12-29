@@ -8,20 +8,23 @@ function createPppoeService(send = (...args) => manager.sendCommand(...args)) {
   const call = (context, path, words = []) => send(path, words, { ...context, timeoutMs: 10000, retryCount: 1 });
   async function find(context, username) {
     const rows = await call(context, '/ppp/secret/print', ['?name=' + username]);
-    const row = rows.find(r => r.name === username && ['pppoe', 'any', undefined].includes(r.service));
+    const matched = rows.filter(r => r.name === username && ['pppoe', 'any', undefined].includes(r.service));
+    if (context.requireAssignmentId && matched.length !== 1) throw fail(409, 'Linked PPPoE account is missing or ambiguous.');
+    const row = matched[0];
     if (!row?.['.id']) throw fail(404, 'PPPoE user not found on the selected router.');
     return row;
   }
   async function disconnect(context, username) {
     const sessions = await call(context, '/ppp/active/print', ['?name=' + username]);
     for (const session of sessions) {
-      if (session.name === username && session['.id']) await call(context, '/ppp/active/remove', ['=.id=' + session['.id']]);
+      if (session.name === username && session['.id'] && (!context.requireAssignmentId || session.service === 'pppoe')) await call(context, '/ppp/active/remove', ['=.id=' + session['.id']]);
     }
   }
   return {
     async ensureLinked(context, assignment) {
       const row = await find(context, assignment.username);
       const marker = 'billing-assignment:' + assignment._id;
+      if (context.requireAssignmentId && (row.service !== 'pppoe' || row['.id'] !== context.requireRouterObjectId)) throw fail(409, 'Linked PPPoE object or service changed; access update refused.');
       if (row.comment === marker) return publicSecret(row);
       if (row['.id'] !== assignment.linkedAccount?.routerId || String(row.comment || '') !== String(assignment.linkedAccount?.originalComment || '') || String(row.comment || '').startsWith('billing-assignment:')) {
         throw fail(409, 'Existing account changed or is owned by another assignment. Review the link again.');
@@ -87,11 +90,13 @@ function createPppoeService(send = (...args) => manager.sendCommand(...args)) {
         try { row = await find(context, username); break; } catch (error) { if (error.statusCode !== 404) throw error; }
       }
       if (!row) throw fail(404, 'No local PPPoE secret matches this customer on the selected router.');
+      if (context.requireAssignmentId && (row.comment !== 'billing-assignment:' + context.requireAssignmentId || row['.id'] !== context.requireRouterObjectId)) throw fail(409, 'Linked account ownership changed; access update refused.');
       if (context.requireUnmanaged && String(row.comment || '').startsWith('billing-assignment:')) throw fail(409, 'Managed subscriber access must use its linked assignment.');
       await call(context, '/ppp/secret/set', ['=.id=' + row['.id'], '=disabled=' + (enabled ? 'no' : 'yes')]);
       if (!enabled) await disconnect(context, row.name);
       const observed = publicSecret(await find(context, row.name));
-      if (observed.disabled === enabled) throw fail(502, 'PPPoE access state was not confirmed by the router.');
+      if (observed.disabled === enabled || (context.requireAssignmentId && observed.id !== context.requireRouterObjectId)) throw fail(502, 'PPPoE access state was not confirmed by the router.');
+      if (context.requireAssignmentId && !enabled && (await call(context, '/ppp/active/print', ['?name=' + row.name])).some(r => r.name === row.name && r.service === 'pppoe')) throw fail(502, 'PPPoE session still active; suspension was not confirmed.');
       return { enabled, username: row.name, verified: true };
     },
   };

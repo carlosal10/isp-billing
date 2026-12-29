@@ -14,11 +14,11 @@ async function applyStaticAssignment(assignment, send = sendCommand) {
   return require('./staticProvisioningService').createStaticProvisioner(send)(assignment);
 }
 
-async function applyPppoeAssignment(assignment, send = sendCommand) {
+async function applyPppoeAssignment(assignment, send = sendCommand, linkedControl = false) {
   const username = String(assignment.username || '').trim();
   if (!username) throw new Error('PPPoE assignment has no username');
   const service = createPppoeService(send);
-  const context = { tenantId: String(assignment.tenantId), serverId: String(assignment.routerId) };
+  const context = { tenantId: String(assignment.tenantId), serverId: String(assignment.routerId), ...(linkedControl ? { requireAssignmentId: String(assignment._id), requireRouterObjectId: assignment.linkedAccount?.routerId } : {}) };
   if (assignment.desiredState === 'absent' || assignment.status === 'released') {
     if (assignment.provisioningMode === 'link') {
       try { await service.ensureLinked(context, assignment); }
@@ -48,12 +48,13 @@ async function applyHotspotAssignment(assignment, send = sendCommand) {
   return require('./hotspotProvisioningService').createHotspotProvisioner(send)(assignment, assignment.provisioningPassword ? decryptField(assignment.provisioningPassword) : null);
 }
 
-async function processNetworkOperations({ limit = 20, now = new Date(), send = sendCommand } = {}) {
+async function processNetworkOperations({ limit = 20, now = new Date(), send = sendCommand, linkedScope = null } = {}) {
   const summary = { completed: 0, retried: 0, failed: 0, unsupported: 0 };
   for (let index = 0; index < Math.min(limit, 100); index++) {
     const token = crypto.randomUUID();
     const op = await NetworkOperation.findOneAndUpdate({
-      operationType: { $in: ['assignment.provision', 'assignment.reconcile', 'assignment.release'] },
+      operationType: { $in: linkedScope ? ['assignment.provision', 'assignment.reconcile'] : ['assignment.provision', 'assignment.reconcile', 'assignment.release'] },
+      ...(linkedScope ? { tenantId: linkedScope.tenantId, routerId: linkedScope.routerId, assignmentId: linkedScope.assignmentId } : {}),
       status: { $in: ['pending', 'processing'] }, nextAttemptAt: { $lte: now },
       $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
     }, { $set: { status: 'processing', leaseToken: token, leaseUntil: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { sort: { nextAttemptAt: 1 }, new: true }).lean();
@@ -70,6 +71,7 @@ async function processNetworkOperations({ limit = 20, now = new Date(), send = s
         await NetworkOperation.updateOne(claim, { $set: { status: 'pending', nextAttemptAt: new Date(Date.now() + 10000) }, $unset: { leaseUntil: 1, leaseToken: 1 }, $inc: { attempts: -1 } });
         continue;
       }
+      if (linkedScope && (!require('./linkedPppControlPolicy').approved(a) || String(a.routerId) !== String(linkedScope.routerId))) throw Object.assign(new Error('Linked PPPoE control not approved'), { statusCode: 409 });
       fence = { _id: a._id, tenantId: a.tenantId, 'fup.leaseToken': token, desiredState: a.desiredState, 'fup.generation': a.fup?.generation || 0,
         $expr: { $and: [ { $eq: [{ $ifNull: ['$accessRevision', 0] }, a.accessRevision || 0] }, { $eq: [{ $ifNull: ['$credentialVersion', 0] }, a.credentialVersion || 0] } ] } };
       const guardedSend = async (...args) => {
@@ -81,7 +83,7 @@ async function processNetworkOperations({ limit = 20, now = new Date(), send = s
       let observed;
       if (a.authenticationMode === 'radius') observed = await configureRadiusForAssignment(a);
       else if (a.accessType === 'static') observed = await applyStaticAssignment(a, guardedSend);
-      else if (a.accessType === 'pppoe') observed = await applyPppoeAssignment(a, guardedSend);
+      else if (a.accessType === 'pppoe') observed = await applyPppoeAssignment(a, guardedSend, !!linkedScope);
       else if (a.accessType === 'hotspot') observed = await applyHotspotAssignment(a, guardedSend);
       else throw new Error('Unsupported access type');
       await financialTransaction(async () => {

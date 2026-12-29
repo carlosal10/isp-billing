@@ -199,3 +199,54 @@ test('release queued before linking completes still verifies ownership and remov
     assert.equal(fake.tables['/ppp/secret'].length, 0);
   } finally { manager.sendCommand = original; }
 });
+
+test('controlled HTTP link suspends an unpaid PPPoE account and real settlement restores only that account', async () => {
+  const { createCustomer } = require('../services/customerWriteService');
+  const { manualValidatePayment } = require('../services/paymentWriteService');
+  const { reconcile } = require('../services/linkedPppControlService');
+  const policy = require('../services/linkedPppControlPolicy');
+  const Outbox = require('../models/AccessOutbox');
+  const plan = await require('../models/plan').create({ tenantId: tenant, name: String(oid()), description: 'test', duration: '30 days', speed: 10, rateLimit: '10M/10M', price: 100 });
+  const c = await createCustomer({ tenantId: tenant, payload: { name: 'Paid pilot', accountNumber: String(oid()), connectionType: 'pppoe', plan: plan._id } });
+  const payload = await input();
+  const route = { tenantId: String(tenant), routerId: payload.routerId, tunnelHost: '10.80.0.2', relayHost: '10.90.0.2', relayPort: 18728 };
+  const env = { WG_RELAY_ENABLED: 'true', WG_RELAY_MODE: 'static', JOBS_ENABLED: 'false', WG_RELAY_ROUTES_JSON: JSON.stringify([route]),
+    WG_LINKED_PPP_CONTROL_ROUTES_JSON: JSON.stringify([{ tenantId: route.tenantId, routerId: route.routerId }]) };
+  const originalEnv = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  const fake = fakeNetworkRouter({
+    '/ppp/secret': [
+      { '.id': '*A1', name: payload.username, password: 'unchanged-test', profile: 'basic', service: 'pppoe', comment: 'legacy', disabled: 'no' },
+      { '.id': '*A2', name: 'other-subscriber', profile: 'basic', service: 'pppoe', disabled: 'no' }
+    ],
+    '/ppp/active': [{ '.id': '*B1', name: payload.username, service: 'pppoe' }, { '.id': '*B2', name: 'other-subscriber', service: 'pppoe' }]
+  });
+  const manager = require('../utils/mikrotikConnectionManager'), original = manager.sendCommand;
+  manager.sendCommand = async (path, words, options) => {
+    assert.equal(String(options.tenantId), String(tenant));
+    assert.equal(String(options.serverId), payload.routerId);
+    if (!path.endsWith('/print')) assert.equal(policy.allowsWrite(route, path, words, options.linkedPppCapability), true);
+    return fake.send(path, words);
+  };
+  try {
+    const linked = await request('/link', 'POST', { customerId: String(c._id), routerId: payload.routerId, username: payload.username });
+    assert.equal(linked.status, 201); assert.equal(linked.body.enforcementConfirmed, true);
+    assert.equal(linked.body.assignment.status, 'suspended');
+    const id = linked.body.assignment._id;
+    assert.equal(fake.tables['/ppp/secret'][0].disabled, 'yes');
+    assert.deepEqual(fake.tables['/ppp/active'].map(x => x.name), ['other-subscriber']);
+    assert.equal(fake.tables['/ppp/secret'][1].disabled, 'no');
+    await manualValidatePayment({ tenantId: tenant, payload: { customerId: c._id, amount: 100, transactionId: String(oid()), method: 'manual' } });
+    const current = await A.findById(id);
+    assert.equal(current.billingState, 'allowed');
+    assert.equal((await reconcile(current)).observedState, 'present');
+    assert.equal(fake.tables['/ppp/secret'][0].disabled, 'no');
+    assert.equal(fake.tables['/ppp/secret'][0].password, 'unchanged-test');
+    assert.equal((await Customer.findById(c._id)).status, 'active');
+    assert.equal((await Outbox.findOne({ tenantId: tenant, customerId: c._id })).status, 'complete');
+    assert.equal(fake.writes.some(w => w.words.includes('=.id=*A2') || w.words.includes('=.id=*B2')), false);
+  } finally {
+    manager.sendCommand = original;
+    for (const [k,v] of Object.entries(originalEnv)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});

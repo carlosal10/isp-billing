@@ -38,7 +38,7 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
   const matchingAccounts = candidates.filter(c => [linkCustomer?.accountNumber, ...(linkCustomer?.accountAliases || [])].includes(c.username));
   async function perform(work, message) {
     setBusy(true); setError(''); setNotice('');
-    try { await work(); setNotice(message); setRefresh(n => n + 1); }
+    try { const result = await work(); setNotice(typeof result === 'string' ? result : message); setRefresh(n => n + 1); }
     catch (e) { setError(e.message || 'Request failed'); }
     finally { setBusy(false); }
   }
@@ -47,7 +47,7 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
     event.preventDefault();
     const payload = { customerId: draft.customerId, routerId: draft.routerId, accessType: draft.accessType };
     if (draft.mode === 'link') {
-      await perform(async () => { await api.post('/network/assignments/link', { customerId: draft.customerId, routerId: draft.routerId, username: draft.username }); setDraft(null); }, 'Existing account link queued. Billing and manual access rules apply after confirmation.');
+      await perform(async () => { const { data } = await api.post('/network/assignments/link', { customerId: draft.customerId, routerId: draft.routerId, username: draft.username }); setDraft(null); return data?.enforcementMessage; }, 'Existing account link queued. Billing and manual access rules apply after confirmation.');
       return;
     }
     if (draft.accessType === 'static') payload.ipAddress = draft.ipAddress.trim();

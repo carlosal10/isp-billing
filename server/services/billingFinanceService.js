@@ -29,7 +29,8 @@ const { enqueueAccessSync } = require('./accessOutboxService');
 // Keep the billing state and queued network intent in the same transaction.
 async function syncCustomerAccessFromPayments({ tenantId, customerId }) {
   if (!customerId) return null;
-  await require('./customerAccessService').recomputeCustomerBillingEntitlement({ tenantId, customerId });
+  const customer = await require('./customerAccessService').recomputeCustomerBillingEntitlement({ tenantId, customerId });
+  if (require('./linkedPppControlPolicy').scopes().length) await require('./linkedPppControlService').syncPaymentIntent(customer);
   return enqueueAccessSync({ tenantId, customerId });
 }
 const { transactional } = require('./financialTransaction');

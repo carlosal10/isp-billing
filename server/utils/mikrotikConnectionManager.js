@@ -167,7 +167,7 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     const selector = { id: options.serverId || options.server || options.id, name: options.serverName || options.name, host: options.host, port: options.port };
     const entry = await getEntry(tenantId, selector);
     // Staging only: do not permit mutating RouterOS commands on this transport.
-    if (entry.relayRoute && !isRead(path)) throw failure('WG_RELAY_READ_ONLY');
+    if (entry.relayRoute && !isRead(path) && !require('../services/linkedPppControlPolicy').allowsWrite(entry.relayRoute, path, words, options.linkedPppCapability)) throw failure('WG_RELAY_READ_ONLY');
     if (entry.queue.length >= 200) throw failure('QUEUE_FULL');
     const timeout = bounded(options.timeoutMs);
     return new Promise((resolve, reject) => {

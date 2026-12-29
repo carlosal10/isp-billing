@@ -237,10 +237,12 @@ const tenantRoutes = require("./routes/tenant");
 const accountRoutes = require("./routes/account");
 const fs = require('fs');
 
+const linkedPppControl = require('./services/linkedPppControlService');
 const lifecycle = createProcessLifecycle({
   server,
   mongooseInstance: mongoose,
   shutdownTasks: [
+    { name: 'linked-ppp-control', run: linkedPppControl.stop },
     {
       name: 'mikrotik-connection-pool',
       run: shutdownMikrotikPool,
@@ -486,6 +488,7 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
       requireManagedGateway.gatewayToken();
     }
   }
+  require('./services/linkedPppControlPolicy').scopes();
   await connectDatabase({ jobs });
   if (managedRelay) {
     try { await require("./models/ManagedWireGuardRoute").createIndexes(); }
@@ -495,11 +498,13 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
     server.once('error', reject);
     server.listen(port, host, () => { server.removeListener('error', reject); resolve(); });
   });
+  if (jobs) linkedPppControl.start();
   if (signals) lifecycle.installSignalHandlers();
   return server;
 }
 
 async function stop() {
+  linkedPppControl.stop();
   await new Promise((resolve) => io.close(resolve));
   await shutdownMikrotikPool();
   await mongoose.disconnect();

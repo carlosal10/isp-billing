@@ -102,13 +102,25 @@ router.post('/link', requireRole('owner', 'admin'), async (req, res) => {
     if (await A.exists({ tenantId: req.tenantId, routerId, accessType: 'pppoe', username: row.name, status: { $ne: 'released' } })) throw fail(409, 'Account already assigned');
     const billingState = isBillable(c) ? 'allowed' : 'blocked';
     const manualState = ['yes', 'true', true].includes(row.disabled) ? 'suspended' : 'present';
+    const control = require('../services/linkedPppControlPolicy').scopeFor(req.tenantId, routerId);
     const assignment = new A({ tenantId: req.tenantId, customerId, routerId, accessType: 'pppoe', username: row.name, pppProfile: row.profile,
+      ...(control ? { metadata: { linkedPppControl: true } } : {}),
       provisioningMode: 'link', linkedAccount: { routerId: row['.id'], originalComment: row.comment || '' }, billingState, manualState, status: 'provisioning' });
     assignment.desiredState = effectiveState(assignment); await assignment.save();
     const operation = await queue(req, assignment, 'assignment.provision');
     return { assignment, operation };
   });
-  res.status(201).json({ ok: true, ...result });
+  // Execute only this committed link; never roll back a saved billing record because RouterOS is offline.
+  if (require('../services/linkedPppControlPolicy').approved(result.assignment)) {
+    try {
+      result.assignment = await require('../services/linkedPppControlService').reconcile(result.assignment) || result.assignment;
+      result.operation = await O.findOne({ _id: result.operation._id, tenantId: req.tenantId }) || result.operation;
+    }
+    catch { /* Durable queue remains pending. */ }
+  }
+  const confirmed = ['active','suspended'].includes(result.assignment.status) && result.assignment.desiredState === result.assignment.observedState;
+  res.status(201).json({ ok: true, ...result, enforcementConfirmed: confirmed,
+    enforcementMessage: confirmed ? 'Router confirmed the linked account access state.' : 'Link saved; router enforcement has NOT been confirmed. Check the linked service before relying on access restrictions.' });
 });
 router.post('/:id/password', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id) || typeof req.body?.password !== 'string' || req.body.password.length < 8 || req.body.password.length > 128 || /[\x00-\x1f\x7f]/.test(req.body.password)) throw fail(400, 'Use a password of 8–128 characters');

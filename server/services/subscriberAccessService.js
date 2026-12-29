@@ -14,12 +14,12 @@ async function queueAssignment(a, actorId = null) {
     operationType: 'assignment.reconcile', idempotencyKey: 'assignment:' + a._id + ':' + new mongoose.Types.ObjectId(),
     desiredState: { status: a.desiredState }, actorId });
 }
-async function synchronizeBilling(customer, allowed) {
+async function synchronizeBilling(customer, allowed, assignmentId = null) {
   return financialTransaction(async () => {
     // Shares the customer lock with service creation, editing and archival.
     const current = await Customer.findOneAndUpdate({ _id: customer._id, tenantId: customer.tenantId }, { $inc: { __v: 1 } });
     if (!current) return { managed: false, queued: 0 };
-    const items = await Assignment.find({ tenantId: customer.tenantId, customerId: customer._id, status: { $ne: 'released' }, desiredState: { $ne: 'absent' } });
+    const items = await Assignment.find({ tenantId: customer.tenantId, customerId: customer._id, status: { $ne: 'released' }, desiredState: { $ne: 'absent' }, ...(assignmentId ? { _id: assignmentId } : {}) });
     let queued = 0;
     for (const a of items) {
       const next = allowed && isBillable(current) ? 'allowed' : 'blocked';
