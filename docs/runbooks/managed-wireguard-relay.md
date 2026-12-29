@@ -341,3 +341,27 @@ Pilot acceptance:
   gateway services if needed; never restart wg-easy as part of rollback.
 - Promote managed writes, customer migration, and full scheduler control
   as separate releases only after the live isolation pilot passes.
+
+### Self-cleaning real-host isolation preflight
+
+Before creating the permanent managed gateway, run the optional smoke test
+on the actual VPS only when the operator approves it:
+
+```sh
+bash -n scripts/wg-relay/isolation_lab.sh
+sudo bash scripts/wg-relay/isolation_lab.sh
+```
+
+It creates three temporary Linux network namespaces, two veth underlay links,
+a hub and two actual WireGuard peer interfaces. The operator-approved
+`render_isolation_policy.py` output is syntax-checked and applied only within
+the temporary hub namespace. No existing Docker or WireGuard configuration,
+host firewall, host IP, public port, Render settings or tenant record is
+modified. It verifies real handshakes, independent simulated RouterOS TCP
+identities, cross-peer denial, hub management denial, and blocked expanded
+AllowedIPs through the hub; drop counters must increase. It cleans up the
+temporary namespaces, veth endpoints, listener processes, and private key
+files on success or error. A failed test or incomplete cleanup is a blocker,
+not permission to start a production gateway. Passing this verifies the VPS
+kernel/network isolation behavior, **not yet** the actual production
+managed sidecar or platform-approved database bindings.
