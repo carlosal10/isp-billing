@@ -18,7 +18,7 @@ function eligibility({assignment:a,customer:c,plan:p,entitlements,binding,now=Da
   if(!p||!same(p.tenantId,binding.tenantId)||!same(p._id,c.plan)||(a.profileId&&!same(a.profileId,p._id)))return null;
   const paidExpiry=(Array.isArray(entitlements)?entitlements:[]).reduce((latest,e)=>{const t=+new Date(e.expiryDate);return Number.isFinite(t)?Math.max(latest,t):latest;},0);
   const end=Math.min(paidExpiry,+new Date(c.expiryDate),now+366*86400000);
-  if(!Number.isFinite(end)||end<=now)return null;
+  if(!Number.isFinite(end)||Math.floor(end/1000)<=Math.floor(now/1000))return null;
   if(typeof a.username!=='string'||!USER.test(a.username)||typeof a.pppProfile!=='string'||!PROFILE.test(a.pppProfile)||typeof p.rateLimit!=='string'||!RATE.test(p.rateLimit)||a.ipAddress&&!privateIPv4(a.ipAddress))return null;
   // Never fall back to plaintext, a malformed encrypted credential, or the
   // legacy local-secret lookup. Only a reviewed, encrypted RADIUS assignment.
@@ -62,7 +62,8 @@ async function loadPaidRouterPolicy(binding,{now=Date.now(),leaseSeconds=21600}=
   const decrypt=deps.decrypt||require('../security/fieldEncryption').decryptField;
   const {tenantId,routerId,radiusServerId}=binding;
   if(!await R.exists({_id:routerId,tenant:tenantId})||!await S.exists({_id:radiusServerId,tenantId,enabled:true}))throw new Error('Approved NAS or RADIUS server no longer exists');
-  const rows=await A.find({tenantId,routerId,radiusServerId,authenticationMode:'radius',accessType:'pppoe',status:{$ne:'released'}}).select('+provisioningPassword').limit(4097).lean();
+  const scope=Array.isArray(binding.approvedAssignmentIds)?{_id:{$in:binding.approvedAssignmentIds}}:{};
+  const rows=await A.find({tenantId,routerId,radiusServerId,authenticationMode:'radius',accessType:'pppoe',status:{$ne:'released'},...scope}).select('+provisioningPassword').limit(4097).lean();
   if(rows.length>4096)throw new Error('Authorization capacity exceeded');
   const fixtures=[];
   for(const assignment of rows){

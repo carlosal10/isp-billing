@@ -59,3 +59,15 @@ test('strict database scope includes RADIUS-only, exact tenant and exact approve
  assert.equal((await loadPaidRouterPolicy(binding,{now},deps)).accounts.length,1);
  await assert.rejects(loadPaidRouterPolicy({...binding,enabled:false},{now},deps),/Invalid approved NAS binding/);
 });
+
+test('explicit platform-approved cohort is included in the database selector',async()=>{
+ const f=make(),scope=['1'.repeat(24)];
+ const query=rows=>({select:()=>query(rows),limit:()=>query(rows),lean:async()=>rows});
+ const deps={
+  Router:{exists:async()=>true},RadiusServer:{exists:async()=>true},
+  Assignment:{find:q=>{assert.deepEqual(q._id,{$in:scope});return query([f.assignment]);}},
+  Customer:{findOne:()=>query(f.customer)},Plan:{findOne:()=>query(f.plan)},
+  entitlements:async()=>f.entitlements,decrypt:()=> 'Fixture123!'
+ };
+ await loadPaidRouterPolicy({...binding,approvedAssignmentIds:scope},{now},deps);
+});

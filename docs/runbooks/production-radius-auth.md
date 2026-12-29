@@ -140,3 +140,72 @@ During the lab, the existing live KT-SwiftBridge router retains original
 local credentials. This candidate deliberately cannot run billing mode:
 setting a binding to billing will refuse startup, rather than silently
 accept stale or unapproved production accounts.
+
+## Payment-policy synchronization candidate (not activated)
+
+The experimentally verified lab account is not a payment authorization. This
+candidate leaves the existing lab-only authorization server configuration
+unchanged; the new HTTP route is deliberately unmounted, the new snapshot
+client has no timer or CLI, and no real subscriber is migrated.
+
+The intended lifecycle is:
+
+1. A platform-approved NAS binding has an exact tenant, router, RADIUS server,
+   WireGuard address, and explicitly approved subscriber assignment IDs.
+   Separate per-binding credentials are needed for snapshot requests and
+   snapshot encryption. A tenant JWT or accounting API key cannot export
+   subscriber credentials.
+2. The server issues a fresh, monotonic, AES-GCM-protected snapshot within a
+   database transaction. A full settled invoice grants the existing service
+   period, and unpaid, expired or manually blocked credentials are excluded.
+   Excluded or unsupported credentials must be investigated before migration;
+   never change production PPPoE credentials solely to make an import pass.
+3. The gateway fetches from an exact HTTPS origin without redirects or proxy
+   credential forwarding. The snapshot is scoped to the current request nonce,
+   exact binding and strictly increasing revision. The previous encrypted
+   policy remains if fetch, validation or decryption fails. The authorization
+   cache stores the revision, policy and pending denial identities atomically.
+4. When an existing permitted username disappears from a newer authorized
+   policy, the gateway records a pending disconnect. A subsequent valid
+   renewal cancels an outstanding denial. The local accounting spool records
+   exact raw session identifiers (private DB, 24-hour retention after last
+   observation); cloud accounting payloads keep only the established hash.
+   The disconnect helper targets the exact source router and username/session
+   pair with an authenticated RFC 5176 request. Unknown/stale session rows do
+   not cause wildcard disconnects. A verified ACK is not equivalent to
+   router-observed absence.
+5. Reconciliation must confirm the correct session is gone before updating
+   SwiftBridge's observed service status. A failed gateway must never silently
+   mark customers disconnected or automatically re-enable an unpaid local
+   account.
+
+Before *any* production activation:
+
+- Bind the HTTP route with dedicated per-binding verification, rate limiting,
+  route-security and API-contract audit; implement platform-only creation,
+  approval and revocation with encrypted key handoff.
+- Implement persistent event-driven wake/periodic recovery (including expiries
+  without Render availability), policy refresh, token rotation and bounded
+  lease behavior. An offline cache authorizes only while both the entitlement
+  and its policy lease remain valid.
+- Implement exact RADIUS session observation/ACK feedback, safe retry and
+  signed disconnect persistence with an isolated RouterOS test.
+- Integrate the cache into FreeRADIUS's billing-mode lookup only after this
+  end-to-end flow passes. Keep the current lab mode unchanged until then.
+- Review existing subscriber identity, secret format, caller-ID, IP assignment,
+  PPP profile and rate limits. Retain encrypted local originals for a controlled
+  emergency restoration; no duplicate enabled local secret may shadow RADIUS.
+- Validate managed gateway UDP paths and per-NAS isolation, including 1812/1813
+  and the approved private disconnect port. Do not change the currently working
+  legacy gateway or existing accounting receiver without a pinned release,
+  spool-preserving rollback and separate owner approval.
+- Test full payment, partial payment, renewal, expiry, unlink/release, manual
+  suspension, authorization outage, lost accounting and a single paid subscriber's
+  recovery before any broader migration/FUP enforcement.
+
+Local checks: `node --test server/tests/managedRadius{PaidPolicy,PolicyEnvelope,SnapshotService}.test.js`
+and `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/radius-accounting -p 'test_*.py'`.
+The Python suite exercises actual Node-produced encrypted policies and exact
+session-only disconnect packet validation with synthetic fixtures. RFC 5176
+section 3.4 describes request/response Message-Authenticator calculation:
+https://www.rfc-editor.org/rfc/rfc5176.html#section-3.4

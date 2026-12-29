@@ -2,6 +2,8 @@
 """Durable RADIUS accounting receiver spool and HTTPS forwarder.
 FreeRADIUS verifies NAS source and packet authenticators; this helper never
 handles authentication, authorisation, CoA, customer credentials or RouterOS writes.
+The private spool retains short-lived exact session IDs for a future explicitly
+approved gateway disconnect reconciler; they are never forwarded to the API.
 """
 import datetime as dt
 import hashlib
@@ -136,9 +138,51 @@ def connect(path=DATABASE):
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
       code TEXT, delivered_at INTEGER)""")
     con.execute('CREATE INDEX IF NOT EXISTS queue_order ON packets(router_id,state,created,id)')
+    con.execute("""CREATE TABLE IF NOT EXISTS local_sessions(
+      router_id TEXT NOT NULL, source_ip TEXT NOT NULL, session_key TEXT NOT NULL,
+      raw_session TEXT NOT NULL, username TEXT NOT NULL, state TEXT NOT NULL,
+      last_event INTEGER NOT NULL, session_seconds INTEGER NOT NULL,
+      PRIMARY KEY(router_id,session_key))""")
+    con.execute('CREATE INDEX IF NOT EXISTS local_sessions_lookup ON local_sessions(router_id,source_ip,username,state,last_event)')
     return con
 
-def enqueue(con,payload,now=None):
+def record_local_session(con,payload,raw_session,source_ip):
+    # Only called by the authenticated receiver; verify the raw ID matches the
+    # exact hashed identifier used by the durable accounting payload.
+    source_ip=private_address(source_ip)
+    if not isinstance(raw_session,str) or not raw_session or len(raw_session)>128 or any(ord(c)<32 or ord(c)==127 for c in raw_session):
+        raise ValueError('Invalid raw session identifier')
+    if hashlib.sha256(('radius:'+raw_session).encode()).hexdigest()!=payload['sessionKey']:
+        raise ValueError('Session identifier mismatch')
+    event_time=int(dt.datetime.fromisoformat(payload['occurredAt'].replace('Z','+00:00')).timestamp())
+    state='stopped' if payload['event']=='stop' else 'active'
+    con.execute("""
+      INSERT INTO local_sessions(router_id,source_ip,session_key,raw_session,username,state,last_event,session_seconds)
+      VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(router_id,session_key) DO UPDATE SET
+        state=excluded.state,last_event=excluded.last_event,session_seconds=excluded.session_seconds
+      WHERE local_sessions.source_ip=excluded.source_ip AND local_sessions.username=excluded.username
+        AND local_sessions.raw_session=excluded.raw_session
+        AND local_sessions.state!='stopped' AND excluded.last_event>=local_sessions.last_event
+        AND excluded.session_seconds>=local_sessions.session_seconds
+    """,(payload['routerId'],source_ip,payload['sessionKey'],raw_session,payload['username'],state,event_time,payload['sessionSeconds']))
+
+def exact_active_sessions(con,router_id,source_ip,username,now=None):
+    if not OID.fullmatch(router_id) or not isinstance(username,str) or not username or len(username)>128:
+        raise ValueError('Invalid exact session selector')
+    source_ip=private_address(source_ip)
+    now=int(time.time()) if now is None else int(now)
+    # Never infer that an old accounting row is still online. Missing or
+    # stale rows mean unconfirmed, and must not be converted to a wildcard.
+    rows=con.execute("""
+      SELECT raw_session,session_key FROM local_sessions
+      WHERE router_id=? AND source_ip=? AND username=? AND state='active'
+        AND last_event BETWEEN ? AND ? ORDER BY last_event DESC LIMIT 17
+    """,(router_id,source_ip,username,now-900,now)).fetchall()
+    if len(rows)>16:raise ValueError('Ambiguous live session inventory')
+    return rows
+
+def enqueue(con,payload,now=None,*,raw_session=None,source_ip=None):
     if payload is None:
         return
     now=int(time.time() if now is None else now)
@@ -151,6 +195,8 @@ def enqueue(con,payload,now=None):
                 raise RuntimeError('Accounting spool reached capacity')
             con.execute('INSERT INTO packets(id,router_id,payload,created) VALUES (?,?,?,?)',
                 (ident,payload['routerId'],json.dumps(payload,separators=(',',':')),now))
+        if raw_session is not None:
+            record_local_session(con,payload,raw_session,source_ip)
         con.execute('COMMIT')
     except Exception:
         con.execute('ROLLBACK')
@@ -227,6 +273,7 @@ def worker(config_path):
             time.sleep(2)
         if time.time()>=report_at:
             con.execute("DELETE FROM packets WHERE state='delivered' AND delivered_at<?",(int(time.time())-7*86400,))
+            con.execute("DELETE FROM local_sessions WHERE last_event<?",(int(time.time())-86400,))
             print(json.dumps(status(con)),flush=True)
             report_at=time.time()+60
 
@@ -295,7 +342,7 @@ def main():
         payload=normalize(os.environ,read_json(PEERS))
         if payload is not None:
             with connect() as con:
-                enqueue(con,payload)
+                enqueue(con,payload,raw_session=unquote(os.environ.get('ACCT_SESSION_ID')),source_ip=unquote(os.environ.get('TMP_STRING_0')))
     elif mode=='status':
         if os.getuid()==0: drop_privileges(prepare_directory())
         with connect() as con: print(json.dumps(status(con)))

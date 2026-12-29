@@ -125,6 +125,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node for cross-language snapshot tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install local policy encryption dependency
         run: python3 -c "import cryptography" || (sudo apt-get update && sudo apt-get install -y python3-cryptography)
       - name: Unit test durable RADIUS forwarder and local authorization

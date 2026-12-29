@@ -49,6 +49,20 @@ class SpoolTest(unittest.TestCase):
         self.assertEqual(spool.status(self.con)['pending'],0)
         self.assertEqual(seen[0]['occurredAt'],packet['occurredAt'])
         self.assertIsNone(self.con.execute('SELECT payload FROM packets').fetchone()[0])
+    def test_raw_session_index_is_private_exact_and_stop_is_sticky(self):
+        packet=spool.normalize(attrs(),{'10.8.0.2':R},NOW)
+        spool.enqueue(self.con,packet,NOW,raw_session='session-1',source_ip='10.8.0.2')
+        self.assertEqual(spool.exact_active_sessions(self.con,R,'10.8.0.2','Subscriber A',NOW),[('session-1',packet['sessionKey'])])
+        self.assertEqual(spool.exact_active_sessions(self.con,S,'10.8.0.2','Subscriber A',NOW),[])
+        self.assertEqual(spool.exact_active_sessions(self.con,R,'10.8.0.3','Subscriber A',NOW),[])
+        self.assertEqual(spool.exact_active_sessions(self.con,R,'10.8.0.2','Subscriber A',NOW+901),[])
+        self.assertNotIn('session-1',self.con.execute('SELECT payload FROM packets').fetchone()[0])
+        with self.assertRaises(ValueError):
+            spool.enqueue(self.con,packet,NOW,raw_session='wrong-session',source_ip='10.8.0.2')
+        stop=dict(packet,event='stop',occurredAt='2027-01-15T08:00:00Z')
+        spool.enqueue(self.con,stop,NOW,raw_session='session-1',source_ip='10.8.0.2')
+        spool.enqueue(self.con,packet,NOW+1,raw_session='session-1',source_ip='10.8.0.2')
+        self.assertEqual(spool.exact_active_sessions(self.con,R,'10.8.0.2','Subscriber A',NOW),[])
     def test_retry_one_router_does_not_block_another(self):
         p=spool.normalize(attrs(),{'10.8.0.2':R},NOW)
         spool.enqueue(self.con,p,NOW)
