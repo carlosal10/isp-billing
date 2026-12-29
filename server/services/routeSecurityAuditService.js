@@ -16,6 +16,7 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
     access: 'route-managed-auth',
     reason: 'Invite accept is public; list/create/revoke are guarded inside invites route.',
   },
+  'USE /gateway-api/managed-radius': { access: 'managed-radius-binding-token', reason: 'Opt-in per-NAS gateway credentials with exact binding, encrypted snapshot and cache receipt.' },
   'USE /gateway-api/managed-wireguard/peers': { access: 'managed-gateway-token', requiredGuards: ['requireManagedGateway'], reason: 'Dedicated read-only gateway credential; no tenant access.' },
   'USE /platform-api/auth': { access: 'public-platform-auth', reason: 'Platform admin login surface.' },
   'USE /portal-api/auth': { access: 'route-managed-portal-auth', reason: 'Portal login is public; verify is guarded inside route.' },
@@ -43,6 +44,8 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
 });
 
 const ROUTE_MODULE_POLICIES = Object.freeze([
+  { file:'server/routes/platformManagedRadius.js', requiredSnippets:['platform-admin', 'isSuper!==true', 'MANAGED_RADIUS_SYNC_ENABLED', 'Cache-Control', 'stage({tenantId'], reason:'Only the platform super administrator can stage disabled RADIUS bindings.' },
+  { file:'server/routes/managedRadiusSnapshots.js', requiredSnippets:['MANAGED_RADIUS_SYNC_ENABLED', 'req.headers.authorization', 'issue({bindingId:', 'ack({bindingId:', 'Cache-Control'], reason:'Only scoped RADIUS gateway credentials may request encrypted snapshots and cache acknowledgments.' },
   {
     file: 'server/middleware/requireAuth.js',
     requiredSnippets: ['verifyTenantAccessToken', 'req.authRealm = "tenant-staff"'],

@@ -1,0 +1,49 @@
+# Controlled candidate only; applying this would replace the authorization
+# listener. Do not run until a separately reviewed installer/rollback and
+# exact single-router acceptance are approved. No public ports.
+services:
+  auth:
+    image: swiftbridge-production-radius-auth:billing-controlled
+    build:
+      context: .
+      dockerfile: Dockerfile.production-auth
+    command: ["serve", "/config/receiver.json"]
+    environment:
+      SWIFTBRIDGE_RADIUS_BILLING_MODE: controlled
+    network_mode: "container:wg-easy"
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    volumes:
+      - ${SWIFTBRIDGE_RECEIVER_CONFIG:?Exact private receiver config}:/config/receiver.json:ro
+      - ${SWIFTBRIDGE_BILLING_STATE:?Separate controlled billing state directory}:/config/auth-state:ro
+  agent:
+    image: swiftbridge-radius-billing-agent:controlled
+    build:
+      context: .
+      dockerfile: Dockerfile.billing-agent
+    command: ["/private/gateway.json", "/config/auth-state", "/config/receiver.json", "/var/lib/swiftbridge-accounting/queue.sqlite3", "/wake"]
+    environment:
+      SWIFTBRIDGE_RADIUS_BILLING_MODE: controlled
+    network_mode: "container:wg-easy"
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 96m
+    cpus: 0.25
+    pids_limit: 32
+    volumes:
+      - ${SWIFTBRIDGE_RECEIVER_CONFIG:?Exact private receiver config}:/config/receiver.json:ro
+      - ${SWIFTBRIDGE_BILLING_STATE:?Separate controlled billing state directory}:/config/auth-state:rw
+      - ${SWIFTBRIDGE_RADIUS_GATEWAY_CONFIG:?Root-only per-binding sync credentials}:/private/gateway.json:ro
+      - ${SWIFTBRIDGE_RADIUS_WAKE_DIR:?Dedicated private relay wake directory}:/wake:rw
+      - accounting-spool:/var/lib/swiftbridge-accounting:ro
+volumes:
+  accounting-spool:
+    external: true
+    name: ${SWIFTBRIDGE_ACCOUNTING_SPOOL_VOLUME:?Existing accounting spool volume}

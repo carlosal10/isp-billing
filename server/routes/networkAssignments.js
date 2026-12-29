@@ -69,11 +69,16 @@ router.patch('/:id', requireRole('owner', 'admin'), async (req, res) => {
     const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!a) throw fail(404, 'Assignment not found');
     if (a.status === 'released' || a.desiredState === 'absent') throw fail(409, 'Released or releasing assignments cannot be changed');
-    if (a.authenticationMode === 'radius' && 'desiredState' in body) throw fail(409, 'RADIUS lifecycle requires the external authorization adapter');
+    const radius=a.authenticationMode==='radius';
+    const radiusIntent=require('../services/managedRadiusPaymentIntent');
+    if(radius&&(!await radiusIntent.findApproved(a)||'fupPolicyId' in body))throw fail(409,'Managed RADIUS access requires an approved binding; RADIUS fair usage changes are not enabled yet');
     if ('fupPolicyId' in body) a.fupPolicyId = body.fupPolicyId;
     if ('desiredState' in body) { a.manualState = body.desiredState; a.desiredState = effectiveState(a); a.accessRevision++; a.status = 'provisioning'; }
     await a.save();
-    if ('desiredState' in body) await queue(req, a, 'assignment.reconcile');
+    if ('desiredState' in body) {
+      if(radius){if(!await radiusIntent.markDirty(a))throw fail(409,'RADIUS binding changed');}
+      else await queue(req,a,'assignment.reconcile');
+    }
     return a;
   });
   if ('fupPolicyId' in body) await require('../services/fupEvaluationService').evaluateFup({ tenantId: req.tenantId, assignmentId: assignment._id });
@@ -125,10 +130,14 @@ router.post('/link', requireRole('owner', 'admin'), async (req, res) => {
 router.post('/:id/password', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id) || typeof req.body?.password !== 'string' || req.body.password.length < 8 || req.body.password.length > 128 || /[\x00-\x1f\x7f]/.test(req.body.password)) throw fail(400, 'Use a password of 8–128 characters');
   await transaction(async () => {
-    const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId, accessType: 'pppoe', authenticationMode: 'local', status: { $ne: 'released' }, desiredState: { $ne: 'absent' } });
-    if (!a) throw fail(404, 'Editable local PPPoE service not found');
+    const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId, accessType: 'pppoe', status: { $ne: 'released' }, desiredState: { $ne: 'absent' } });
+    if (!a) throw fail(404, 'Editable PPPoE service not found');
+    const radius=a.authenticationMode==='radius',radiusIntent=require('../services/managedRadiusPaymentIntent');
+    if(radius&&(!await radiusIntent.findApproved(a)||!/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/.test(req.body.password)))throw fail(409,'Use an approved RADIUS binding and supported credential format');
     a.provisioningPassword = encryptField(req.body.password); a.credentialVersion++; a.accessRevision++; a.status = 'provisioning';
-    await a.save(); await queue(req, a, 'assignment.reconcile');
+    await a.save();
+    if(radius){if(!await radiusIntent.markDirty(a))throw fail(409,'RADIUS binding changed');}
+    else await queue(req,a,'assignment.reconcile');
   });
   res.json({ ok: true, message: 'Credential update queued; existing sessions keep their connection until reconnect.' });
 });
@@ -137,11 +146,14 @@ router.delete('/:id', requireRole('owner', 'admin'), async (req, res) => {
   const assignment = await transaction(async () => {
     const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!a) throw fail(404, 'Assignment not found');
-    if (a.authenticationMode === 'radius') throw fail(409, 'RADIUS release requires the external authorization adapter');
+    const radius=a.authenticationMode==='radius',radiusIntent=require('../services/managedRadiusPaymentIntent');
+    if(radius&&!await radiusIntent.findApproved(a))throw fail(409,'RADIUS release requires an approved authorization adapter');
     if (a.status === 'released' || a.desiredState === 'absent') return a;
     // Reserve username/IP until the router confirms removal.
     a.desiredState = 'absent'; a.accessRevision++; a.status = 'provisioning';
-    await a.save(); await queue(req, a, 'assignment.release');
+    await a.save();
+    if(radius){if(!await radiusIntent.markDirty(a))throw fail(409,'RADIUS binding changed');}
+    else await queue(req,a,'assignment.release');
     return a;
   });
   res.json({ ok: true, assignment });

@@ -347,3 +347,44 @@ test('fully paid legacy manual invoice with equal service dates preserves the pa
   await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: first._id, nextStatus: 'Refunded' });
   assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
 });
+
+test('real settled invoice drives only the approved managed RADIUS identity through partial, paid, reversal and renewal', async()=>{
+ const original=process.env.MANAGED_RADIUS_SYNC_ENABLED;
+ const originalWake=process.env.MANAGED_RADIUS_WAKE_ENABLED;
+ process.env.MANAGED_RADIUS_SYNC_ENABLED='true';
+ process.env.MANAGED_RADIUS_WAKE_ENABLED='false'; // Local synthetic DB, never send SSH or UDP.
+ try{
+   const {randomBytes,createDecipheriv}=require('node:crypto');
+   const A=require('../models/NetworkAssignment'),B=require('../models/ManagedRadiusBinding');
+   const Router=require('../models/MikrotikConnection'),S=require('../models/RadiusServer');
+   const {encryptField}=require('../security/fieldEncryption');
+   const {issueSnapshot,tokenDigest}=require('../services/managedRadiusSnapshotService');
+   const {aad}=require('../services/managedRadiusPolicyEnvelope');
+   for(const model of [A,B,Router,S])await model.init();
+   const f=await fixture();
+   const router=await Router.create({tenant:f.tenantId,name:'RADIUS invoice fixture',host:'10.77.0.99',port:8728,username:'api',password:'FixtureOnlyPass123',connectionMode:'wireguard'});
+   const radius=await S.create({tenantId:f.tenantId,name:'RADIUS invoice fixture',host:'10.77.0.1',sharedSecret:randomBytes(32).toString('hex'),connectionMode:'wireguard'});
+   const assignment=await A.create({tenantId:f.tenantId,customerId:f.customer._id,routerId:router._id,radiusServerId:radius._id,accessType:'pppoe',authenticationMode:'radius',username:'fixture-billing-radius',pppProfile:'Basic',provisioningPassword:encryptField('FixtureUser123'),billingState:'blocked',manualState:'present',desiredState:'suspended',status:'provisioning'});
+   const token=randomBytes(32).toString('base64'),material=randomBytes(32).toString('base64');
+   const binding=await B.create({tenantId:f.tenantId,routerId:router._id,radiusServerId:radius._id,sourceIp:router.host,approvedBy:new mongoose.Types.ObjectId(),approvedAssignmentIds:[assignment._id],enabled:true,gatewayTokenDigest:tokenDigest(token),policyKey:material});
+   async function policy(){
+     const out=await issueSnapshot({bindingId:String(binding._id),token,requestNonce:randomBytes(16).toString('hex')},{sourceCheck:async()=>true});
+     const raw=Buffer.from(out.sealed,'base64');
+     const d=createDecipheriv('aes-256-gcm',Buffer.from(material,'base64'),Buffer.from(out.nonce,'base64'));d.setAAD(aad(out));d.setAuthTag(raw.subarray(-16));
+     return {revision:out.revision,generation:out.generation,policy:JSON.parse(Buffer.concat([d.update(raw.subarray(0,-16)),d.final()]))};
+   }
+   const first=await pay(f,1000);const p1=await policy();
+   assert.equal(p1.policy.accounts.length,0);
+   assert.equal((await A.findById(assignment._id)).desiredState,'suspended');
+   await pay(f,1500);const p2=await policy();
+   assert.equal(p2.policy.accounts.length,1);assert.equal(p2.policy.accounts[0].username,assignment.username);
+   assert.ok(p2.revision>p1.revision&&p2.generation>p1.generation);
+   assert.equal((await A.findById(assignment._id)).desiredState,'present');
+   await finance.reversePaymentStatus({tenantId:f.tenantId,paymentId:first._id,nextStatus:'Reversed'});
+   const p3=await policy();assert.equal(p3.policy.accounts.length,0);assert.equal((await A.findById(assignment._id)).desiredState,'suspended');
+   await pay(f,1000);const p4=await policy();assert.equal(p4.policy.accounts.length,1);assert.equal((await A.findById(assignment._id)).desiredState,'present');
+ }finally{
+   if(original===undefined)delete process.env.MANAGED_RADIUS_SYNC_ENABLED;else process.env.MANAGED_RADIUS_SYNC_ENABLED=original;
+   if(originalWake===undefined)delete process.env.MANAGED_RADIUS_WAKE_ENABLED;else process.env.MANAGED_RADIUS_WAKE_ENABLED=originalWake;
+ }
+});

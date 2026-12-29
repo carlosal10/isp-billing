@@ -40,6 +40,7 @@ const PayLink = lazy(() => import("./pages/PayLink"));
 const HotspotPortal = lazy(() => import("./pages/HotspotPortal"));
 const PlatformGatewayEvents = lazy(() => import("./pages/PlatformGatewayEvents"));
 const PlatformManagedRouters = lazy(() => import("./pages/PlatformManagedRouters"));
+const PlatformManagedRadius = lazy(() => import("./pages/PlatformManagedRadius"));
 const PlatformControlCenter = lazy(() => import("./pages/PlatformControlCenter"));
 const PlatformStaff = lazy(() => import("./pages/PlatformStaff"));
 const Register = lazy(() => import("./pages/Register"));
@@ -221,6 +222,7 @@ function AppRoutes() {
                   <Route path="/platform/overview" element={isPlatformOwner ? <PlatformControlCenter /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/tenants" element={isPlatformOwner ? <PlatformControlCenter tenantsOnly /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/managed-routers" element={isPlatformOwner ? <PlatformManagedRouters /> : <Navigate to={platformHome} replace />} />
+                  <Route path="/platform/managed-radius" element={isPlatformOwner ? <PlatformManagedRadius /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/staff" element={isPlatformOwner ? <PlatformStaff /> : <Navigate to={platformHome} replace />} />
                   <Route path="/platform/jobs" element={isPlatformOwner ? <Jobs /> : <Navigate to={platformHome} replace />} />
                   <Route

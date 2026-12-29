@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from billing_sync import synchronize,url_for
+from billing_sync import synchronize,url_for,receipt_mac
 from billing_cache import read_cache
 from production_auth import decide
 from test_billing_cache import BINDING,LOCAL,WIRE,NOW,ROOT
@@ -63,3 +63,12 @@ process.stdout.write(JSON.stringify({ok:true,envelope:encryptPolicy({binding:b,r
             state=read_cache(path,LOCAL,BINDING)
             self.assertIsNotNone(decide(state["policy"],nas,"billing","10.8.0.2","test",NOW))
             self.assertEqual(state["pendingDisconnect"],[])
+
+    def test_receipt_signature_matches_server_and_fences_generation(self):
+        key_material=base64.b64encode(WIRE).decode()
+        from subprocess import check_output
+        data={"bindingId":BINDING["bindingId"],"revision":2,"generation":4}
+        script="const i=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(require('./server/services/managedRadiusReceiptService').receiptMac(i,i.key));"
+        expected=check_output(["node","-e",script],cwd=ROOT,input=json.dumps({**data,"key":key_material}).encode()).decode()
+        self.assertEqual(receipt_mac(data["bindingId"],2,4,key_material),expected)
+        self.assertNotEqual(receipt_mac(data["bindingId"],2,5,key_material),expected)

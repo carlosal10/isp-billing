@@ -102,6 +102,13 @@ function wakeGrant(env = process.env, read = readFileSync, now = Date.now()) {
   const mac=createHmac('sha256',secret).update('swiftbridge-managed-wake-v1:','ascii').update(payload,'ascii').digest('base64url');
   return Buffer.from('WAKE1 '+payload+'.'+mac+'\n','ascii');
 }
+function radiusWakeGrant(bindingId,env=process.env,read=readFileSync,now=Date.now()){
+  if(!id(bindingId))throw failure('WG_RELAY_CONFIGURATION');
+  const secret=readGrantSecret(env,read);
+  const payload=Buffer.from(JSON.stringify({v:1,bindingId:String(bindingId),exp:Math.floor(now/1000)+20,nonce:randomBytes(16).toString('hex')})).toString('base64url');
+  const mac=createHmac('sha256',secret).update('swiftbridge-radius-wake-v1:','ascii').update(payload,'ascii').digest('base64url');
+  return Buffer.from('RADIUSWAKE1 '+payload+'.'+mac+'\n','ascii');
+}
 // Gateway must acknowledge authorization before exposing the legacy RouterOS socket.
 async function authorizeChannel(stream, route, env, timeoutMs) {
   let message;
@@ -126,4 +133,4 @@ function acknowledgeChannel(stream,message,timeoutMs) {
     stream.write(message);
   });
 }
-module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, wakeGrant, acknowledgeChannel, authorizeChannel, validateManagedStartup, managedModeEnabled, staticBindings, staticBinding, managedSshEnv, validateHybridSeparation };
+module.exports = { settings, validTunnel, key, id, selectManagedRelay, grant, wakeGrant, radiusWakeGrant, acknowledgeChannel, authorizeChannel, validateManagedStartup, managedModeEnabled, staticBindings, staticBinding, managedSshEnv, validateHybridSeparation };

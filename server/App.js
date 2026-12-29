@@ -300,9 +300,12 @@ app.use("/api/invites", invitesRoutes);
 app.use("/platform-api/auth", platformAuthRoutes);
 app.use("/platform-api/gateway-events", requirePlatformAdmin, platformGatewayEventsRoutes);
 app.use("/platform-api/managed-wireguard/routes", requirePlatformAdmin, require("./routes/platformManagedWireGuard"));
+app.use("/platform-api/managed-radius", requirePlatformAdmin, requirePlatformSuperAdmin, require("./routes/platformManagedRadius"));
 app.use("/platform-api/control-center", requirePlatformAdmin, requirePlatformSuperAdmin, platformControlCenterRoutes);
 app.use("/platform-api", requirePlatformAdmin, jobsRoutes);
 app.use("/gateway-api/managed-wireguard/peers", requireManagedGateway, require("./routes/managedGatewayPeers"));
+const managedRadiusSnapshotRoutes = require("./routes/managedRadiusSnapshots").createRouter();
+app.use("/gateway-api/managed-radius", managedRadiusSnapshotRoutes);
 app.use("/portal-api/auth", portalAuthRoutes);
 app.use("/portal-api", customerPortalRoutes);
 

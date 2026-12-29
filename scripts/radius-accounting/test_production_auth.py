@@ -71,3 +71,9 @@ class ProductionAuthTests(unittest.TestCase):
         row=decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW)
         self.assertIn('Cleartext-Password := "UniqueA123"',pair_output(row))
         self.assertIn('Tmp-Integer-0 := 1800',pair_output(row))
+
+    def test_preserve_existing_caller_id_binding(self):
+        self.policy["accounts"][0]["callerId"]="AA:BB:CC:DD:EE:FF"
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW))
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"11:22:33:44:55:66"))
+        self.assertIsNotNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"aa-bb-cc-dd-ee-ff"))

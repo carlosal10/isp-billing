@@ -209,3 +209,71 @@ The Python suite exercises actual Node-produced encrypted policies and exact
 session-only disconnect packet validation with synthetic fixtures. RFC 5176
 section 3.4 describes request/response Message-Authenticator calculation:
 https://www.rfc-editor.org/rfc/rfc5176.html#section-3.4
+
+## Lifecycle candidate (subsequent, code-only)
+
+This follow-up candidate now connects the former unmounted snapshot module to
+feature-gated routes, transactionally records payment intent and signals the
+VPS only after financial commit. The signed RADIUS wake is a separate domain
+and per-binding coalescing marker on the existing private managed relay, not
+a general command channel. The gateway agent consumes only configured binding
+IDs and uses bounded recovery/expiry checks; it does not make a cloud request
+for each RADIUS authentication attempt.
+
+The platform-owner workspace includes a Managed RADIUS page for existing
+assignments. Stage one exact subscriber, transfer the one-time per-binding
+credential file privately, confirm gateway readiness, and activate only after
+the independent read-only RouterOS preflight confirms the matching local
+username and original active session are absent. A cache receipt and a
+router-observed access state are separate. Router confirmation checks the
+same policy revision, paid generation, exact router and username; it cannot
+clear a newer payment's pending state.
+
+All feature switches remain off by default:
+- MANAGED_RADIUS_SYNC_ENABLED
+- MANAGED_RADIUS_WAKE_ENABLED
+- MANAGED_RADIUS_MIGRATION_ENABLED
+- SWIFTBRIDGE_RADIUS_BILLING_MODE=controlled (local container only)
+
+The proposed compose file is not a production installer. Before applying it,
+a separate operator-reviewed installer must preserve the existing encrypted
+lab state, accounting queue, exact NAS credentials, legacy and managed tunnel
+services, and provide a pinned rollback. The private per-router authorized
+UDP path and disconnect listener must first be checked in isolation; do not
+open a public RADIUS or disconnect listener.
+
+For existing PPPoE subscribers:
+- A local recovery backup must retain the original RouterOS object, disabled
+  and renamed to the exact reserved backup name. Keep the existing username,
+  password, profile, supported caller-ID and fixed remote IPv4 in the RADIUS
+  assignment. No new username/password should be forced on an existing
+  customer. Unsupported legacy credentials or addressing remain local for
+  separate review. Do not disconnect real customers simply to prepare a
+  migration.
+- Accounting delivery failure is not authorization failure: keep RADIUS
+  authentication running and allow the durable accounting spool to retry.
+  A missing accounting interval is unknown, never invented for FUP.
+- If RADIUS authentication itself fails, the platform recovery-plan endpoint
+  first rechecks settled entitlement, paid-through date, manual suspension
+  and FUP state for the exact assignment. A positive result is only
+  eligibility for an explicitly approved emergency manual recovery, not an
+  instruction to enable an account automatically. The paid local backup can
+  be restored during controlled operator recovery; unpaid or manually
+  suspended backups remain disabled. While using local fallback, recorded
+  RADIUS usage may be incomplete. Complete and verify the full rollback
+  protocol before live migration.
+- Use isolated synthetic invoices for the billing lifecycle automated tests.
+  Never create a fake payment in a real ISP. The existing physical Tenda
+  lab can verify the private NAS authentication/observed disconnect path;
+  then a single genuinely paid subscriber can be approved for controlled
+  migration. A full live migration and multi-NAS rollout still require
+  explicit owner approval, backup/rollback validation, and measured
+  gateway availability.
+
+The new CI gate exercises real offline FreeRADIUS with an encrypted paid
+policy, removes authorization after an unsettled policy, then restores it
+on renewal. The isolated MongoDB replica-set integration test creates
+partial and fully paid synthetic invoices, reverses a payment and verifies
+the same identity's exact policy revision. No real billing record or router
+is used by either test. The real RouterOS disconnect check must still be
+verified physically before enabling the production flags.

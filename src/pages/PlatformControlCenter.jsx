@@ -74,7 +74,7 @@ export default function PlatformControlCenter({tenantsOnly = false}) {
       {directoryError && <p role="alert">{directoryError}</p>}
       <div className="table-scroll" role="region" aria-label="ISP workspaces" tabIndex={0}>
         <table><thead><tr><th>ISP workspace</th><th>Created</th><th>Customers</th><th>Active entitlements</th><th>Routers</th><th>Verified routers</th><th>Team</th></tr></thead>
-          <tbody>{(directory?.items||[]).map(row=><tr key={row.id}><td><strong>{row.name}</strong><small>{row.subdomain||"No subdomain"}</small></td>
+          <tbody>{(directory?.items||[]).map(row=><tr key={row.id}><td><strong>{row.name}</strong><small>{row.subdomain||"No subdomain"}</small><small><Link to={"/platform/managed-radius?tenantId="+row.id}>Managed RADIUS</Link></small></td>
             <td>{row.createdAt?new Date(row.createdAt).toLocaleDateString():"—"}</td><td>{n(row.customers)}</td><td>{n(row.activeEntitlements)}</td><td>{n(row.routers)}</td><td>{n(row.verifiedRouters)}</td><td>{n(row.staff)}</td></tr>)}
           {!directory?.items?.length && <tr><td colSpan={7}>{directoryError?"Unavailable":directory?"No matching workspaces":"Loading workspaces…"}</td></tr>}</tbody>
         </table>

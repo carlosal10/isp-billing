@@ -20,6 +20,8 @@ MAX_TICKET = 1024
 MAX_PEERS = 4096
 WAKE_PREFIX = b"WAKE1 "
 WAKE_DOMAIN = b"swiftbridge-managed-wake-v1:"
+RADIUS_WAKE_PREFIX = b"RADIUSWAKE1 "
+RADIUS_WAKE_DOMAIN = b"swiftbridge-radius-wake-v1:"
 
 
 def b64url(value):
@@ -125,10 +127,42 @@ class WakeAuthorizer:
         self.seen[p['nonce']]=p['exp']
 
 
+class RadiusWakeAuthorizer:
+    """One domain-separated coalesced marker per platform binding, not a command."""
+    def __init__(self,secret,directory,clock=time.time):
+        if len(secret)!=32:raise ValueError('Invalid wake secret')
+        self.secret,self.directory,self.clock=secret,Path(directory),clock
+        self.seen={}
+    def queue(self,line):
+        now=int(self.clock())
+        if len(line)>MAX_TICKET or not line.startswith(RADIUS_WAKE_PREFIX) or not line.endswith(b'\n'):
+            raise ValueError('Invalid RADIUS wake')
+        encoded,signature=line[len(RADIUS_WAKE_PREFIX):-1].decode('ascii').split('.')
+        expected=hmac.digest(self.secret,RADIUS_WAKE_DOMAIN+encoded.encode('ascii'),'sha256')
+        if not hmac.compare_digest(expected,b64url(signature)):raise ValueError('Invalid RADIUS wake')
+        p=json.loads(b64url(encoded))
+        if not isinstance(p,dict) or set(p)!={'v','exp','nonce','bindingId'} or type(p['v']) is not int or p['v']!=1 or type(p['exp']) is not int or not now<p['exp']<=now+25 or not isinstance(p['nonce'],str) or not NONCE.fullmatch(p['nonce']) or not isinstance(p['bindingId'],str) or not ID.fullmatch(p['bindingId']):
+            raise ValueError('Invalid RADIUS wake')
+        self.seen={n:expiry for n,expiry in self.seen.items() if expiry>now}
+        if p['nonce'] in self.seen or len(self.seen)>=1024:raise ValueError('Replay or capacity')
+        fd=os.open(self.directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            if len(os.listdir(fd))>=4096 and p['bindingId'] not in os.listdir(fd):raise ValueError('Wake capacity')
+            try:marker=os.open(p['bindingId'],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+            except FileExistsError:marker=None
+            if marker is not None:
+                try:os.fsync(marker)
+                finally:os.close(marker)
+            os.fsync(fd)
+        finally:os.close(fd)
+        self.seen[p['nonce']]=p['exp']
+
+
 class ManagedRelay:
-    def __init__(self, source, authorizer, limit=100, dial=asyncio.open_connection, wake=None):
+    def __init__(self, source, authorizer, limit=100, dial=asyncio.open_connection, wake=None, radius_wake=None):
         self.source,self.auth,self.limit,self.active,self.dial = source,authorizer,limit,0,dial
         self.wake=wake
+        self.radius_wake=radius_wake
 
     async def handle(self,reader,writer):
         peer=writer.get_extra_info('peername')
@@ -140,6 +174,12 @@ class ManagedRelay:
         tasks=[]
         try:
             line=await asyncio.wait_for(reader.readuntil(b'\n'),3)
+            if line.startswith(RADIUS_WAKE_PREFIX):
+                if self.radius_wake is None:raise ValueError("RADIUS wake disabled")
+                self.radius_wake.queue(line)
+                writer.write(b"OK\n")
+                await writer.drain()
+                return
             if line.startswith(WAKE_PREFIX):
                 if self.wake is None:raise ValueError('Wake disabled')
                 self.wake.queue(line)
@@ -174,7 +214,9 @@ async def main():
     if ipaddress.IPv4Address(bind) in auth.network or ipaddress.IPv4Address(source) in auth.network:raise ValueError('Relay network overlaps tunnel')
     wake_dir=os.environ.get('WG_MANAGED_WAKE_DIR')
     wake=WakeAuthorizer(base64.b64decode(raw),wake_dir) if wake_dir else None
-    relay=ManagedRelay(source,auth,wake=wake)
+    radius_dir=os.environ.get("WG_MANAGED_RADIUS_WAKE_DIR")
+    radius_wake=RadiusWakeAuthorizer(base64.b64decode(raw),radius_dir) if radius_dir else None
+    relay=ManagedRelay(source,auth,wake=wake,radius_wake=radius_wake)
     server=await asyncio.start_server(relay.handle,bind,port,limit=MAX_TICKET)
     async with server:
         print('Managed relay listening privately',flush=True)

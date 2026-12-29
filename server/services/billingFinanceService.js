@@ -31,6 +31,10 @@ async function syncCustomerAccessFromPayments({ tenantId, customerId }) {
   if (!customerId) return null;
   const customer = await require('./customerAccessService').recomputeCustomerBillingEntitlement({ tenantId, customerId });
   if (require('./linkedPppControlPolicy').scopes().length) await require('./linkedPppControlService').syncPaymentIntent(customer);
+  const radiusBindings=await require('./managedRadiusPaymentIntent').synchronize(customer);
+  if(radiusBindings.length)require('./financialTransaction').afterCommit(async()=>{
+    for(const id of radiusBindings)await require('./managedRadiusWake').notify(id);
+  });
   return enqueueAccessSync({ tenantId, customerId });
 }
 const { transactional } = require('./financialTransaction');

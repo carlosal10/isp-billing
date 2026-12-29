@@ -27,6 +27,7 @@ router.post('/', requireRole('owner', 'admin'), async (req, res) => {
 
 router.patch('/:id', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ ok: false, error: 'Invalid RADIUS server id' });
+  if(await require('../models/ManagedRadiusBinding').exists({tenantId:req.tenantId,radiusServerId:req.params.id,revokedAt:null}))return res.status(409).json({ok:false,error:'Managed RADIUS server must be changed by the platform owner'});
   const allowed = ['name', 'host', 'authenticationPort', 'accountingPort', 'sharedSecret', 'protocol', 'timeoutMs', 'retries', 'interimAccountingInterval', 'enabled', 'fupIntegration', 'connectionMode', 'wireguardPeerId'];
   const update = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
   update.updatedBy = actor(req);
@@ -37,6 +38,7 @@ router.patch('/:id', requireRole('owner', 'admin'), async (req, res) => {
 
 router.delete('/:id', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ ok: false, error: 'Invalid RADIUS server id' });
+  if(await require('../models/ManagedRadiusBinding').exists({tenantId:req.tenantId,radiusServerId:req.params.id,revokedAt:null}))return res.status(409).json({ok:false,error:'Managed RADIUS server must be changed by the platform owner'});
   const result = await RadiusServer.deleteOne({ _id: req.params.id, tenantId: req.tenantId });
   if (!result.deletedCount) return res.status(404).json({ ok: false, error: 'RADIUS server not found' });
   res.status(204).end();

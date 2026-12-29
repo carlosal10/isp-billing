@@ -1,0 +1,8 @@
+# Separate opt-in marker directory for the billing RADIUS gateway worker.
+# No alteration to the existing enrollment wake directory.
+services:
+  managed-router-relay:
+    environment:
+      WG_MANAGED_RADIUS_WAKE_DIR: /run/radius-wake
+    volumes:
+      - /opt/swiftbridge-managed-gateway/relay/radius-wake:/run/radius-wake:rw

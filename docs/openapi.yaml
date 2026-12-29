@@ -1390,6 +1390,118 @@ paths:
         '200': { description: Approved }
         '403': { description: Forbidden }
         '409': { description: Saved router address or enrollment changed }
+  /platform-api/managed-radius:
+    get:
+      summary: List staged and approved managed RADIUS bindings for a selected ISP
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Binding metadata without credentials }
+        '403': { description: Platform super administrator required }
+        '404': { description: Managed RADIUS disabled }
+  /platform-api/managed-radius/candidates:
+    get:
+      summary: List minimal private router, RADIUS server and PPPoE assignment metadata for a selected ISP
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Eligible configuration metadata without passwords }
+  /platform-api/managed-radius/stage:
+    post:
+      summary: Stage a disabled, exact managed RADIUS binding and generate one-time private gateway credentials
+      security:
+        - bearerAuth: []
+      responses:
+        '201': { description: Binding staged; authorization not enabled }
+        '403': { description: Platform super administrator required }
+        '409': { description: Binding or requested cohort not valid }
+  /platform-api/managed-radius/recovery-plan:
+    get:
+      summary: Verify a subscriber's settled entitlement before a separately approved manual PPPoE recovery
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Read-only recovery eligibility; no router or billing change }
+        '409': { description: No exact recovery backup }
+  /platform-api/managed-radius/prepare-migration:
+    post:
+      summary: Prepare one existing PPPoE assignment only after exact disabled recovery account and absence of original active session are verified
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Existing identity prepared, not authorized }
+        '409': { description: Recovery, addressing, ownership or connection verification failed }
+  /platform-api/managed-radius/{id}/activate:
+    post:
+      summary: Explicitly activate one staged managed RADIUS binding after gateway readiness and router preflight
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Binding activated; router access still awaits confirmation }
+        '409': { description: Readiness or exact controlled cutover preflight failed }
+  /gateway-api/managed-radius/{bindingId}/ready:
+    post:
+      summary: Authenticated private gateway readiness challenge for a disabled staged binding
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: bindingId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Readiness recorded; no authorization enabled }
+        '401': { description: Invalid gateway credential or proof }
+        '409': { description: Replay or binding superseded }
+  /gateway-api/managed-radius/{bindingId}/snapshot:
+    post:
+      summary: Opt-in encrypted RADIUS policy snapshot for an exact platform-approved NAS
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: bindingId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Authenticated encrypted policy envelope }
+        '401': { description: Invalid binding credential }
+        '404': { description: Managed RADIUS synchronization disabled }
+        '503': { description: Snapshot unavailable }
+  /gateway-api/managed-radius/{bindingId}/ack:
+    post:
+      summary: Acknowledge exact imported policy revision and generation, not router state
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: bindingId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Cache receipt recorded }
+        '401': { description: Invalid credential or proof }
+        '404': { description: Synchronization disabled }
+        '409': { description: Snapshot superseded }
+  /gateway-api/managed-radius/{bindingId}/observe:
+    post:
+      summary: Confirm router-observed access only for the exact acknowledged RADIUS policy
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: bindingId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Confirmed and pending counts }
+        '401': { description: Invalid credential or proof }
+        '409': { description: Snapshot superseded }
   /gateway-api/managed-wireguard/peers:
     get:
       summary: Fetch approved public peer inventory (dedicated gateway bearer credential only)

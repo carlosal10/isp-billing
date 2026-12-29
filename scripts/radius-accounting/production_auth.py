@@ -18,6 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.exceptions import InvalidTag
 from spool import receiver_config, read_json, unquote
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -31,6 +32,7 @@ LAB_USER = re.compile(r"sb-radlab-[a-f0-9]{8}\Z")
 # credentials stay local until an explicitly reviewed conversion.
 PASSWORD = re.compile(r"[A-Za-z0-9!@#%&*+=_.?~-]{8,128}\Z")
 PROFILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}\Z")
+MAC = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
 RATE = re.compile(r"[1-9][0-9]{0,8}[kKMGT]?/[1-9][0-9]{0,8}[kKMGT]?\Z")
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 STATE = Path("/config/auth-state")
@@ -93,7 +95,10 @@ def validate_policy(policy, nas, mode, now=None):
     approved = {(r["tenantId"],r["routerId"]) for r in nas.values()}
     records = {}
     for row in policy["accounts"]:
-        exact(row, ("tenantId","routerId","username","password","profile","rateLimit","validUntil","enabled","ipAddress"))
+        fields=("tenantId","routerId","username","password","profile","rateLimit","validUntil","enabled","ipAddress")
+        exact(row,fields+("callerId",) if "callerId" in row else fields)
+        if "callerId" in row and (not isinstance(row["callerId"],str) or not MAC.fullmatch(row["callerId"])):
+            raise ValueError("Invalid caller ID")
         pair = (row["tenantId"],row["routerId"])
         key = (*pair,row["username"])
         if pair not in approved or key in records or not isinstance(row["username"],str) or not USER.fullmatch(row["username"]):
@@ -110,7 +115,7 @@ def validate_policy(policy, nas, mode, now=None):
     return records
 
 
-def decide(policy, nas, mode, source, username, now=None):
+def decide(policy, nas, mode, source, username, now=None, caller_id=None):
     now = int(time.time()) if now is None else int(now)
     records = validate_policy(policy,nas,mode,now)
     if source not in nas or not isinstance(username,str) or not USER.fullmatch(username) or now >= policy["expiresAt"]:
@@ -119,6 +124,7 @@ def decide(policy, nas, mode, source, username, now=None):
     row = records.get((owner["tenantId"],owner["routerId"],username))
     if not row or not row["enabled"] or now >= row["validUntil"]:
         return None
+    if row.get("callerId") and (not isinstance(caller_id,str) or caller_id.replace("-",":").upper()!=row["callerId"].upper()):return None
     # A new login never outlives a paid entitlement or an authorization lease.
     timeout = min(row["validUntil"], policy["expiresAt"]) - now
     if timeout < 1:
@@ -315,19 +321,56 @@ def configuration(receiver, bindings):
     return clients,module,site,nas
 
 
+def billing_bindings(state,nas):
+    """Validate public sync IDs against locally approved NAS source addresses."""
+    value=read_json(state/"sync-bindings.json")
+    exact(value,("version","bindings"))
+    if value["version"]!=1 or not isinstance(value["bindings"],list) or len(value["bindings"])!=len(nas):
+        raise ValueError("Invalid billing binding manifest")
+    result={}
+    ids=set()
+    for row in value["bindings"]:
+        exact(row,("bindingId","tenantId","routerId","radiusServerId","sourceIp"))
+        if any(not oid(row[k]) for k in ("bindingId","tenantId","routerId","radiusServerId")) or row["bindingId"] in ids:
+            raise ValueError("Invalid or duplicate billing binding")
+        source=checked_ip(row["sourceIp"])
+        if source not in nas or source in result or any(row[k]!=nas[source][k] for k in ("tenantId","routerId")):
+            raise ValueError("Billing binding does not match approved NAS")
+        ids.add(row["bindingId"]);result[source]=row
+    return result
+
+
+def billing_decide(state,context,source,username,now=None,caller_id=None):
+    from billing_cache import read_cache
+    binding=context["billingBindings"].get(source)
+    if not binding:return None
+    try:
+        local_key=limited(state/"key")
+        policy=read_cache(state/"policies"/(binding["bindingId"]+".enc"),local_key,binding)["policy"]
+        # Only the selected authenticated NAS can consult this policy.
+        return decide(policy,{source:context["nas"][source]},"billing",source,username,now,caller_id)
+    except (OSError,ValueError,KeyError,TypeError,InvalidTag):
+        return None
+
+
 def serve(receiver_path):
     bindings=read_json(STATE/"bindings.json")
     clients,module,site,nas=configuration(read_json(receiver_path),bindings)
-    # Initial deployment explicitly refuses billing mode; only a later reviewed
-    # integration may enable this after its live billing lifecycle tests pass.
-    if bindings["mode"]!="lab-only":raise ValueError("Billing mode not activated")
-    policy=unseal(limited(STATE/"policy.enc"),limited(STATE/"key"))
-    validate_policy(policy,nas,bindings["mode"])
+    public_billing=None
+    if bindings["mode"]=="lab-only":
+        policy=unseal(limited(STATE/"policy.enc"),limited(STATE/"key"))
+        validate_policy(policy,nas,"lab-only")
+    elif os.environ.get("SWIFTBRIDGE_RADIUS_BILLING_MODE")=="controlled":
+        # Separate explicit activation and locally approved immutable NAS manifest.
+        # Absent per-NAS caches deny login, never fall back to lab policy.
+        public_billing=billing_bindings(STATE,nas)
+        if len(limited(STATE/"key"))!=32:raise ValueError("Invalid billing cache key")
+    else:raise ValueError("Billing mode not activated")
     group=pwd.getpwnam("freerad").pw_gid
     base=Path("/etc/freeradius/3.0")
     RUNTIME.mkdir(mode=0o750,exist_ok=True);os.chown(RUNTIME,0,group);os.chmod(RUNTIME,0o750)
     public_nas={ip:{k:v for k,v in r.items() if k!="radiusSecret"} for ip,r in nas.items()}
-    write_private(RUNTIME/"nas.json",json.dumps({"mode":bindings["mode"],"nas":public_nas}).encode(),group)
+    write_private(RUNTIME/"nas.json",json.dumps({"mode":bindings["mode"],"nas":public_nas,**({"billingBindings":public_billing} if public_billing is not None else {})}).encode(),group)
     write_private(base/"clients.conf",clients.encode(),group)
     write_private(base/"mods-enabled/swiftbridge_local_policy",module.encode(),group)
     for path in (base/"sites-enabled").iterdir():path.unlink()
@@ -339,8 +382,12 @@ def serve(receiver_path):
 
 def lookup():
     context=read_json(RUNTIME/"nas.json")
-    policy=unseal(limited(STATE/"policy.enc"),limited(STATE/"key"))
-    row=decide(policy,context["nas"],context["mode"],unquote(os.environ.get("TMP_STRING_0")),unquote(os.environ.get("USER_NAME")))
+    source=unquote(os.environ.get("TMP_STRING_0")); username=unquote(os.environ.get("USER_NAME")); caller=unquote(os.environ.get("CALLING_STATION_ID"))
+    if context["mode"]=="billing":
+        row=billing_decide(STATE,context,source,username,caller_id=caller)
+    else:
+        policy=unseal(limited(STATE/"policy.enc"),limited(STATE/"key"))
+        row=decide(policy,context["nas"],context["mode"],source,username,caller_id=caller)
     if row is None:return 1
     # stdout is consumed by the local FreeRADIUS exec module; never log it.
     print(pair_output(row))

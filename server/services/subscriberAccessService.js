@@ -26,7 +26,9 @@ async function synchronizeBilling(customer, allowed, assignmentId = null) {
       if (a.billingState === next) continue;
       a.manualState = a.manualState || a.desiredState;
       a.billingState = next; a.desiredState = effectiveState(a); a.accessRevision++;
-      a.status = 'provisioning'; await a.save(); await queueAssignment(a); queued++;
+      a.status = 'provisioning'; await a.save();
+      if(!await require('./managedRadiusPaymentIntent').markDirty(a)&&!(a.authenticationMode==='radius'&&a.radiusMigration?.preparedAt))await queueAssignment(a);
+      queued++;
     }
     // Released services must never fall back to legacy router writes.
     const known = items.length || await Assignment.exists({ tenantId: customer.tenantId, customerId: customer._id });

@@ -30,7 +30,7 @@ assert sum(x["routerId"]==sys.argv[2] for x in r["routers"])==1
 print("PASS: exact NAS already registered with existing accounting service")
 PY
 install -d -m 0700 "$dest" "$dest/state"
-install -m 0644 "$src"/{spool.py,production_auth.py,Dockerfile.production-auth,compose.production-auth.yml} "$dest/"
+install -m 0644 "$src"/{spool.py,production_auth.py,billing_cache.py,Dockerfile.production-auth,compose.production-auth.yml} "$dest/"
 printf 'SWIFTBRIDGE_RECEIVER_CONFIG=%s\nSWIFTBRIDGE_AUTH_STATE=%s\n' "$receiver" "$dest/state" > "$dest/runtime.env"
 compose(){ docker compose --env-file "$dest/runtime.env" -f "$dest/compose.production-auth.yml" -p "$project" "$@"; }
 success=0

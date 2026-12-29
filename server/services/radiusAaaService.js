@@ -152,6 +152,9 @@ async function authorizeRadiusUser({ tenantId, username }) {
     return { allowed: false, statusCode: 404, reason: 'Subscriber not found' };
   }
 
+  // A platform-managed RADIUS identity is never exported through the legacy
+  // tenant API key path, even while its binding is staged.
+  if(await require('../models/ManagedRadiusBinding').exists({tenantId,approvedAssignmentIds:assignment._id,revokedAt:null}))return {allowed:false,statusCode:403,reason:'Use the platform-managed RADIUS gateway'};
   const [customer, plan] = await Promise.all([
     Customer.findOne({ _id: assignment.customerId, tenantId }).lean(),
     assignment.profileId ? Plan.findOne({ _id: assignment.profileId, tenantId }).lean() : null,

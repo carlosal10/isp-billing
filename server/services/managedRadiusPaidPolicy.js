@@ -7,6 +7,7 @@ const ID=/^[a-f0-9]{24}$/;
 const USER=/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/;
 const PASSWORD=/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/;
 const PROFILE=/^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/;
+const MAC=/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i;
 const RATE=/^[1-9][0-9]{0,8}[kKMGT]?\/[1-9][0-9]{0,8}[kKMGT]?$/;
 const id=v=>String(v||'');
 const same=(a,b)=>id(a)===id(b);
@@ -19,6 +20,7 @@ function eligibility({assignment:a,customer:c,plan:p,entitlements,binding,now=Da
   const paidExpiry=(Array.isArray(entitlements)?entitlements:[]).reduce((latest,e)=>{const t=+new Date(e.expiryDate);return Number.isFinite(t)?Math.max(latest,t):latest;},0);
   const end=Math.min(paidExpiry,+new Date(c.expiryDate),now+366*86400000);
   if(!Number.isFinite(end)||Math.floor(end/1000)<=Math.floor(now/1000))return null;
+  if(a.macAddress&&!MAC.test(a.macAddress))return null;
   if(typeof a.username!=='string'||!USER.test(a.username)||typeof a.pppProfile!=='string'||!PROFILE.test(a.pppProfile)||typeof p.rateLimit!=='string'||!RATE.test(p.rateLimit)||a.ipAddress&&!privateIPv4(a.ipAddress))return null;
   // Never fall back to plaintext, a malformed encrypted credential, or the
   // legacy local-secret lookup. Only a reviewed, encrypted RADIUS assignment.
@@ -27,7 +29,7 @@ function eligibility({assignment:a,customer:c,plan:p,entitlements,binding,now=Da
   try{password=decrypt(a.provisioningPassword);}catch{return null;}
   if(typeof password!=='string'||!PASSWORD.test(password))return null;
   return {tenantId:id(binding.tenantId),routerId:id(binding.routerId),username:a.username,password,
-    profile:a.pppProfile,rateLimit:p.rateLimit,validUntil:Math.floor(end/1000),enabled:true,ipAddress:a.ipAddress||null};
+    profile:a.pppProfile,rateLimit:p.rateLimit,validUntil:Math.floor(end/1000),enabled:true,ipAddress:a.ipAddress||null,...(a.macAddress?{callerId:a.macAddress.toUpperCase()}: {})};
 }
 
 function compilePaidPolicy({fixtures,now=Date.now(),leaseSeconds=21600,decrypt}){

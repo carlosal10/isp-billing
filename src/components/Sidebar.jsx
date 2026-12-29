@@ -160,6 +160,7 @@ export default function Sidebar({ open, toggleSidebar }) {
             </NavLink>
             {user?.isSuper === true && <>
               <NavLink className={navClassName} to="/platform/managed-routers" onClick={handleNavigate}><MdWifiTethering /><span>Managed routers</span></NavLink>
+              <NavLink className={navClassName} to="/platform/managed-radius" onClick={handleNavigate}><MdWifiTethering /><span>Managed RADIUS</span></NavLink>
               <NavLink className={navClassName} to="/platform/staff" onClick={handleNavigate}><FaUsers /><span>Platform staff</span></NavLink>
               <NavLink className={navClassName} to="/platform/jobs" onClick={handleNavigate}><MdSchedule /><span>System jobs</span></NavLink>
             </>}

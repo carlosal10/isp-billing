@@ -1,0 +1,5 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends freeradius python3 python3-cryptography ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY spool.py production_auth.py billing_cache.py billing_sync.py billing_agent.py billing_disconnect_reconcile.py radius_disconnect.py /app/
+RUN chmod 0555 /app/billing_agent.py
+ENTRYPOINT ["/usr/bin/python3","/app/billing_agent.py"]

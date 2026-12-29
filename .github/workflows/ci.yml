@@ -141,3 +141,6 @@ jobs:
 
       - name: Isolated production authorization foundation (no external network)
         run: bash scripts/radius-accounting/production-auth-smoke.sh
+
+      - name: Real offline billing authorization lifecycle
+        run: bash scripts/radius-accounting/billing-auth-smoke.sh

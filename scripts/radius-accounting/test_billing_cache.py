@@ -62,3 +62,18 @@ class BillingCacheTests(unittest.TestCase):
             self.assertEqual(apply(restored,BINDING,REQUEST,WIRE,LOCAL,d,os.getgid(),NOW),3)
             self.assertEqual(read_cache(cache,LOCAL,BINDING)["pendingDisconnect"],[])
             with self.assertRaises(ValueError):apply(denied,BINDING,REQUEST,WIRE,WIRE,d,os.getgid(),NOW)
+
+    def test_billing_lookup_selects_exact_bound_cache(self):
+        from production_auth import billing_bindings,billing_decide
+        bound={**BINDING,"sourceIp":"10.8.0.2"}
+        nas={"10.8.0.2":{"tenantId":BINDING["tenantId"],"routerId":BINDING["routerId"]}}
+        with tempfile.TemporaryDirectory() as d,patch("billing_cache.write_private",side_effect=lambda path,data,group:path.write_bytes(data)):
+            state=Path(d);(state/"key").write_bytes(LOCAL);(state/"policies").mkdir()
+            (state/"sync-bindings.json").write_text(json.dumps({"version":1,"bindings":[bound]}))
+            context={"nas":nas,"billingBindings":billing_bindings(state,nas)}
+            self.assertIsNone(billing_decide(state,context,"10.8.0.2","test",NOW))
+            apply(self.raw,bound,REQUEST,WIRE,LOCAL,state/"policies",os.getgid(),NOW)
+            self.assertIsNotNone(billing_decide(state,context,"10.8.0.2","test",NOW))
+            self.assertIsNone(billing_decide(state,context,"10.8.0.3","test",NOW))
+            apply(envelope(2,accounts=[]),bound,REQUEST,WIRE,LOCAL,state/"policies",os.getgid(),NOW)
+            self.assertIsNone(billing_decide(state,context,"10.8.0.2","test",NOW))

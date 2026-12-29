@@ -1,0 +1,77 @@
+import React,{useCallback,useEffect,useState,useRef} from 'react';
+import {useSearchParams} from 'react-router-dom';
+import {platformApi} from '../lib/apiClient';
+import {Modal} from '../components/ui/Modal';
+
+export default function PlatformManagedRadius(){
+ const [params]=useSearchParams();
+ const loadId=useRef(0);
+ const [tenantId,setTenantId]=useState(params.get('tenantId')||'');
+ const [routerId,setRouterId]=useState(''),[radiusServerId,setRadiusServerId]=useState(''),[assignmentId,setAssignmentId]=useState('');
+ const [items,setItems]=useState([]),[options,setOptions]=useState(null),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false),[password,setPassword]=useState(''),[review,setReview]=useState(null),[handoff,setHandoff]=useState(null);
+ const load=useCallback(async()=>{
+  const request=++loadId.current;
+  if(!/^[a-f0-9]{24}$/.test(tenantId)){setBusy(false);return;}
+  setBusy(true);setError('');
+  try{
+   const [bindings,candidates]=await Promise.all([platformApi.get('/managed-radius',{params:{tenantId}}),platformApi.get('/managed-radius/candidates',{params:{tenantId}})]);
+   if(request===loadId.current){setItems(bindings.data.items||[]);setOptions(candidates.data);}
+  }catch(e){if(request===loadId.current){setItems([]);setOptions(null);setError(e.response?.status===404?'Managed RADIUS synchronization is disabled. Existing services are unchanged.':'Unable to load the selected ISP configuration.');}}
+  finally{if(request===loadId.current)setBusy(false);}
+ },[tenantId]);
+ useEffect(()=>{load();},[load]);
+ const chosen=options?.assignments?.find(a=>a._id===assignmentId);
+ const eligible=chosen&&chosen.routerId===routerId;
+ async function execute(){
+  setBusy(true);setError('');setMessage('');
+  try{
+   if(review.type==='prepare'){
+    await platformApi.post('/managed-radius/prepare-migration',{tenantId,assignmentId,radiusServerId,password,confirmAssignmentId:assignmentId});
+    setMessage('Existing subscriber prepared. No RADIUS authorization is enabled.');
+   }else if(review.type==='stage'){
+    const {data}=await platformApi.post('/managed-radius/stage',{tenantId,routerId,radiusServerId,assignmentIds:[assignmentId]});
+    setHandoff({binding:data.binding,credentials:data.privateGatewayCredentials});
+    setMessage('Binding staged and disabled. Complete private gateway setup before activation.');
+   }else if(review.type==='activate'){
+    await platformApi.post('/managed-radius/'+review.binding._id+'/activate',{confirmBindingId:review.binding._id});
+    setMessage('Binding activated; wait for cache and router confirmation.');
+   }
+   setReview(null);setPassword('');await load();
+  }catch(e){setError(e.response?.data?.error||'Operation not confirmed. Check the current configuration.');}
+  finally{setBusy(false);setPassword('');}
+ }
+ function download(){
+  if(!handoff)return;
+  const file=new Blob([JSON.stringify({bindingId:handoff.binding._id,tenantId:handoff.binding.tenantId,routerId:handoff.binding.routerId,radiusServerId:handoff.binding.radiusServerId,sourceIp:handoff.binding.sourceIp,...handoff.credentials},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(file);const link=document.createElement('a');
+  link.href=url;link.download='swiftbridge-radius-private-gateway.json';link.click();URL.revokeObjectURL(url);setHandoff(null);
+  setMessage('Private gateway credential file downloaded once. Transfer securely and remove the downloaded copy after installation.');
+ }
+ return <main className="workspace-page">
+  <header className="workspace-header"><div><span className="eyebrow">PLATFORM OWNER · SHARED INFRASTRUCTURE</span><h1>Managed RADIUS</h1><p>Authorize approved router and subscriber identities from verified billing, with local PPPoE recovery retained.</p></div><button className="secondary" onClick={load} disabled={busy}>Refresh</button></header>
+  {error&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
+  <section className="workspace-card"><h2>Select ISP workspace</h2><p>Open Managed RADIUS for an ISP from the ISP workspaces directory, or enter its exact workspace ID.</p>
+   <label>Workspace ID <input value={tenantId} onChange={e=>{setTenantId(e.target.value.trim());setRouterId('');setRadiusServerId('');setAssignmentId('');setHandoff(null);setOptions(null);setItems([]);}}/></label>
+  </section>
+  {options&&<section className="workspace-card"><h2>Controlled subscriber migration</h2><p>One existing subscriber at a time. Back up and rename the original local secret, preserving its password and disabled recovery state, before preparing it here. Do not create a payment for testing in a live ISP.</p>
+   <label>Router <select value={routerId} onChange={e=>{setRouterId(e.target.value);setAssignmentId('');}}><option value="">Select router</option>{options.routers.map(r=><option key={r._id} value={r._id}>{r.name} · {r.host}</option>)}</select></label>
+   <label>Private RADIUS server <select value={radiusServerId} onChange={e=>setRadiusServerId(e.target.value)}><option value="">Select RADIUS server</option>{options.servers.map(r=><option key={r._id} value={r._id}>{r.name} · {r.host}</option>)}</select></label>
+   <label>Subscriber <select value={assignmentId} onChange={e=>setAssignmentId(e.target.value)}><option value="">Select existing assignment</option>{options.assignments.filter(a=>a.routerId===routerId).map(a=><option key={a._id} value={a._id}>{a.username} · {a.authenticationMode} · {a.status}</option>)}</select></label>
+   {eligible&&chosen.authenticationMode==='local'&&<><p>Expected disabled recovery account: <code>sb-recovery-{chosen._id}</code>. Preserve the original PPPoE password privately.</p><button disabled={busy||!radiusServerId||!options.migrationEnabled} onClick={()=>setReview({type:'prepare'})}>Review migration preparation</button></>}
+   {eligible&&chosen.authenticationMode==='radius'&&<button disabled={busy||!radiusServerId||String(chosen.radiusServerId)!==radiusServerId} onClick={()=>setReview({type:'stage'})}>Review binding staging</button>}
+  </section>}
+  <section className="workspace-card"><h2>Platform RADIUS bindings</h2>
+   {items.length?<div className="table-scroll" role="region" aria-label="Managed RADIUS bindings" tabIndex={0}><table><thead><tr><th>Router address</th><th>State</th><th>Policy confirmation</th><th>Action</th></tr></thead><tbody>
+   {items.map(b=><tr key={b._id}><td>{b.sourceIp}</td><td>{b.retiring?'Retiring':b.enabled?'Authorized binding':'Staged, disabled'}</td><td>{b.lastCacheAckAt?new Date(b.lastCacheAckAt).toLocaleString():'Not confirmed'}</td><td>{!b.enabled&&!b.revokedAt&&<button disabled={busy||!b.gatewayReadyAt||Date.now()-new Date(b.gatewayReadyAt).getTime()>600000} onClick={()=>setReview({type:'activate',binding:b})}>Review activation</button>}</td></tr>)}
+   </tbody></table></div>:<p>No bindings loaded.</p>}
+  </section>
+  <Modal open={!!review} title={review?.type==='prepare'?'Prepare exact existing PPPoE assignment':review?.type==='stage'?'Stage disabled gateway binding':'Activate approved cohort'} onClose={()=>{if(!busy){setReview(null);setPassword('');}}}>
+   {review?.type==='prepare'&&<><p>Confirm the named backup is disabled and the original session is absent. This saves the existing credential encrypted; it does not enable service.</p><label>Existing PPPoE password <input type="password" value={password} autoComplete="off" onChange={e=>setPassword(e.target.value)}/></label></>}
+   {review?.type==='stage'&&<p>This reserves a disabled binding for the selected subscriber and generates private one-time gateway credentials.</p>}
+   {review?.type==='activate'&&<p>Activate only this staged binding at {review.binding.sourceIp}. The server verifies readiness and rejects a matching local secret or active session.</p>}
+   <div className="form-actions"><button disabled={busy||review?.type==='prepare'&&!password} onClick={execute}>Confirm {review?.type==='prepare'?'preparation':review?.type==='stage'?'staging':'activation'}</button><button className="secondary" disabled={busy} onClick={()=>{setReview(null);setPassword('');}}>Cancel</button></div>
+  </Modal>
+  <Modal open={!!handoff} title="Private gateway credential handoff" onClose={()=>setHandoff(null)}><p>Download once and install privately on the approved gateway. These credentials authorize only the staged binding. Never share this file in chat.</p><button onClick={download}>Download private gateway credentials</button><button className="secondary" onClick={()=>setHandoff(null)}>Close without downloading</button></Modal>
+ </main>
+}
