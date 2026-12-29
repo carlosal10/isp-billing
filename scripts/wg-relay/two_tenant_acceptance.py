@@ -170,15 +170,15 @@ def main():
             request("POST",ROUTERS+"/"+t["router"]+"/test",{},tenant=t,expected=(502,))
             t["netns"]="sbwg-pilot-"+suffix+"-"+label.lower()
             t["fixture"]=t["netns"]+"-api"
-            docker("run","-d","--name",t["netns"],"--network",network,"--cap-drop","ALL","--cap-add","NET_ADMIN","--read-only","--memory","48m","--pids-limit","24","--label","swiftbridge.acceptance="+suffix,"--mount",f"type=bind,src={key_path},dst=/pilot.key,readonly","--entrypoint","/bin/sleep","swiftbridge-managed-gateway:1","infinity")
             containers.append(t["netns"])
+            docker("run","-d","--name",t["netns"],"--network",network,"--cap-drop","ALL","--cap-add","NET_ADMIN","--read-only","--memory","48m","--pids-limit","24","--label","swiftbridge.acceptance="+suffix,"--mount",f"type=bind,src={key_path},dst=/pilot.key,readonly","--entrypoint","/bin/sleep","swiftbridge-managed-gateway:1","infinity")
             docker("exec",t["netns"],"ip","link","add","wgpilot","type","wireguard")
             docker("exec",t["netns"],"wg","set","wgpilot","private-key","/pilot.key","peer",hub,"allowed-ips","10.77.0.0/24","endpoint",gateway+":51920","persistent-keepalive","5")
             docker("exec",t["netns"],"ip","addr","add",t["ip"]+"/24","dev","wgpilot")
             docker("exec",t["netns"],"ip","link","set","dev","wgpilot","mtu","1420","up")
             cfg=work/(label+".json");cfg.write_text(json.dumps({"user":"pilot-read","password":t["router_password"],"identity":t["identity"],"ip":t["ip"]}));cfg.chmod(0o644)
-            docker("run","-d","--name",t["fixture"],"--network","container:"+t["netns"],"--cap-drop","ALL","--user","65532:65532","--read-only","--memory","32m","--pids-limit","20","--label","swiftbridge.acceptance="+suffix,"--mount",f"type=bind,src={fixture_path},dst=/fixture.py,readonly","--mount",f"type=bind,src={cfg},dst=/fixture.json,readonly","python:3.12-alpine","python3","-u","/fixture.py")
             containers.append(t["fixture"])
+            docker("run","-d","--name",t["fixture"],"--network","container:"+t["netns"],"--cap-drop","ALL","--user","65532:65532","--read-only","--memory","32m","--pids-limit","20","--label","swiftbridge.acceptance="+suffix,"--mount",f"type=bind,src={fixture_path},dst=/fixture.py,readonly","--mount",f"type=bind,src={cfg},dst=/fixture.json,readonly","python:3.12-alpine","python3","-u","/fixture.py")
             sleep_until(lambda:probe(t["fixture"],t["ip"],8728)=="OPEN",20,"Simulated RouterOS listener did not start")
             print(f'PENDING: {t["workspace"]} | router {t["identity"]} | {t["ip"]}/32 | public key {t["public"]} | binding {t["binding"]}',flush=True)
         a,b=tenants
@@ -208,6 +208,7 @@ def main():
     except (Exception,KeyboardInterrupt) as error:
         print("PILOT FAILED:",type(error).__name__,str(error) if isinstance(error,RuntimeError) else "(details withheld to avoid exposing credentials)",flush=True)
     finally:
+        for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,signal.SIG_IGN)
         # Revoke every created binding before deleting its router. Never mutate unknown peers.
         for t in tenants:
             if "binding" in t and not t.get("revoked"):
@@ -233,7 +234,9 @@ def main():
                 try:request("POST","/api/auth/logout",{"refreshToken":t["refresh"]})
                 except Exception:cleanup_ok=False
         for name in reversed(containers):
-            try:docker("rm","-f",name)
+            try:
+                labeled=docker("ps","-aq","--filter","label=swiftbridge.acceptance="+suffix,"--filter","name=^/"+name+"$")
+                if labeled:docker("rm","-f",name)
             except Exception:cleanup_ok=False;print("CLEANUP REQUIRED: container",name,flush=True)
         if network_created:
             try:docker("network","rm",network)
