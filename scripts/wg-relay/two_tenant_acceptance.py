@@ -6,12 +6,16 @@ deletes those router records, logs out those generated tenant sessions, removes
 temporary containers/network/keys; retains revoked enrollment audit records
 and empty labeled workspaces because no tenant deletion API is available.
 """
+import base64
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import signal
 import subprocess
 import sys
@@ -95,7 +99,12 @@ def request(method,path,body=None,tenant=None,token=None,expected=(200,)):
     require(len(raw)<=1048576,"API response exceeds limit")
     try: result=json.loads(raw)
     except ValueError: result={}
-    require(code in expected,f"{method} {path}: unexpected HTTP {code}")
+    if code not in expected:
+        # The API returns a fixed, redacted category; never print raw bodies/credentials.
+        reason=result.get("reason") if isinstance(result,dict) else None
+        safe={"configuration","not-found","auth","tls","dns","refused","busy","unreachable","router-error"}
+        extra=f" (reason: {reason})" if isinstance(reason,str) and reason in safe else ""
+        raise RuntimeError(f"{method} {path}: unexpected HTTP {code}{extra}")
     return result
 def peers():
     return set(docker("exec",GATEWAY,"wg","show",IFACE,"peers").split())
@@ -111,6 +120,41 @@ def remaining():
 def probe(container,host,port):
     code="import socket,sys\ntry:\n s=socket.create_connection((sys.argv[1],int(sys.argv[2])),2);s.close();print('OPEN')\nexcept OSError: print('DENIED')"
     return docker("exec",container,"python3","-c",code,host,str(port))
+def confirmed_handshakes(wanted):
+    observed={}
+    for line in docker("exec",GATEWAY,"wg","show",IFACE,"latest-handshakes").splitlines():
+        key,value=line.split()
+        observed[key]=int(value)
+    return all(0 < observed.get(key,0) and 0 <= int(time.time())-observed[key] <= 60 for key in wanted)
+def fresh_snapshot(tenants):
+    expected={t["ip"]:t["public"] for t in tenants}
+    try:
+        data=json.loads((BASE/"relay/snapshot/peers.json").read_text())
+        return 0 <= int(time.time())-data["observedAt"] <= 15 and data["peers"]==expected
+    except (OSError,ValueError,KeyError,TypeError):
+        return False
+def local_relay_grant(t):
+    # Exercise the live relay itself, independent of Render's SSH credentials.
+    # Ticket only authorizes this explicitly approved synthetic tenant/router.
+    raw=(BASE/"relay/secrets/relay-grant").read_text().strip()
+    secret=base64.b64decode(raw,validate=True)
+    require(len(secret)==32,"Invalid local relay secret")
+    encode=lambda b:base64.urlsafe_b64encode(b).rstrip(b"=")
+    payload=encode(json.dumps({"v":1,"tenantId":t["tenant"],"routerId":t["router"],"ip":t["ip"],
+        "peer":t["public"],"exp":int(time.time())+20,"nonce":secrets.token_hex(16)},separators=(",",":")).encode())
+    message=payload+b"."+encode(hmac.new(secret,payload,hashlib.sha256).digest())+b"\n"
+    try:
+        with socket.create_connection(("10.42.43.42",18730),timeout=5) as s:
+            s.settimeout(8)
+            s.sendall(message)
+            reply=b""
+            while len(reply)<3:
+                chunk=s.recv(3-len(reply))
+                if not chunk:break
+                reply+=chunk
+            require(reply==b"OK\n",f"Local relay rejected approved fixture {t['label']} before RouterOS login")
+    except OSError:
+        raise RuntimeError(f"Local private relay could not reach approved fixture {t['label']}") from None
 def print_identity(t):
     got=request("POST",ROUTERS+"/"+t["router"]+"/test",{},tenant=t)
     require(got.get("verified") is True and got.get("identity")==t["identity"],"Unexpected simulated RouterOS identity")
@@ -189,6 +233,14 @@ def main():
         sleep_until(lambda:wanted.issubset(peers()),600,"Approval/peer provisioning did not finish in time")
         require(peers()==wanted,"Unexpected extra peer; stop")
         print("PASS: agent provisioned only the two explicitly approved public keys",flush=True)
+        # Provisioning is asynchronous; never confuse a registered key with a usable tunnel.
+        sleep_until(lambda:confirmed_handshakes(wanted),60,"Managed peers installed but WireGuard handshakes did not complete; check UDP path")
+        print("PASS: both managed WireGuard handshakes established",flush=True)
+        sleep_until(lambda:fresh_snapshot(tenants),30,"Managed peer observer did not publish both approved keys")
+        print("PASS: relay observer confirmed exact public-key/address bindings",flush=True)
+        for t in tenants:
+            local_relay_grant(t)
+            print("PASS: private relay authorized and reached fixture "+t["label"],flush=True)
         # Both fake API servers must respond through actual Render SSH + WireGuard.
         for t in tenants: print_identity(t)
         for t,other in ((a,b),(b,a)):
