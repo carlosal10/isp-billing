@@ -511,7 +511,16 @@ async function stop() {
 }
 
 if (require.main === module) {
-  start().then(() => console.log(`HTTP+WS server listening on ${PORT}`)).catch((err) => {
+  start().then(() => {
+    console.log(`HTTP+WS server listening on ${PORT}`);
+    if (require('./services/managedWireGuardRelay').managedModeEnabled()) {
+      // A failed managed-only readiness check must not take the existing static
+      // router or application offline; the result is a private Render log.
+      void require('./utils/wireguardSshRelay').probeManagedTransport().then(result => {
+        console.log('Managed SSH transport self-check:', result.code);
+      }).catch(() => console.warn('Managed SSH transport self-check: WG_RELAY_PROBE_UNKNOWN'));
+    }
+  }).catch((err) => {
     console.error('Server startup failed:', err.message);
     process.exitCode = 1;
   });

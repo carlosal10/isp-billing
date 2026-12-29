@@ -111,3 +111,29 @@ test('legacy router cannot reserve managed address, and the separate gateway inv
   createRequireManagedGateway({env:active,read:()=>token})({headers:{authorization:'Bearer '+token}},{setHeader(){},status(n){status=n;return this;},json(){}},()=>{next=true;});
   assert.equal(next,true); assert.equal(status,undefined);
 });
+
+test('managed startup probe validates exact key and opens only configured private forwarding port without sending bytes',async()=>{
+  const {probeManagedTransport}=require('../utils/wireguardSshRelay');
+  const calls=[];
+  class Probe extends EventEmitter {
+    connect(opts){calls.push(['connect',opts.username,opts.host,opts.port]); assert.equal(opts.hostVerifier(utils.parseKey(hostKey).getPublicSSH()),true);queueMicrotask(()=>this.emit('ready'));}
+    forwardOut(from,sourcePort,host,port,cb){calls.push(['forward',from,sourcePort,host,port]);const channel=new EventEmitter();channel.destroy=()=>calls.push(['destroy']);channel.write=()=>assert.fail('must never send probe bytes');cb(null,channel);}
+    end(){calls.push(['end']);}
+  }
+  const readKey=file=>{assert.equal(file,'/managed-key');return Buffer.from('base64:'+Buffer.from(newKey).toString('base64'));};
+  assert.deepEqual(await probeManagedTransport({env,readKey,clientFactory:()=>new Probe(),timeoutMs:1000}),{ok:true,code:'WG_MANAGED_SSH_FORWARD_OK'});
+  assert.deepEqual(calls,[['connect','managed-relay','managed.example.test',2222],['forward','127.0.0.1',0,'10.42.43.42',18730],['destroy'],['end']]);
+});
+test('managed startup probe reports only fixed key and connection errors without opening a connection for bad credentials',async()=>{
+  const {probeManagedTransport,safeManagedDiagnostic}=require('../utils/wireguardSshRelay');
+  const unexpected=()=>{assert.fail('invalid key must not reach SSH factory');};
+  for(const [readKey,code] of [
+    [()=>{throw new Error('sensitive path');},'WG_RELAY_KEY_FILE_UNREADABLE'],
+    [()=>Buffer.from('invalid-private-key'),'WG_RELAY_PRIVATE_KEY_INVALID'],
+    [()=>Buffer.from(oldKey),'WG_RELAY_CLIENT_KEY_MISMATCH'],
+  ])assert.deepEqual(await probeManagedTransport({env,readKey,clientFactory:unexpected}),{ok:false,code});
+  assert.equal(safeManagedDiagnostic({code:'arbitrary-secret',message:'secret'}),'WG_RELAY_PROBE_UNKNOWN');
+  assert.deepEqual(await probeManagedTransport({env:{...env,WG_RELAY_MODE:'static'},clientFactory:unexpected}),{ok:true,skipped:true,code:'WG_MANAGED_DISABLED'});
+  class AuthDenied extends EventEmitter{connect(){queueMicrotask(()=>this.emit('error',{level:'client-authentication',message:'sensitive'}));}end(){}}
+  assert.deepEqual(await probeManagedTransport({env,readKey:()=>newKey,clientFactory:()=>new AuthDenied()}),{ok:false,code:'WG_RELAY_SSH_AUTH_FAILED'});
+});

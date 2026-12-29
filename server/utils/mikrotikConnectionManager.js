@@ -3,7 +3,7 @@ const { createHash } = require('node:crypto');
 const { isIP } = require('node:net');
 const { CompatibleRouterOSAPI } = require('./routerOsClient');
 const { connectionDiagnostic } = require('../services/routerConnectionDiagnostics');
-const { selectRelay, createRelay } = require('./wireguardSshRelay');
+const { selectRelay, createRelay, safeManagedDiagnostic } = require('./wireguardSshRelay');
 const { selectManagedRelay, staticBinding } = require('../services/managedWireGuardRelay');
 function configuredRelay(tenantId, cfg, env = process.env, lookup) {
   const mode = env.WG_RELAY_MODE || 'static';
@@ -153,6 +153,7 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
         } catch (rawError) {
           const error = rawError instanceof Error ? rawError : new Error(String(rawError));
           entry.fails++; entry.lastErr = connectionDiagnostic(error).code;
+          if (entry.relayRoute?.managed) console.warn('Managed router connection failure:', safeManagedDiagnostic(error));
           if (sent && !isRead(item.path)) error.outcomeUnknown = true;
           item.reject(error);
         } finally {

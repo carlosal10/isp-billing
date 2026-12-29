@@ -3,7 +3,7 @@ const net = require('node:net');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { Client, utils } = require('ssh2');
-const { authorizeChannel, managedSshEnv } = require('../services/managedWireGuardRelay');
+const { authorizeChannel, managedSshEnv, managedModeEnabled, settings } = require('../services/managedWireGuardRelay');
 
 const failure = code => Object.assign(new Error(code), { code });
 const badConfig = () => failure('WG_RELAY_CONFIGURATION');
@@ -128,4 +128,65 @@ function createRelay(route, timeoutMs, { env = process.env, clientFactory = () =
   });
   return { ready, close };
 }
-module.exports = { selectRelay, createRelay, verifyHostKey, parseRoutes };
+// Operator diagnostics must never log private-key material, arbitrary failure
+// messages, connection details, or tenant data. Only fixed codes leave here.
+const diagnosticCodes = new Set([
+  'WG_RELAY_CONFIGURATION','WG_RELAY_NOT_ALLOWED','WG_RELAY_KEY_FILE_UNREADABLE',
+  'WG_RELAY_PRIVATE_KEY_INVALID','WG_RELAY_CLIENT_KEY_MISMATCH','WG_RELAY_HOST_KEY_MISMATCH',
+  'WG_RELAY_SSH_AUTH_FAILED','WG_RELAY_SSH_TIMEOUT','WG_RELAY_SSH_NETWORK_FAILED',
+  'WG_RELAY_SSH_HANDSHAKE_FAILED','WG_RELAY_SSH_START_FAILED','WG_RELAY_FORWARD_FAILED',
+  'WG_RELAY_FORWARD_TIMEOUT','WG_RELAY_UNAVAILABLE','CONFIG_CHANGED','WG_RELAY_PROBE_UNKNOWN',
+]);
+function safeManagedDiagnostic(error) {
+  return diagnosticCodes.has(error?.code) ? error.code : 'WG_RELAY_PROBE_UNKNOWN';
+}
+// Once per managed service startup, exercise the *same* key parser, pin and
+// forward-only SSH account as normal routing. No peer, signed grant, RouterOS
+// command, database mutation or loopback listener is created by this probe.
+async function probeManagedTransport({ env = process.env, clientFactory = () => new Client(), readKey = readFileSync, timeoutMs = 8000 } = {}) {
+  if (!managedModeEnabled(env)) return { ok:true, skipped:true, code:'WG_MANAGED_DISABLED' };
+  let options, target, ssh;
+  try {
+    target = settings(env);
+    options = sshOptions(managedSshEnv(env),timeoutMs,readKey);
+    ssh = clientFactory();
+  } catch (error) { return { ok:false, code:safeManagedDiagnostic(error) }; }
+  return new Promise(resolve => {
+    let finished=false, forwarding=false, pinRejected=false, channel;
+    const verify=options.hostVerifier;
+    options.hostVerifier=key=>{ const ok=verify(key); pinRejected=!ok; return ok; };
+    const timer=setTimeout(()=>finish(false,forwarding?'WG_RELAY_FORWARD_TIMEOUT':'WG_RELAY_SSH_TIMEOUT'),timeoutMs);
+    function finish(ok,code){
+      if(finished)return;
+      finished=true;clearTimeout(timer);
+      try{channel?.destroy();}catch{}
+      try{ssh.end();}catch{}
+      resolve({ok,code});
+    }
+    function closed(){finish(false,pinRejected?'WG_RELAY_HOST_KEY_MISMATCH':'WG_RELAY_UNAVAILABLE');}
+    ssh.on('error',err=>{
+      if(pinRejected)return finish(false,'WG_RELAY_HOST_KEY_MISMATCH');
+      if(err?.level==='client-authentication')return finish(false,'WG_RELAY_SSH_AUTH_FAILED');
+      if(err?.level==='client-timeout'||err?.code==='ETIMEDOUT')return finish(false,'WG_RELAY_SSH_TIMEOUT');
+      if(err?.level==='client-socket'||['ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','ENOTFOUND','EAI_AGAIN','ECONNRESET'].includes(err?.code))return finish(false,'WG_RELAY_SSH_NETWORK_FAILED');
+      finish(false,'WG_RELAY_SSH_HANDSHAKE_FAILED');
+    });
+    ssh.on('close',closed);ssh.on('end',closed);
+    ssh.once('ready',()=>{
+      if(finished)return;
+      forwarding=true;
+      try{
+        ssh.forwardOut('127.0.0.1',0,target.host,target.port,(err,stream)=>{
+          if(finished){stream?.destroy();return;}
+          if(err||!stream)return finish(false,'WG_RELAY_FORWARD_FAILED');
+          channel=stream;
+          channel.on('error',()=>finish(false,'WG_RELAY_FORWARD_FAILED'));
+          // Opening the fixed private port is the whole probe; never transmit data.
+          finish(true,'WG_MANAGED_SSH_FORWARD_OK');
+        });
+      }catch{finish(false,'WG_RELAY_FORWARD_FAILED');}
+    });
+    try{ssh.connect(options);}catch{finish(false,'WG_RELAY_SSH_START_FAILED');}
+  });
+}
+module.exports = { selectRelay, createRelay, verifyHostKey, parseRoutes, probeManagedTransport, safeManagedDiagnostic };
