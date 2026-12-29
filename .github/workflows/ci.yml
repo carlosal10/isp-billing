@@ -125,10 +125,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Unit test durable RADIUS forwarder
+      - name: Install local policy encryption dependency
+        run: python3 -c "import cryptography" || (sudo apt-get update && sudo apt-get install -y python3-cryptography)
+      - name: Unit test durable RADIUS forwarder and local authorization
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/radius-accounting -p "test_*.py"
       - name: Real FreeRADIUS authenticated accounting packet smoke test
         run: bash scripts/radius-accounting/smoke.sh
 
       - name: Isolated RADIUS-only authentication canary
         run: bash scripts/radius-accounting/auth-pilot-smoke.sh
+
+      - name: Isolated production authorization foundation (no external network)
+        run: bash scripts/radius-accounting/production-auth-smoke.sh

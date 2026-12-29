@@ -1,0 +1,142 @@
+# SwiftBridge: permanent RADIUS authorization and controlled local fallback
+
+## Scope of this release candidate
+
+This is the production authorization **foundation**, not production subscriber
+migration. The initial installer and service explicitly permit only a single
+Tenda lab account on the existing WireGuard hub. Neither the existing pilot
+RADIUS accounting receiver/worker, MikroTik PPP secrets, billing records nor
+the managed routing gateway are changed. No new tenant, fake payment or invoice
+is required. The billing policy compiler is internal and has **no credential-
+bearing HTTP endpoint** until an approved synchronization transport exists.
+
+The implementation separates three jobs:
+- FreeRADIUS validates the exact source NAS and signed requests on WireGuard UDP
+  1812; native PAP/CHAP/MS-CHAP performs credential authentication.
+- A local encrypted policy provides an authorized account by tenant + exact
+  router + username, expiry, profile and rate. Each new authentication uses
+  the current local policy without a Render request. It fails closed when
+  expired, suspended, ambiguous, malformed, or missing. The two-hour lab
+  lease cannot be extended by a deny/restore operation.
+- The separate existing UDP 1813 accounting receiver accepts usage and retains
+  it in the durable spool when Render cannot accept updates. No auth request
+  is blocked merely because the accounting worker or Render is unavailable.
+
+The credentials needed for CHAP are recoverable only in the dedicated
+authorization process. The cache is AES-256-GCM encrypted using a locally
+generated key, with root/freerad-only filesystem access. The key and encrypted
+state must be protected together; do not expose debug logs, copy them to chat,
+or commit them to Git. No new externally published port.
+
+## Install only with explicit VPS approval and green CI
+
+The installer reads the existing accounting receiver's NAS registration,
+checks that wg-easy and both accounting services are healthy, UDP 1812 is
+empty and UDP 1813 stays bound, requires adequate available RAM, builds one
+dedicated auth container and generates precisely one expiring lab identity.
+It mounts the original receiver configuration read-only rather than copying
+or replacing shared secrets. Run from the pinned reviewed Git revision:
+
+    bash -n scripts/radius-accounting/install-production-auth-lab.sh
+    sudo bash scripts/radius-accounting/install-production-auth-lab.sh <exact-tenant-id> <exact-router-id>
+
+A failed startup stops/removes only the new auth project; encrypted state
+remains for inspection. Do not rerun blindly. The original wg-easy service
+and accounting containers are never restarted by this installer.
+
+Retrieve lab credentials privately only when ready to configure the Tenda:
+
+    docker run --rm --network none -v /opt/swiftbridge-production-radius/state:/config/auth-state:ro swiftbridge-production-radius-auth:controlled show-lab /config/auth-state
+
+Do not paste that output into chat. The Tenda WAN uses this distinct new
+username/password and the existing isolated billing-lab-tenda-profile (2M/2M).
+Keep the existing local Tenda credentials unchanged. No real customer
+should be moved before live validation and owner approval.
+
+## Acceptance sequence
+
+1. Confirm the service listens on private 10.8.0.1:1812, original accounting
+   10.8.0.1:1813 persists, no published port, healthy legacy and managed hubs.
+2. Connect only the Tenda using the new lab account. Check the RADIUS flag
+   in /ppp active and the exact profile/2M/2M policy. Confirm normal internet.
+3. Generate modest traffic, wait at least one 5-minute interim interval, then
+   reconnect. Confirm accounting receiver and worker delivered Start, Interim
+   and Stop updates for the expected router and account. Check dashboard
+   recorded usage (the portal may require a real assignment; do not fabricate
+   a payment or claim complete 24-hour coverage).
+4. Test the local authorization negative/positive transition without a fake
+   invoice and without restarting FreeRADIUS:
+
+       docker run --rm --network none -v /opt/swiftbridge-production-radius/state:/config/auth-state swiftbridge-production-radius-auth:controlled disable-lab /config/auth-state
+       # Reconnect the Tenda only; authentication must be refused.
+       docker run --rm --network none -v /opt/swiftbridge-production-radius/state:/config/auth-state swiftbridge-production-radius-auth:controlled enable-lab /config/auth-state
+       # Reconnect the Tenda again; it should be accepted while its lease is valid.
+
+   This validates authorization on **fresh logins**, not immediate live
+   session termination. A separate authenticated CoA/disconnect adapter and
+   actual full-settlement synchronization are required for live billing.
+5. The lab lease expires at two hours even if an owner forgets to clean up.
+   Reconnect the Tenda using its prior authorized local credentials or leave
+   it offline if the prior account was suspended. Do not restore an unpaid
+   or intentionally suspended account. Do not create new test workspaces.
+
+## Recovery/fallback for eventual real subscribers
+
+RouterOS consults the local PPP database before RADIUS. Do not leave a
+matching enabled local account with the same name as a RADIUS account; this
+short-circuits central authorization and may bypass accounting.
+https://help.mikrotik.com/docs/spaces/ROS/pages/328097/RADIUS
+
+For each individually approved paid subscriber, before migrating:
+- Take a protected RouterOS config backup and record the exact PPP secret
+  object ID, original username, profile, IP/address pool, caller ID, and
+  prior enabled/disabled state. Preserve credentials locally, never export
+  passwords to a chat or log. Use an unambiguous reserved backup name,
+  disabled, and verify original username no longer exists before expecting
+  RADIUS. A disabled matching name is not assumed to fall through.
+- Activate the original username and currently valid credential in the
+  approved RADIUS policy first. Verify the correct current paid period
+  and speed plan. Only then switch that subscriber at an agreed quiet time.
+- If RADIUS authentication works but accounting is temporarily unavailable,
+  leave authentication in place; the separate spool can retry events
+  received by the VPS. Router-to-VPS packet loss can cause gaps; do not
+  invent usage or enforce FUP on missing data.
+- If the entire authorization server/hub becomes unavailable, existing
+  connected sessions may continue until they reconnect or their session
+  timer expires. Do not promise uninterrupted reconnects with one VPS.
+  The operator may restore the exact original local account **only for a
+  confirmed currently paid subscriber**, with the original username,
+  credentials, profile, addressing, and caller ID. Mark fallback usage as
+  unrecorded and restore centralized authentication only after verified
+  recovery. Never batch-enable expired or manually suspended subscribers.
+- Mass-migration and unattended fail-open are not authorized. A redundant
+  RADIUS node with independently verified leases and failover behavior is
+  the longer-term production solution.
+
+## Remaining release gates before paying customers
+
+The internal managedRadiusPaidPolicy compiler scopes by exact approved NAS,
+tenant, router and RADIUS assignment; requires a fully settled invoice,
+active customer, allowed manual/billing state, encrypted password and
+valid plan; rejects duplicate usernames and blocked/throttled policies.
+Its credentials must never be sent through the old legacy tenant-only
+rlm_rest endpoint. Before enabling billing mode, implement and verify:
+- approved platform-owned NAS authorization bindings and one dedicated,
+  least-privilege policy sync credential; encrypted, atomic snapshots,
+  monotonic revision/freshness, secure event-driven refresh/ack for
+  payment, suspension, renewal, and credential changes;
+- paid entitlement sync, bounded stale-policy outage behavior and authenticated
+  CoA/disconnect or reconnection; exact router and subscriber ownership
+  evidence and confirmed application before marking service active;
+- tenant enrollment and accounting on the new isolated managed WireGuard
+  network. The existing managed firewall permits RouterOS API traffic only;
+  separately approve private UDP 1812/1813 for exact enrolled NAS peers.
+  Never widen peer-to-peer access or expose RADIUS on the public VPS;
+- correct FUP overlay and acknowledgment, authenticated interim accounting
+  across reconnects, and measured coverage; preserve the current local PPPoE
+  services and test one opted-in subscriber before any batch.
+
+During the lab, the existing live KT-SwiftBridge router retains original
+local credentials. This candidate deliberately cannot run billing mode:
+setting a binding to billing will refuse startup, rather than silently
+accept stale or unapproved production accounts.

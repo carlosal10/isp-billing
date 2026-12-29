@@ -1,0 +1,22 @@
+services:
+  auth:
+    image: swiftbridge-production-radius-auth:controlled
+    build:
+      context: .
+      dockerfile: Dockerfile.production-auth
+    command: ["serve","/config/receiver.json"]
+    network_mode: "container:wg-easy"
+    init: true
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    volumes:
+      - ${SWIFTBRIDGE_RECEIVER_CONFIG:?Absolute existing receiver.json path}:/config/receiver.json:ro
+      - ${SWIFTBRIDGE_AUTH_STATE:?Dedicated authorization state path}:/config/auth-state:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
