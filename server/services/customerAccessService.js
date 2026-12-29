@@ -1,6 +1,5 @@
 'use strict';
 
-const Payment = require('../models/Payment');
 const Customer = require('../models/customers');
 const Plan = require('../models/plan');
 const {
@@ -10,7 +9,7 @@ const {
   enablePppoeSecret,
   disablePppoeSecret,
 } = require('../utils/mikrotikBandwidthManager');
-const { resolvePlanDurationDays } = require('./paymentEntitlementService');
+const { settledInvoiceEntitlements } = require('./settledInvoiceEntitlementService');
 
 async function resolvePlan(customer) {
   if (!customer?.plan) return null;
@@ -101,33 +100,9 @@ async function recomputeCustomerBillingEntitlement({ tenantId, customerId }) {
     if (!customer) return null;
     if (customer.status === 'archived') return customer;
 
-    const payments = await Payment.find({
-      tenantId,
-      customer: customerId,
-      isDeleted: { $ne: true },
-      status: { $in: ['Success', 'Validated'] },
-      isFinanciallyApplied: true,
-    })
-      .populate('plan', 'duration durationDays')
-      .lean();
-
-    let maxExpiry = null;
+    const entitlements = await settledInvoiceEntitlements({ tenantId, customerId });
+    const maxExpiry = entitlements.length ? +entitlements[0].expiryDate : null;
     const now = Date.now();
-
-    for (const payment of payments) {
-      const durationDays = resolvePlanDurationDays(payment?.plan);
-      if (!Number.isFinite(durationDays) || durationDays <= 0) continue;
-
-      const baseStart = payment.validatedAt || payment.createdAt;
-      const computedExpiry = payment.expiryDate
-        ? new Date(payment.expiryDate).getTime()
-        : baseStart
-        ? new Date(baseStart).getTime() + durationDays * 86400000
-        : null;
-
-      if (!computedExpiry) continue;
-      if (maxExpiry == null || computedExpiry > maxExpiry) maxExpiry = computedExpiry;
-    }
 
     if (maxExpiry && maxExpiry > now) {
       customer.status = 'active';

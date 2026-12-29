@@ -236,7 +236,13 @@ test('controlled HTTP link suspends an unpaid PPPoE account and real settlement 
     assert.equal(fake.tables['/ppp/secret'][0].disabled, 'yes');
     assert.deepEqual(fake.tables['/ppp/active'].map(x => x.name), ['other-subscriber']);
     assert.equal(fake.tables['/ppp/secret'][1].disabled, 'no');
-    await manualValidatePayment({ tenantId: tenant, payload: { customerId: c._id, amount: 100, transactionId: String(oid()), method: 'manual' } });
+    await manualValidatePayment({ tenantId: tenant, payload: { customerId: c._id, amount: 40, transactionId: String(oid()), method: 'manual' } });
+    assert.equal((await Customer.findById(c._id)).status, 'inactive');
+    const partial = await A.findById(id);
+    assert.equal(partial.billingState, 'blocked');
+    await reconcile(partial);
+    assert.equal(fake.tables['/ppp/secret'][0].disabled, 'yes');
+    await manualValidatePayment({ tenantId: tenant, payload: { customerId: c._id, amount: 60, transactionId: String(oid()), method: 'manual' } });
     const current = await A.findById(id);
     assert.equal(current.billingState, 'allowed');
     assert.equal((await reconcile(current)).observedState, 'present');

@@ -591,7 +591,8 @@ async function issueInvoiceForPlan({
     lineItems,
     metadata,
   });
-  await applyAvailableCredits({ tenantId, customerId: customer._id });
+  const credits = await applyAvailableCredits({ tenantId, customerId: customer._id });
+  if (credits.appliedTotal > 0) await syncCustomerAccessFromPayments({ tenantId, customerId: customer._id });
   return Invoice.findById(invoice._id)
     .populate('customer', 'name accountNumber email phone')
     .populate('plan', 'name price duration');
@@ -1021,7 +1022,8 @@ async function createProrationAdjustmentForPlanChange({
       },
     ],
   });
-  await applyAvailableCredits({ tenantId, customerId: customer._id });
+  const credits = await applyAvailableCredits({ tenantId, customerId: customer._id });
+  if (credits.appliedTotal > 0) await syncCustomerAccessFromPayments({ tenantId, customerId: customer._id });
   return creditNote;
 }
 
@@ -1264,7 +1266,12 @@ async function processCollections(now = new Date()) {
 }
 
 module.exports = {
-  applyAvailableCredits: transactional(applyAvailableCredits),
+  applyAvailableCredits: transactional(async (args) => {
+    const result = await applyAvailableCredits(args);
+    if (result.appliedTotal > 0) await syncCustomerAccessFromPayments(args);
+    return result;
+  }),
+  refreshCustomerEntitlement: transactional(syncCustomerAccessFromPayments),
   createProrationAdjustmentForPlanChange: transactional(createProrationAdjustmentForPlanChange),
   ensureCollectableInvoiceForPaymentStart: transactional(ensureCollectableInvoiceForPaymentStart),
   ensureInvoiceGenerated: transactional(ensureInvoiceGenerated),

@@ -255,3 +255,74 @@ test('cash invoice settlement updates billing immediately while router access st
   assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
   assert.equal((await Outbox.findById(pending._id)).status, 'pending');
 });
+
+test('partial payments reduce the invoice but do not activate; full settlement and reversal update entitlement', async () => {
+  const f = await fixture();
+  const Outbox = require('../models/AccessOutbox');
+  const write = require('../services/paymentWriteService');
+  const provisionalExpiry = new Date(Date.now() + 180 * 86400000);
+  const first = await pay(f, 1000, { expiryDate: provisionalExpiry });
+  let customer = await Customer.findById(f.customer._id);
+  assert.equal(first.isFinanciallyApplied, true);
+  assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 1500);
+  assert.equal(customer.status, 'inactive');
+  assert.equal(customer.expiryDate, undefined);
+  await assert.rejects(write.adjustPayment({ tenantId: f.tenantId, payload: { customerId: f.customer._id, extendDays: 30 } }), /paid subscription/);
+  const second = await pay(f, 1500);
+  customer = await Customer.findById(f.customer._id);
+  assert.equal(customer.status, 'active');
+  assert.ok(customer.expiryDate > new Date());
+  assert.ok(customer.expiryDate < provisionalExpiry, 'A provisional expiry from an installment cannot grant extra days');
+  const expiry = +customer.expiryDate;
+  await finance.syncPaymentFinancials({ paymentId: second._id });
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, expiry);
+  await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: first._id, nextStatus: 'Reversed' });
+  assert.equal((await Invoice.findById(f.invoice._id)).balanceDue, 1000);
+  assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
+  assert.equal((await Outbox.findOne({ tenantId: f.tenantId, customerId: f.customer._id })).status, 'pending');
+});
+
+test('partial renewal preserves the previous paid-through date; final installment grants the exact billed period', async () => {
+  const f = await fixture();
+  const firstEnd = new Date(Date.now() + 7 * 86400000);
+  const secondEnd = new Date(+firstEnd + 30 * 86400000);
+  await Invoice.updateOne({ _id: f.invoice._id }, { $set: { servicePeriodEnd: firstEnd } });
+  await pay(f, 2500);
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +firstEnd);
+  const renewal = await finance.issueInvoiceForPlan({ tenantId: f.tenantId, customerId: f.customer._id, planId: f.plan._id,
+    servicePeriodStart: firstEnd, servicePeriodEnd: secondEnd, billingReason: 'renewal' });
+  const first = await pay({ ...f, invoice: renewal }, 500, { expiryDate: new Date(+secondEnd + 30 * 86400000) });
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +firstEnd);
+  const final = await pay({ ...f, invoice: renewal }, 2000);
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +secondEnd);
+  await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: final._id, nextStatus: 'Refunded' });
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +firstEnd);
+  assert.equal((await Payment.findById(first._id)).isFinanciallyApplied, true);
+});
+
+test('overpayment does not extend access until credit actually covers a later invoice', async () => {
+  const f = await fixture();
+  const firstEnd = new Date(Date.now() + 7 * 86400000);
+  const secondEnd = new Date(+firstEnd + 30 * 86400000);
+  await Invoice.updateOne({ _id: f.invoice._id }, { $set: { servicePeriodEnd: firstEnd } });
+  const payment = await pay(f, 5000, { expiryDate: new Date(+secondEnd + 30 * 86400000) });
+  assert.equal(payment.unappliedAmount, 2500);
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +firstEnd);
+  const renewal = await finance.issueInvoiceForPlan({ tenantId: f.tenantId, customerId: f.customer._id, planId: f.plan._id,
+    servicePeriodStart: firstEnd, servicePeriodEnd: secondEnd, billingReason: 'renewal' });
+  assert.equal(renewal.balanceDue, 0);
+  assert.equal(renewal.amountCredited, 2500);
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +secondEnd);
+  await finance.reversePaymentStatus({ tenantId: f.tenantId, paymentId: payment._id, nextStatus: 'Refunded' });
+  assert.equal((await Customer.findById(f.customer._id)).status, 'inactive');
+});
+
+test('audited expiry adjustment can extend a fully paid period but not an unpaid one', async () => {
+  const f = await fixture();
+  const write = require('../services/paymentWriteService');
+  const initial = new Date(Date.now() + 7 * 86400000);
+  await Invoice.updateOne({ _id: f.invoice._id }, { $set: { servicePeriodEnd: initial } });
+  await pay(f, 2500);
+  await write.adjustPayment({ tenantId: f.tenantId, payload: { customerId: f.customer._id, extendDays: 1, notes: 'Compensation test' } });
+  assert.equal(+(await Customer.findById(f.customer._id)).expiryDate, +initial + 86400000);
+});

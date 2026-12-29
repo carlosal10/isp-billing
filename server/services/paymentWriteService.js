@@ -7,9 +7,9 @@ const {
   resolveEntitlementAnchor,
 } = require("./paymentEntitlementService");
 const { enqueueAccessSync: syncCustomerAccessFromPayments } = require("./accessOutboxService");
-const syncCustomerNetworkState = ({ customer }) => syncCustomerAccessFromPayments({ tenantId: customer.tenantId, customerId: customer._id });
 const { transactional } = require("./financialTransaction");
-const { syncPaymentFinancials } = require("./billingFinanceService");
+const { syncPaymentFinancials, refreshCustomerEntitlement } = require("./billingFinanceService");
+const { settledInvoiceEntitlements } = require("./settledInvoiceEntitlementService");
 
 function serviceError(statusCode, message, extras = {}) {
   const err = new Error(message);
@@ -86,6 +86,12 @@ async function manualValidatePayment({ tenantId, payload }) {
     if (!computedExpiry) {
       throw serviceError(400, "Could not compute expiry date", { debugId });
     }
+    if (backdateTo || expiryDate || Number(extendDays)) {
+      payment.editedAt = new Date();
+      payment.editedBy = validatedBy || "Manual Entry";
+      payment.editLog = payment.editLog || [];
+      payment.editLog.push({ at: payment.editedAt, by: payment.editedBy, changes: { expiryDate: { from: payment.expiryDate || null, to: computedExpiry } } });
+    }
     payment.expiryDate = computedExpiry;
 
     try {
@@ -161,6 +167,10 @@ async function manualValidatePayment({ tenantId, payload }) {
     validatedAt,
     expiryDate: computedExpiry,
     ...(notes ? { notes } : {}),
+    ...((backdateTo || expiryDate || Number(extendDays)) ? {
+      editedAt: new Date(), editedBy: validatedBy || "Manual Entry",
+      editLog: [{ at: new Date(), by: validatedBy || "Manual Entry", changes: { expiryDate: { from: null, to: computedExpiry } } }],
+    } : {}),
   });
 
   try {
@@ -235,17 +245,26 @@ async function adjustPayment({ tenantId, payload }) {
     throw serviceError(400, "Invalid plan duration", { debugId });
   }
 
+  const entitlements = await settledInvoiceEntitlements({ tenantId, customerId: customer._id });
+  const entitlement = entitlements[0];
+  if (!entitlement?.paymentId || +entitlement.expiryDate <= Date.now()) {
+    throw serviceError(409, "A currently paid subscription is required for an expiry adjustment. Settle the invoice first.", { debugId });
+  }
+  const payment = await Payment.findOne({ _id: entitlement.paymentId, tenantId, customer: customer._id, isFinanciallyApplied: true,
+    isDeleted: { $ne: true }, status: { $in: ["Success", "Validated"] } });
+  if (!payment) throw serviceError(409, "A settled invoice payment is required for this adjustment.", { debugId });
+
   let computedExpiry = null;
   if (backdateDate) {
     computedExpiry = computeExpiryDate({
       plan,
-      customerExpiryDate: customer.expiryDate || null,
+      customerExpiryDate: entitlement.expiryDate,
       referenceDate: new Date(),
       overrideAnchorDate: backdateDate,
     });
   } else {
     const anchor = resolveEntitlementAnchor({
-      customerExpiryDate: customer.expiryDate || null,
+      customerExpiryDate: entitlement.expiryDate,
       referenceDate: new Date(),
     });
     computedExpiry = new Date(anchor);
@@ -255,52 +274,20 @@ async function adjustPayment({ tenantId, payload }) {
     computedExpiry = new Date(computedExpiry.getTime() + Math.round(extendValue) * 86400000);
   }
 
-  const now = Date.now();
-  customer.expiryDate = computedExpiry;
-  customer.status = computedExpiry.getTime() > now ? "active" : "inactive";
-  await customer.save().catch((err) => {
-    console.warn(`[${debugId}] customer save failed:`, err?.message || err);
-  });
-
-  const payment = await Payment.findOne({
-    tenantId,
-    customer: customer._id,
-    isDeleted: { $ne: true },
-    status: { $in: ["Success", "Validated"] },
-  }).sort({ validatedAt: -1, createdAt: -1 });
-
-  if (payment) {
-    const before = payment.toObject();
-    payment.expiryDate = computedExpiry;
-    if (backdateDate) payment.validatedAt = backdateDate;
-    if (notesTrim) {
-      const existing = payment.notes ? `${payment.notes} | ` : "";
-      payment.notes = existing + notesTrim;
-    }
-    payment.editedAt = new Date();
-    payment.editedBy = validatedBy || "Adjustment";
-
-    const changes = diffAllowedFields(before, payment.toObject());
-    if (Object.keys(changes).length) {
-      payment.editLog = payment.editLog || [];
-      payment.editLog.push({ at: new Date(), by: payment.editedBy, changes });
-    }
-
-    try {
-      await payment.save();
-    } catch (saveErr) {
-      console.error(`[${debugId}] payment adjustment save failed:`, saveErr?.message || saveErr);
-    }
-  } else {
-    console.log("[payments:/adjust] no prior payment found", {
-      tenantId: String(tenantId),
-      customerId: String(customer._id),
-    });
-  }
-
-  await syncCustomerNetworkState({ customer, debugId }).catch((queueErr) => {
-    console.warn(`[${debugId}] customer access sync failed:`, queueErr?.message || queueErr);
-  });
+  const before = payment.toObject();
+  payment.expiryDate = computedExpiry;
+  if (backdateDate) payment.validatedAt = backdateDate;
+  if (notesTrim) payment.notes = [payment.notes, notesTrim].filter(Boolean).join(" | ");
+  payment.editedAt = new Date();
+  payment.editedBy = validatedBy || "Adjustment";
+  const changes = diffAllowedFields(before, payment.toObject());
+  // Record the operator's intended date even when this payment already
+  // carried the same provisional expiry as the settled invoice.
+  if (!changes.expiryDate) changes.expiryDate = { from: entitlement.expiryDate.toISOString(), to: computedExpiry.toISOString() };
+  payment.editLog = payment.editLog || [];
+  payment.editLog.push({ at: new Date(), by: payment.editedBy, changes });
+  await payment.save();
+  await refreshCustomerEntitlement({ tenantId, customerId: customer._id });
 
   console.log("[payments:/adjust] applied", {
     tenantId: String(tenantId),
@@ -401,6 +388,7 @@ async function updatePaymentRecord({ tenantId, paymentId, payload }) {
       actor: { id: editedBy || "Admin Panel" },
       reason: "Payment record updated",
     });
+    if (changes.expiryDate) await refreshCustomerEntitlement({ tenantId, customerId: payment.customer });
     await syncCustomerAccessFromPayments({
       tenantId,
       customerId: payment.customer,
