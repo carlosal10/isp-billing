@@ -30,7 +30,7 @@ docker logs "$name" 2>&1 | grep -q 'Ready to process requests' || { docker logs 
 request() {
   local user=$1 pw=$2 attribute=$3 service=$4 key=$5
   printf 'User-Name = "%s"\n%s = "%s"\nService-Type = %s\nFramed-Protocol = PPP\nMessage-Authenticator = 0x00\n' "$user" "$attribute" "$pw" "$service" |
-    docker exec -i "$name" radclient -x -r 1 -t 2 127.0.0.1:1812 auth "$key" 2>&1 || true
+    docker exec -i "$name" radclient -b -x -r 1 -t 3 127.0.0.1:1812 auth "$key" 2>&1 || true
 }
 for method in User-Password CHAP-Password; do
   result=$(request "$username" "$pass" "$method" Framed-User "$secret")
@@ -48,4 +48,4 @@ for scenario in wrong-password unknown-user wrong-service; do
 done
 wrong=$(request "$username" "$pass" User-Password Framed-User "$(printf '%064d' 0)")
 ! grep -q 'Received Access-Accept' <<<"$wrong"
-echo "Pilot PAP/CHAP accepted; incorrect password, username, service and shared secret denied."
+echo "Pilot PAP/CHAP signed responses verified; incorrect password, username, service and shared secret denied."

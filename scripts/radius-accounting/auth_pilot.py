@@ -91,6 +91,18 @@ def configuration(receiver,pilot):
    mschap
   }}
  }}
+ # RouterOS rejects unsigned auth replies. Ensure both Accept and Reject
+ # carry Message-Authenticator; FreeRADIUS computes the HMAC on the wire.
+ post-auth {{
+  update reply {{
+   Message-Authenticator := 0x00000000000000000000000000000000
+  }}
+  Post-Auth-Type REJECT {{
+   update reply {{
+    Message-Authenticator := 0x00000000000000000000000000000000
+   }}
+  }}
+ }}
 }}
 """
     return clients,accounts,site

@@ -19,6 +19,7 @@ class PilotTest(unittest.TestCase):
         self.assertIn("port = 1812",site)
         self.assertNotIn("1813",site)
         self.assertIn("Framed-Protocol != PPP",site)
+        self.assertEqual(site.count("Message-Authenticator :="),2)
     def test_reject_unknown_router_and_injection(self):
         for field,value in [("routerId","0"*24),("username","admin"),("password","short"),("profile",'x"\nDEFAULT Auth-Type := Accept')]:
             pilot=deepcopy(self.pilot);pilot[field]=value
