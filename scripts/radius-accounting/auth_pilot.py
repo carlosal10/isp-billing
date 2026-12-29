@@ -9,8 +9,9 @@ import sys
 from pathlib import Path
 from spool import receiver_config, read_json
 
-USER = re.compile(r"swiftbridge-pilot-[a-f0-9]{12}")
-PASSWORD = re.compile(r"[a-f0-9]{48}")
+USER = re.compile(r"(?:swiftbridge-pilot-[a-f0-9]{12}|sb-pilot-[a-f0-9]{4})")
+PASSWORD = re.compile(r"(?:[a-f0-9]{48}|[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16})")
+EASY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 PROFILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}")
 
 def validate(receiver, pilot):
@@ -36,8 +37,8 @@ def create(receiver_path, pilot_path):
     for row in receiver["routers"]:
         print("Router ID:",row["routerId"],"tunnel:",row["sourceIp"])
     pilot = {"routerId": input("Exact registered router ID: ").strip(),
-             "username": "swiftbridge-pilot-"+secrets.token_hex(6),
-             "password": secrets.token_hex(24),
+             "username": "sb-pilot-"+secrets.token_hex(2),
+             "password": "".join(secrets.choice(EASY_ALPHABET) for _ in range(16)),
              "profile": input("Existing test PPP profile: ").strip()}
     validate(receiver,pilot)
     fd = os.open(pilot_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)

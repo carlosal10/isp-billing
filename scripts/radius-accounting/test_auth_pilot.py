@@ -26,3 +26,7 @@ class PilotTest(unittest.TestCase):
     def test_reject_extra_config(self):
         pilot={**self.pilot,"allowAny":True}
         with self.assertRaises(ValueError):validate(self.receiver,pilot)
+    def test_shorter_random_credentials(self):
+        pilot={**self.pilot,"username":"sb-pilot-a123","password":"23456789ABCDEFGH"}
+        validate(self.receiver,pilot)
+        with self.assertRaises(ValueError):validate(self.receiver,{**pilot,"password":"OOOOOOOOOOOOOOOO"})

@@ -10,7 +10,7 @@ python3 - "$tmp" <<'PY'
 import json,secrets,sys,pathlib
 p=pathlib.Path(sys.argv[1])
 r={"bindHost":"127.0.0.1","routers":[{"routerId":"a"*24,"sourceIp":"127.0.0.1","radiusSecret":secrets.token_hex(32)}]}
-a={"routerId":"a"*24,"username":"swiftbridge-pilot-"+secrets.token_hex(6),"password":secrets.token_hex(24),"profile":"test-profile"}
+a={"routerId":"a"*24,"username":"sb-pilot-"+secrets.token_hex(2),"password":"".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(16)),"profile":"test-profile"}
 (p/"receiver.json").write_text(json.dumps(r))
 (p/"pilot-auth.json").write_text(json.dumps(a))
 PY
