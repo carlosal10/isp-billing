@@ -277,3 +277,70 @@ partial and fully paid synthetic invoices, reverses a payment and verifies
 the same identity's exact policy revision. No real billing record or router
 is used by either test. The real RouterOS disconnect check must still be
 verified physically before enabling the production flags.
+
+## Controlled legacy VPS pilot installer (stage and apply separately)
+
+These scripts are for the already accepted **10.8.0.1 / 10.8.0.2 legacy NAS**
+and the currently empty dedicated managed WireGuard hub only. They do not
+open any public port or migrate the live router into the 10.77 overlay.
+Managed-hub RADIUS UDP isolation for additional NASes remains a separate
+acceptance gate. Do not use the scripts if another managed peer is present.
+
+1. `prepare-billing-lifecycle.sh TENANT_ID ROUTER_ID` is stage-only. It
+   verifies the exact existing services, healthy WireGuard containers,
+   existing private RADIUS listener addresses, disabled/expired lab credential,
+   root-owned configs, named SQLite spool, Compose topology, RAM and disk.
+   It uses the SQLite online backup API and integrity check without deleting
+   or replacing the live queue. It copies original Compose metadata and relay
+   source into a **root-only VPS directory**, pins original image IDs with
+   local rollback tags and builds separate candidate images. It does not
+   stop, replace, start, enable, or reconfigure a live service. Keep the
+   private snapshot local; do not paste its contents into chat.
+2. `apply-billing-infrastructure.sh APPLY-STAGED-INFRASTRUCTURE` is a separate
+   operator decision. It refuses if the live service identity or staged image
+   changed. It recreates only the exact existing accounting receiver/worker,
+   retaining the named spool, bind mounts and memory limits, then installs the
+   separate domain-specific RADIUS wake marker on the already accepted managed
+   relay. The old lab authentication listener, both WireGuard hubs, router
+   settings, Caddy, SSH and enrollment/observer services remain unchanged.
+   It checks that a signed local wake works and forged/replayed tickets fail.
+   On failure it restores prior accounting images and relay source and uses the
+   **current** spool volume. Never restore the older SQLite copy automatically:
+   newer accounting packets may have arrived since the snapshot.
+3. Deploy the gated application candidate only after its separate release
+   approval. Keep the migration/authorization flags disabled until the owner
+   authorizes the exact controlled pilot. Do not create a fictitious payment.
+   Prepare the exact existing offline lab assignment or separately approved
+   paid subscriber through the platform owner interface, preserving the
+   original disabled, renamed local recovery secret. Stage one exact
+   gateway binding and transfer its one-time private gateway credential
+   file to the VPS; do not send credentials in chat.
+4. `init-billing-gateway-state.sh /root/private-credential.json` accepts a
+   root-owned mode-600 file, validates the exact tenant/router/NAS, creates
+   a separate local encryption key and private per-binding manifest, and
+   probes the disabled binding. It does not switch the existing auth listener.
+   If the probe fails, resolve configuration/API readiness and use
+   `probe-billing-gateway.sh` to repeat; do not overwrite the private state.
+5. `switch-controlled-billing-auth.sh SWITCH-CONTROLLED-AUTH` is a separate
+   approval. It stops but does not delete the old lab auth container, then
+   starts the controlled auth listener (with empty cache, deny-by-default) and
+   the private agent. It verifies the listener and checks the old accounting
+   listener remains running. It does not enable any platform binding or change
+   any PPPoE secret. A failed switch restores the original lab auth container.
+   If the switch succeeds but no policy has ever been imported,
+   `rollback-controlled-auth.sh PRE-ACTIVATION-ROLLBACK` is available.
+   It refuses after any billing snapshot is imported; live recovery requires
+   a separately approved per-subscriber rollback, not an automatic fail-open.
+6. Only after the switch is verified, approve the exact staged binding in the
+   Platform Console and verify the signed policy receipt and read-only
+   RouterOS observation. The application must never report a paid customer's
+   router-confirmed status unless the actual router confirms it. Confirm the
+   private RouterOS disconnect receiver port and source-only firewall before
+   any real subscriber access mutation; the gateway candidate defaults to
+   private UDP 1700, never a public listener.
+
+CI exercises the isolated billing and RADIUS lifecycle, preflight fixture
+checks and shell syntax. Actual Docker Compose paths, resource usage,
+accounting continuity and rollback must still be verified on the VPS during
+an approved staged rollout. No installer may be applied merely because the
+source branch passed CI.

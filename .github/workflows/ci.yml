@@ -144,3 +144,7 @@ jobs:
 
       - name: Real offline billing authorization lifecycle
         run: bash scripts/radius-accounting/billing-auth-smoke.sh
+
+      - name: Validate guarded lifecycle installer scripts
+        run: |
+          for script in scripts/radius-accounting/{prepare-billing-lifecycle,apply-billing-infrastructure,rollback-billing-infrastructure,init-billing-gateway-state,probe-billing-gateway,switch-controlled-billing-auth,rollback-controlled-auth}.sh; do bash -n "$script"; done
