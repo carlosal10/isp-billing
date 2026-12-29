@@ -3,3 +3,4 @@ forwarder.json
 *.sqlite3*
 __pycache__/
 *.tmp
+pilot-auth.json

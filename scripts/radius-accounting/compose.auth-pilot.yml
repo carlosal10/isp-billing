@@ -1,0 +1,12 @@
+services:
+  auth:
+    build: .
+    entrypoint: ["/usr/bin/python3","/app/auth_pilot.py","serve","/config/receiver.json","/config/pilot-auth.json"]
+    network_mode: "container:wg-easy"
+    init: true
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    volumes:
+      - ${SWIFTBRIDGE_RECEIVER_CONFIG:?Absolute path to existing receiver.json}:/config/receiver.json:ro
+      - ./pilot-auth.json:/config/pilot-auth.json:ro

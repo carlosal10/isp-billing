@@ -129,3 +129,6 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/radius-accounting -p "test_*.py"
       - name: Real FreeRADIUS authenticated accounting packet smoke test
         run: bash scripts/radius-accounting/smoke.sh
+
+      - name: Isolated RADIUS-only authentication canary
+        run: bash scripts/radius-accounting/auth-pilot-smoke.sh
