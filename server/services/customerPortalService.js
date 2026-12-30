@@ -13,6 +13,7 @@ const {configuredMpesaCallback}=require('./paymentProviderIsolation');
 const { createSupportTicket } = require('./supportOperationsService');
 const { initiateSTKPush } = require('../utils/mpesa');
 const { normalizeMsisdn } = require('../utils/stkPush');
+const { portalIdentityAvailable, portalSessionVersion, portalVersionFilter } = require('./customerPortalIdentity');
 
 function serviceError(statusCode, message) {
   const error = new Error(message);
@@ -124,7 +125,7 @@ async function getPortalCustomer(tenantId, customerId) {
   const customer = await Customer.findOne({ _id: customerId, tenantId })
     .populate('plan', 'name price duration speed')
     .lean();
-  if (!customer || customer.portalProfile?.isEnabled === false) {
+  if (!portalIdentityAvailable(customer)) {
     throw serviceError(404, 'Customer portal profile not found');
   }
   return customer;
@@ -132,9 +133,9 @@ async function getPortalCustomer(tenantId, customerId) {
 
 async function assertPortalAccess(tenantId, customerId) {
   const customer = await Customer.findOne({ _id: customerId, tenantId })
-    .select('_id portalProfile.isEnabled')
+    .select('_id portalProfile.isEnabled status privacyProfile.isAnonymized')
     .lean();
-  if (!customer || customer.portalProfile?.isEnabled === false) {
+  if (!portalIdentityAvailable(customer)) {
     throw serviceError(404, 'Customer portal profile not found');
   }
   return customer;
@@ -398,24 +399,26 @@ async function initiatePortalMpesaPayment(tenantId, customerId, payload = {}) {
 
 }
 
-async function updatePortalPin(tenantId, customerId, payload = {}) {
+async function updatePortalPin(tenantId, customerId, payload = {}, verifiedVersion) {
   const customer = await Customer.findOne({ _id: customerId, tenantId });
-  if (!customer || customer.portalProfile?.isEnabled === false) {
+  if (!portalIdentityAvailable(customer)) {
     throw serviceError(404, 'Customer portal profile not found');
   }
 
   const nextPin = validatePortalPin(payload.newPin);
   const existingHash = customer.portalProfile?.pinHash || null;
-  if (existingHash) {
-    const ok = await bcrypt.compare(String(payload.currentPin || ''), existingHash);
-    if (!ok) throw serviceError(403, 'Current PIN is incorrect');
+  const version = portalSessionVersion(customer);
+  if (!existingHash || version === null || version !== verifiedVersion) {
+    throw serviceError(409, 'Portal access changed. Sign in and try again.');
   }
-
-  customer.set('portalProfile.isEnabled', customer.portalProfile?.isEnabled !== false);
-  customer.set('portalProfile.pinHash', await bcrypt.hash(nextPin, 12));
-  customer.set('portalProfile.sessionVersion', Number(customer.portalProfile?.sessionVersion || 0) + 1);
-  customer.set('portalProfile.lastSeenAt', new Date());
-  await customer.save();
+  const ok = await bcrypt.compare(String(payload.currentPin || ''), existingHash);
+  if (!ok) throw serviceError(403, 'Current PIN is incorrect');
+  const updated = await Customer.updateOne({ _id: customerId, tenantId, ...portalVersionFilter(version),
+    status: { $ne: 'anonymized' }, 'portalProfile.isEnabled': { $ne: false },
+    'privacyProfile.isAnonymized': { $ne: true }, 'portalProfile.pinHash': existingHash },
+    { $set: { 'portalProfile.pinHash': await bcrypt.hash(nextPin, 12), 'portalProfile.lastSeenAt': new Date() },
+      $inc: { 'portalProfile.sessionVersion': 1 } });
+  if (!updated.modifiedCount) throw serviceError(409, 'Portal access changed. Sign in and try again.');
 
   return {
     ok: true,

@@ -9,12 +9,15 @@ export function DashboardHeader({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen,setSearchOpen]=useState(false);
+  const [searchFailed,setSearchFailed]=useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
 
   useEffect(() => {
     const q = searchQuery.trim();
     setActiveIndex(-1);
+    setSearchResults([]);
+    setSearchFailed(false);
     if (q.length < 2) {
       setSearchResults([]);
       return undefined;
@@ -32,6 +35,7 @@ export function DashboardHeader({
       } catch (e) {
         if (!cancelled && e.name !== "CanceledError" && e.name !== "AbortError") {
           setSearchResults([]);
+          setSearchFailed(true);
         }
       }
     }, 280);
@@ -98,13 +102,16 @@ export function DashboardHeader({
           aria-label="Search customers"
           placeholder="Search by customer, account, phone, email, or address"
           value={searchQuery}
+          maxLength={100}
           onChange={(e) => {
+            setSearchResults([]);
             setSearchQuery(e.target.value);
             setSearchOpen(true);
           }}
           onFocus={() => setSearchOpen(true)}
           onKeyDown={onSearchKey}
         />
+        {searchFailed&&<span role="status">Customer search unavailable.</span>}
         <button className="btn" onClick={onBrowseCustomers}>
           Browse customers
         </button>

@@ -166,6 +166,8 @@ PaymentSchema.index({ tenantId: 1, createdAt: -1 });
 
 // Customer history per tenant
 PaymentSchema.index({ tenantId: 1, customer: 1, createdAt: -1 });
+PaymentSchema.index({ tenantId: 1, customer: 1, financialAppliedAt: -1 });
+PaymentSchema.index({ tenantId: 1, currency: 1, financialAppliedAt: 1 });
 PaymentSchema.index({ tenantId: 1, invoice: 1, createdAt: -1 });
 
 // Fast filter by status/method per tenant

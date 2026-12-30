@@ -163,19 +163,20 @@ export function enrichOnlineSessions({
   customerByStaticIp = new Map(),
 }) {
   const mapSession = (s, source) => {
+    const hasExactLookup=Object.hasOwn(s,"_dashboardCustomer");
     const username = s.username || s.name || s.user || s.account || s.login || "";
     const acct = String(username || "").trim();
     const accountCandidates = [
       ...accountKeys(username),
       ...accountKeys(s.accountNumber),
     ];
-    let c = null;
-    for (const key of accountCandidates) {
+    let c=hasExactLookup?s._dashboardCustomer:null;
+    for(const key of hasExactLookup?[]:accountCandidates) {
       if (!key) continue;
       c = customerByAccount.get(key);
       if (c) break;
     }
-    if (!c) {
+    if (!c&&!hasExactLookup) {
       const ipRaw = s.address || s.ip || s.ipAddress || "";
       const ipKey = String(ipRaw || "").trim();
       if (ipKey) {
@@ -204,7 +205,8 @@ export function enrichOnlineSessions({
       c?.accountNumber || accountCandidates.find(Boolean) || acct || "-";
 
     return {
-      accountNumber: accountNumberOut,
+      accountNumber:accountNumberOut,
+      actionAccount:hasExactLookup?(typeof username==="string"&&username.length<=128&&!/[\u0000-\u001f\u007f]/.test(username)?username:""):accountNumberOut,
       name: c?.name || s.fullName || "-",
       phone: c?.phone || "-",
       ip: s.address || s.ip || s.ipAddress || "-",

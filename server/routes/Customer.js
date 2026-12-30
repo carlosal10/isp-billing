@@ -153,8 +153,8 @@ async function updatePortalAccessHandler(req, res) {
     });
     res.json({ message: "Customer portal access updated", access });
   } catch (err) {
-    console.error("customer portal access update failed:", err);
-    return res.status(err?.statusCode || 500).json({ message: err?.message || "Failed to update portal access" });
+    console.error("customer portal access update failed:", err?.name || "Error");
+    return res.status(err?.statusCode || 500).json({ message: err?.statusCode ? err.message : "Failed to update portal access" });
   }
 }
 

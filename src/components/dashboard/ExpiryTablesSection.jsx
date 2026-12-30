@@ -1,11 +1,22 @@
 import React from "react";
 import { DUE_WINDOW_DAYS, formatDate } from "./dashboardUtils";
 
-export function ExpiryTablesSection({ dueSoon, expired }) {
+function PageControls({data,kind,onPage,loading}) {
+  if(!data)return null;
+  return <nav aria-label={kind==="due"?"Due account pages":"Expired account pages"} className="billing-overview-pagination">
+    <button type="button" disabled={loading||data.page<=1} onClick={()=>onPage(kind,data.page-1)}>Previous</button>
+    <small>Page {data.page} of {data.pages} · {data.total} accounts{data.moreBeyondPageLimit?" (preview page limit reached)":""}</small>
+    <button type="button" disabled={loading||data.page>=data.pages} onClick={()=>onPage(kind,data.page+1)}>Next</button>
+  </nav>;
+}
+export function ExpiryTablesSection({dueSoon,expired,loading,onPage,asOf}) {
+  const dueRows=dueSoon?.rows||[],expiredRows=expired?.rows||[];
+  const unavailable=loading?"Loading verified billing dates…":"Billing dates unavailable.";
   return (
     <>
       <section className="due-soon-section">
         <h2>Due to Expire (next {DUE_WINDOW_DAYS} days)</h2>
+        {asOf&&<p>Recorded billing expiry dates checked {formatDate(asOf)}. Last paid dates reflect financially applied payments.</p>}
         <div className="table-wrapper">
           <table>
             <thead>
@@ -20,7 +31,7 @@ export function ExpiryTablesSection({ dueSoon, expired }) {
               </tr>
             </thead>
             <tbody>
-              {dueSoon.map((u, i) => (
+              {dueRows.map((u, i) => (
                 <tr key={`${u.accountNumber}-due-${i}`}>
                   <td>{u.accountNumber}</td>
                   <td>{u.name}</td>
@@ -31,16 +42,17 @@ export function ExpiryTablesSection({ dueSoon, expired }) {
                   <td className="num">{u.daysLeft}</td>
                 </tr>
               ))}
-              {dueSoon.length === 0 && (
+              {dueRows.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center" }}>
-                    No accounts due soon.
+                    {dueSoon?dueSoon.total?"This page has changed. Refresh the overview.":"No accounts due soon.":unavailable}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        <PageControls data={dueSoon} kind="due" loading={loading} onPage={onPage}/>
       </section>
 
       <section className="expired-section">
@@ -60,7 +72,7 @@ export function ExpiryTablesSection({ dueSoon, expired }) {
               </tr>
             </thead>
             <tbody>
-              {expired.map((u, i) => (
+              {expiredRows.map((u, i) => (
                 <tr key={`${u.accountNumber}-exp-${i}`}>
                   <td>{u.accountNumber}</td>
                   <td>{u.name}</td>
@@ -72,16 +84,17 @@ export function ExpiryTablesSection({ dueSoon, expired }) {
                   <td className="num">{u.daysAgo}</td>
                 </tr>
               ))}
-              {expired.length === 0 && (
+              {expiredRows.length === 0 && (
                 <tr>
                   <td colSpan={8} style={{ textAlign: "center" }}>
-                    No expired accounts.
+                    {expired?expired.total?"This page has changed. Refresh the overview.":"No expired accounts.":unavailable}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        <PageControls data={expired} kind="expired" loading={loading} onPage={onPage}/>
       </section>
     </>
   );
