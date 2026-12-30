@@ -156,3 +156,115 @@ CI result proves only this synthetic packet path, not physical acceptance.
   to legacy 10.8 listener, credentials, peers or customers.
 
 No code here applies firewall rules or creates a managed RADIUS listener.
+
+## Offline trusted-inventory compiler candidate
+
+The published network foundation commit
+`57d65849fc1cf5468f80987074207a7823969397` passed its disposable
+GitHub-hosted WireGuard/nftables kernel job and the full four-job CI run
+[52774328396](https://github.com/carlosal10/isp-billing/actions/runs/52774328396).
+This removes uncertainty about the synthetic packet path on that exact
+revision. It does not verify physical NAS behavior or production readiness.
+
+The next candidate, `server/services/managedRadiusNetworkInventory.js`,
+is a **pure, unmounted, default-disabled** metadata compiler. It has no
+database import, query, mutation, API route, filesystem or network
+operations, runtime flag or configuration change; it cannot be used by a
+gateway daemon automatically. Its default call returns:
+
+```json
+{"version":1,"enabled":false,"peers":[],"bindings":[]}
+```
+
+Only explicit boolean `enabled: true` in a synthetic/offline invocation
+requests validation. Any invalid or stale evidence throws a sanitized
+error code instead of emitting a partial or wider allowlist. A future
+guarded runtime caller must converge on disabled RADIUS on such a failure
+rather than keep stale authorization indefinitely.
+
+### Required independently sourced evidence
+
+All metadata must be normalized into plain JSON (ObjectIds as exact
+lowercase 24-hex strings, null revocation dates). The helper's frozen
+`PROJECTIONS` list corresponds to real fields on
+`ManagedWireGuardRoute`, `MikrotikConnection`, `ManagedRadiusBinding`,
+and `RadiusServer`, plus the nonsecret static relay projection.
+The projection test checks these names against the actual Mongoose
+schemas; the compiler itself never loads them. Exclude all other fields,
+especially credentials, policy keys, subscriber lists and gateway tokens.
+
+- **Platform snapshot:** version 1, observation time in Unix seconds,
+  exact hub public key, `10.77.0.0/24` subnet and
+  `10.77.0.1` hub address. Supply the complete current active enrolled
+  route set (including API-only peers), matching Router metadata, active
+  nonrevoked/nonretiring managed RADIUS bindings and their exact private
+  registered RADIUS servers. Each route must be explicitly platform
+  approved, `origin: enrollment`, source IP and public key exact,
+  and router record must match the same tenant, host, API port and
+  WireGuard transport. Every RADIUS server must be explicitly associated
+  with the exact router and tenant and use only the private hub, UDP
+  1812/1813. Supply the complete nonsecret legacy/static route projection
+  `tenantId, routerId, tunnelHost` separately, even if empty. It cannot
+  overlap any managed source or selected router. Never place legacy or
+  externally configured routes in the managed enrolled list.
+- **Independent actual observation:** version 1, observation Unix seconds,
+  same hub public key, exact `sbwg-managed` interface and complete raw
+  output of read-only `wg show sbwg-managed allowed-ips`. Trustworthy
+  collection is future work. The existing `snapshot_peers.py` map
+  deliberately discards broad, IPv6 and ambiguous rows, so cannot be used
+  for this stronger completeness assertion. Every actual peer must match
+  exactly one current approved route and one canonical /32. Unknown,
+  missing, swapped or ambiguous peer ownership denies the whole manifest.
+  API-only peers remain in the complete peer inventory but get no UDP
+  RADIUS exceptions. The platform snapshot may be at most 30 seconds old;
+  actual observation may be at most 15 seconds old and differ from the
+  platform observation by at most 15 seconds. Future timestamps are
+  rejected.
+- **Per-NAS reviewed port evidence:** one nonsecret record per binding
+  with `bindingId, tenantId, routerId, radiusServerId, sourceIp,
+  peerPublicKey, disconnectPort, approvedBy, revision, desiredGeneration,
+  reviewedAt`. The explicit port must be 1700 **or** 3799; no default
+  or inference. The review must be no more than 300 seconds old and match
+  the exact binding revision and desired generation. No missing, duplicate,
+  stale, extra or cross-tenant review. This is an offline review record,
+  not a currently persisted platform model: a future independently approved
+  per-NAS port field/record must be separate from ordinary tenant input.
+  Ordinary policy revisions advance with billing/snapshot changes; this
+  strict one-snapshot review is not a durable authorization to reuse after
+  a change. Design a dedicated port-approval revision and explicit
+  verification/reconciliation before operating it continuously.
+
+A trusted collector must independently authenticate platform approvals,
+the complete route/binding projection, the public key and actual
+observation's source. The pure helper cannot certify who supplied inputs
+or prove they are complete in the database; it rejects mismatched evidence
+and missing approved paths but never grants additional authorization for
+an omitted binding. Do not expose the function to arbitrary tenant
+requests. It emits only the nonsecret Python renderer schema:
+`version, enabled, peers, bindings`. Platform approval identifiers,
+credentials, ordinary generations and review evidence are not exposed by
+that output.
+
+### Test and remaining acceptance gates
+
+```sh
+node --test server/tests/managedRadiusNetworkInventory.test.js
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/wg-relay -p 'test_managed_radius_network_policy.py' -v
+```
+
+The focused tests use synthetic two-tenant bindings and an API-only
+enrolled peer alongside an explicit legacy exclusion. They verify exact
+server/router scope, complete independent ownership, stale/future/skewed
+observations, revoked/retiring binding rejection, revision/generation
+fences, explicit non-default ports, strict secret-free projections, and
+run the actual Python renderer on the output. No DB, live router,
+VPS, credentials or firewall mutation is used.
+
+Remaining: obtain a separately approved trusted exporter/observation and
+per-NAS port authority; implement serialized guarded atomic policy
+reconciliation with enrollment/revocation and stale-state rollback;
+deploy separate private managed listeners/agents only after owner
+approval; then run physical FreeRADIUS/RouterOS multi-NAS acceptance
+with real verified entitlement and observed disconnect/restore.
+Do not activate, deploy, or open live RADIUS ports merely because this
+pure compiler and isolated kernel path pass.
