@@ -148,3 +148,29 @@ jobs:
       - name: Validate guarded lifecycle installer scripts
         run: |
           for script in scripts/radius-accounting/{prepare-billing-lifecycle,apply-billing-infrastructure,rollback-billing-infrastructure,init-billing-gateway-state,probe-billing-gateway,switch-controlled-billing-auth,rollback-controlled-auth}.sh; do bash -n "$script"; done
+
+  managed_radius_kernel_lab:
+    name: Disposable managed RADIUS kernel lab
+    # Feature candidate push only: do not run from main, PRs, or a Render
+    # verification/deployment workflow call. No production environment.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/swiftbridge-release-candidate-managed-radius-network-20261230' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact candidate revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+      - name: Install disposable VM lab dependencies
+        run: |
+          sudo -n apt-get update
+          sudo -n apt-get install -y --no-install-recommends iproute2 wireguard-tools nftables python3
+      - name: Check exact lab script syntax
+        run: bash -n scripts/wg-relay/managed_radius_network_lab.sh
+      - name: Verify real isolated WireGuard and nftables packet path
+        run: |
+          sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin PYTHONDONTWRITEBYTECODE=1 LC_ALL=C bash scripts/wg-relay/managed_radius_network_lab.sh --execute-disposable-lab
