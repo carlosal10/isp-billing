@@ -131,9 +131,12 @@ async function extend(input,deps={}){
   // The same customer lock serializes payment mutations with conversion.
   if(!await c.C.findOneAndUpdate({_id:a.customerId,tenantId,status:'active'},{$inc:{__v:1}}))throw fail(409,'Customer no longer active');
   const fixture=await paidFixture(a,b,c);
+  // Freeze one decision timestamp after the verified payment reads. Approval,
+  // entitlement validation and proof freshness must use the same instant.
+  const approvedAt=c.now();
+  fixture.now=approvedAt;
   if(!termsMatch(fixture))throw fail(409,'Reviewed plan or paid-through time changed; refresh before continuing');
   const encrypted=preserved(a);
-  const approvedAt=c.now();
   if(short){if(!legacy.ready(b,approvedAt))throw fail(409,'Legacy gateway capability is no longer current');legacy.verify(legacyReviewProof,expectedLegacy,c.env,approvedAt);}
   const migrated={backupName:row.name,originalRouterObjectId:row['.id'],originalProfile:row.profile,originalCallerId:caller,originalRemoteAddress:remote,preparedAt:new Date(approvedAt),preparedBy:adminId,...(legacyEvidence?{legacyCredential:{bindingId,approvedBy:adminId,approvedAt:new Date(approvedAt),callerId:legacyEvidence.callerId,reviewDueAt:new Date(approvedAt+30*86400000)}}:{})};
   Object.assign(fixture.assignment,{provisioningPassword:encrypted,macAddress:legacyEvidence?legacyEvidence.callerId:caller?caller.toUpperCase():null,ipAddress:remote||null,radiusMigration:migrated});

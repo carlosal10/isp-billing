@@ -177,3 +177,41 @@ test('legacy capability must be fresh and match exact acknowledged binding',asyn
  const f=legacyFixture(),r=await extensionPlan(args,f.deps);f.state.original=[];f.state.active=[];delete f.state.b.legacyCapabilityAt;
  await assert.rejects(extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:r.legacyReview.proof},f.deps));assert.deepEqual(f.state.writes,[]);
 });
+
+test('legacy approval and paid eligibility share one transaction timestamp even while clock advances',async()=>{
+ const f=legacyFixture(),s=f.state;
+ const review=await extensionPlan(args,f.deps);
+ s.original=[];s.active=[];
+ // Every call advances one millisecond, reproducing the CI timing race
+ // deterministically without sleeping or weakening proof/lease checks.
+ let tick=now;f.deps.now=()=>++tick;
+ await extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof},f.deps);
+ const approval=+s.a.radiusMigration.legacyCredential.approvedAt;
+ assert.ok(approval>now);assert.equal(+s.a.radiusMigration.preparedAt,approval);
+ assert.equal(+s.a.radiusMigration.legacyCredential.reviewDueAt,approval+30*86400000);
+ assert.equal(s.a.authenticationMode,'radius');assert.deepEqual(s.wakes,[bindingId]);
+ const policy=compilePaidPolicy({fixtures:[{assignment:s.a,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now:approval,decrypt:f.deps.decrypt});
+ assert.equal(policy.accounts[0].legacyCredential,true);
+ assert.deepEqual(compilePaidPolicy({fixtures:[{assignment:s.a,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now:approval-1,decrypt:f.deps.decrypt}).accounts,[]);
+});
+
+test('legacy payment expiring at the shared transaction timestamp cannot grant access',async()=>{
+ const f=legacyFixture(),s=f.state;const expiry=now+2000;
+ s.entitlements=[{expiryDate:new Date(expiry)}];s.customer.expiryDate=new Date(expiry);
+ const review=await extensionPlan(args,f.deps);
+ s.original=[];s.active=[];
+ let tick=now,reads=0;f.deps.now=()=>++tick;
+ f.deps.entitlements=async()=>{if(++reads===2)tick=expiry-2;return s.entitlements;};
+ await assert.rejects(extend({...confirm,confirmValidUntil:expiry/1000,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof},f.deps),e=>e.statusCode===409);
+ assert.equal(s.a.authenticationMode,'local');assert.deepEqual(s.writes,[]);assert.deepEqual(s.wakes,[]);
+});
+
+test('legacy proof expiring at the shared transaction timestamp cannot grant access',async()=>{
+ const f=legacyFixture(),s=f.state;s.b.issuedExpiresAt=now/1000+1200;
+ const review=await extensionPlan(args,f.deps);
+ s.original=[];s.active=[];
+ let tick=now,reads=0;f.deps.now=()=>++tick;
+ f.deps.entitlements=async()=>{if(++reads===2)tick=+new Date(review.legacyReview.expiresAt)-2;return s.entitlements;};
+ await assert.rejects(extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof},f.deps),e=>e.statusCode===409);
+ assert.equal(s.a.authenticationMode,'local');assert.deepEqual(s.writes,[]);assert.deepEqual(s.wakes,[]);
+});
