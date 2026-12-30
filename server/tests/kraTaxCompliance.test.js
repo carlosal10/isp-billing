@@ -65,7 +65,9 @@ test.before(async () => {
     invoiceNumber: 'INV-NF-0001',
     dueDate: new Date(Date.now() + 7 * 86400 * 1000),
     subtotal: 11600,
-    taxTotal: 0,
+    taxTotal: 1600,
+    taxBreakdown: { taxableAmount: 10000, vatRatePercent: 16, pricingMode: 'inclusive',
+      supplierKraPin: 'P051234567X', customerKraPin: 'P059876543Z' },
     total: 11600,
     balanceDue: 11600,
     status: 'issued',
@@ -130,6 +132,9 @@ async function liveInvoice() {
     tenantId: tenant._id, customer: invoice.customer, plan: invoice.plan,
     invoiceNumber: `LIVE-${new mongoose.Types.ObjectId()}`, dueDate: new Date(),
     status: 'issued',
+    taxTotal: 1600,
+    taxBreakdown: { taxableAmount: 10000, vatRatePercent: 16, pricingMode: 'inclusive',
+      supplierKraPin: 'P051234567X', customerKraPin: 'P059876543Z' },
     lineItems: [{ description: 'Service', quantity: 1, unitPrice: 11600, amount: 11600 }],
   });
 }
@@ -145,7 +150,7 @@ test('live mode without an endpoint never falls back to simulation', async () =>
   assert.equal((await Invoice.findById(row._id)).etims.status, 'not_submitted');
 });
 
-test('live rejection, malformed acknowledgement and missing receipt evidence leave the invoice unchanged', async () => {
+test('live rejection, malformed acknowledgement and missing receipt evidence retain financial fields and block further attempts', async () => {
   for (const response of [null, 'OK', {},
     { resultCd: '999', data: { rcptNo: 12, rcptSign: 'signature' } },
     { resultCd: '000', data: { rcptSign: 'signature' } },
@@ -159,17 +164,29 @@ test('live rejection, malformed acknowledgement and missing receipt evidence lea
     await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
       httpPost: async () => response,
     }), { statusCode: 502 });
-    assert.deepEqual(await Invoice.findById(row._id).lean(), before);
+    const after = await Invoice.findById(row._id).lean();
+    assert.equal(after.etims.status, 'reconciliation_required');
+    assert.ok(after.etims.claimId);
+    assert.ok(after.etims.idempotencyKey);
+    for (const key of ['subtotal', 'taxTotal', 'total', 'balanceDue', 'status', 'taxBreakdown', 'lineItems']) assert.deepEqual(after[key], before[key]);
+    await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
+      httpPost: async () => assert.fail('blind retry') }), { statusCode: 409 });
   }
 });
 
-test('transport failure preserves unsubmitted invoice for provider reconciliation', async () => {
+test('transport failure preserves claim for provider reconciliation', async () => {
   const row = await liveInvoice();
   const before = await Invoice.findById(row._id).lean();
   await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
     httpPost: async () => { throw new Error('Connection lost'); },
-  }), /Connection lost/);
-  assert.deepEqual(await Invoice.findById(row._id).lean(), before);
+  }), { statusCode: 502 });
+  const after = await Invoice.findById(row._id).lean();
+  assert.equal(after.etims.status, 'reconciliation_required');
+  assert.ok(after.etims.claimId);
+  assert.equal(after.total, before.total);
+  assert.equal(after.balanceDue, before.balanceDue);
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { 'taxProfile.etimsMode': 'sandbox' } });
+  await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id }), { statusCode: 409 });
 });
 
 test('valid live acknowledgement persists provider receipt and prevents sequential resubmission', async () => {
@@ -197,4 +214,94 @@ test('legacy sandbox submissions are excluded from verified submission counts', 
   const summary = await generateVatReturnSummary({ tenantId: tenant._id });
   assert.equal(summary.etimsSubmittedCount, 1);
   assert.equal(summary.etimsSimulatedCount, 2);
+});
+
+test('concurrent submissions share one durable claim and one provider call', async () => {
+  const row = await liveInvoice();
+  let release, enteredResolve;
+  const entered = new Promise(resolve => { enteredResolve = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  const httpPost = async (_url, { headers, body }) => {
+    calls++;
+    assert.match(headers['Idempotency-Key'], /^[a-f0-9]{64}$/);
+    const stored = await Invoice.findById(row._id).lean();
+    assert.equal(stored.etims.status, 'submitting');
+    assert.equal(stored.etims.idempotencyKey, headers['Idempotency-Key']);
+    assert.equal(body.totAmt, 11600);
+    enteredResolve();
+    await gate;
+    return { resultCd: '000', data: { rcptNo: 4321, rcptSign: 'provider-signature' } };
+  };
+  const first = submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id, httpPost });
+  await Promise.race([entered, first]);
+  try {
+    await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id, httpPost }), { statusCode: 409 });
+    assert.equal(calls, 1);
+  } finally { release(); }
+  assert.equal((await first).etims.status, 'submitted');
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { 'taxProfile.etimsMode': 'sandbox' } });
+  await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id }), { statusCode: 409 });
+});
+
+test('issued exclusive snapshot survives tenant rate change and no ledger values are rewritten', async () => {
+  const row = await liveInvoice();
+  await Invoice.updateOne({ _id: row._id }, { $set: {
+    'lineItems.0.amount': 10000, 'lineItems.0.unitPrice': 10000,
+    'taxBreakdown.pricingMode': 'exclusive',
+  } });
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { 'taxProfile.vatRatePercent': 20 } });
+  const before = await Invoice.findById(row._id).lean();
+  await submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id, httpPost: async (_url, {body}) => {
+    assert.equal(body.totAmt, 11600);
+    assert.equal(body.totTaxAmt, 1600);
+    return { resultCd: '000', data: { rcptNo: 9876, rcptSign: 'provider-signature' } };
+  } });
+  const after = await Invoice.findById(row._id).lean();
+  for (const key of ['subtotal', 'discountTotal', 'taxTotal', 'total', 'balanceDue', 'status', 'taxBreakdown', 'lineItems']) assert.deepEqual(after[key], before[key]);
+});
+
+test('unsupported issued tax snapshot fails before claim or provider call', async () => {
+  const row = await liveInvoice();
+  await Invoice.updateOne({ _id: row._id }, { $set: { discountTotal: 100 } });
+  await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
+    httpPost: async () => assert.fail('provider should not be called') }), { statusCode: 409 });
+  assert.equal((await Invoice.findById(row._id).lean()).etims.status, 'not_submitted');
+});
+
+test('invoice modification during provider call preserves evidence but requires reconciliation', async () => {
+  const row = await liveInvoice();
+  await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
+    httpPost: async () => {
+      await Invoice.updateOne({ _id: row._id }, { $set: { status: 'voided' } });
+      return { resultCd: '000', data: { rcptNo: 9753, rcptSign: 'provider-signature' } };
+    },
+  }), { statusCode: 502 });
+  const stored = await Invoice.findById(row._id).lean();
+  assert.equal(stored.status, 'voided');
+  assert.equal(stored.etims.status, 'reconciliation_required');
+  assert.equal(stored.etims.cuInvoiceNumber, '9753');
+  assert.ok(stored.etims.acknowledgedAt);
+});
+
+test('live service without injected certified adapter fails closed without claim', async () => {
+  const row = await liveInvoice();
+  await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id }), { statusCode: 503 });
+  assert.equal((await Invoice.findById(row._id).lean()).etims.status, 'not_submitted');
+});
+
+test('unfinished claims and historical failed status cannot be retried', async () => {
+  for (const status of ['submitting', 'failed', 'submitted']) {
+    const row = await liveInvoice();
+    await Invoice.updateOne({ _id: row._id }, { $set: {
+      'etims.status': status,
+      'etims.cuInvoiceNumber': status === 'submitted' ? 'CU-legacy' : '',
+    } });
+    await assert.rejects(submitInvoiceToEtims({ tenantId: tenant._id, invoiceId: row._id,
+      httpPost: async () => assert.fail('must not replay') }), { statusCode: 409 });
+  }
+  const summary = await generateVatReturnSummary({ tenantId: tenant._id });
+  assert.ok(summary.etimsInFlightCount >= 1);
+  assert.ok(summary.etimsReconciliationRequiredCount >= 1);
+  assert.ok(summary.etimsLegacyUnverifiedCount >= 1);
 });

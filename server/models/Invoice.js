@@ -89,7 +89,7 @@ const invoiceSchema = new mongoose.Schema(
     etims: {
       status: {
         type: String,
-        enum: ['not_submitted', 'simulated', 'submitted', 'failed'],
+        enum: ['not_submitted', 'simulated', 'submitting', 'submitted', 'failed', 'reconciliation_required'],
         default: 'not_submitted',
       },
       cuInvoiceNumber: { type: String, trim: true, default: '' },
@@ -97,6 +97,11 @@ const invoiceSchema = new mongoose.Schema(
       qrUrl: { type: String, trim: true, default: '' },
       submittedAt: { type: Date, default: null },
       lastError: { type: String, trim: true, default: '' },
+      claimId: { type: String, default: '' },
+      claimStartedAt: { type: Date, default: null },
+      idempotencyKey: { type: String, default: '' },
+      payloadDigest: { type: String, default: '' },
+      acknowledgedAt: { type: Date, default: null },
     },
     total: { type: Number, default: 0, min: 0 },
     amountPaid: { type: Number, default: 0, min: 0 },

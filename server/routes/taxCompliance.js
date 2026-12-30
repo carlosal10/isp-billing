@@ -7,7 +7,6 @@ const Tenant = require('../models/Tenant');
 const {
   isValidKraPin,
   computeVatBreakdown,
-  submitInvoiceToEtims,
   generateVatReturnSummary,
 } = require('../services/kraTaxService');
 

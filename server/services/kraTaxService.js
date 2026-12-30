@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const Tenant = require('../models/Tenant');
 const Invoice = require('../models/Invoice');
+const Customer = require('../models/customers');
 const { decryptField } = require('../security/fieldEncryption');
 
 function httpError(statusCode, message) {
@@ -68,22 +69,43 @@ function computeVatBreakdown({
 
 function buildEtimsInvoicePayload({ tenant, customer, invoice }) {
   const tp = tenant?.taxProfile || {};
-  const breakdown = computeVatBreakdown({
-    amount: invoice.total,
-    vatEnabled: Boolean(tp.vatEnabled),
-    vatRatePercent: tp.vatRatePercent ?? 16,
-    pricingMode: tp.pricingMode || 'inclusive',
+  const snapshot = invoice.taxBreakdown || {};
+  const rate = snapshot.vatRatePercent;
+  const mode = snapshot.pricingMode;
+  const validMoney = value => Number.isFinite(value) && value >= 0 && round2(value) === value;
+  const invalid = () => httpError(409, 'Issued invoice tax snapshot does not reconcile; manual review required.');
+  if (!['issued', 'partially_paid', 'paid', 'overdue'].includes(invoice.status) ||
+      invoice.currency !== 'KES' || !invoice.invoiceNumber || !invoice.issueDate ||
+      !Number.isFinite(new Date(invoice.issueDate).getTime()) ||
+      !isValidKraPin(snapshot.supplierKraPin) || snapshot.supplierKraPin !== tp.kraPin ||
+      (snapshot.customerKraPin && !isValidKraPin(snapshot.customerKraPin)) ||
+      !['inclusive', 'exclusive'].includes(mode) || !Number.isFinite(rate) || rate <= 0 || rate > 100 ||
+      ![invoice.subtotal, invoice.taxTotal, invoice.total, snapshot.taxableAmount].every(validMoney) ||
+      invoice.total <= 0 || invoice.discountTotal !== 0 || invoice.subtotal !== snapshot.taxableAmount ||
+      invoice.total !== round2(invoice.subtotal + invoice.taxTotal)) throw invalid();
+  // Unsupported categories and discounts are gated rather than guessed.
+  const lineItems = invoice.lineItems;
+  if (!Array.isArray(lineItems) || !lineItems.length) throw invalid();
+  const breakdown = {
+    vatEnabled: true, taxableAmount: invoice.subtotal, vatAmount: invoice.taxTotal,
+    grossTotal: invoice.total,
+  };
+  const lineBreakdowns = lineItems.map(item => {
+    if (!item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+        !validMoney(item.unitPrice) || !validMoney(item.amount) ||
+        round2(item.quantity * item.unitPrice) !== item.amount) throw invalid();
+    return computeVatBreakdown({ amount: item.amount, vatEnabled: true,
+      vatRatePercent: rate, pricingMode: mode });
   });
-
-  const lineItems = Array.isArray(invoice.lineItems) && invoice.lineItems.length
-    ? invoice.lineItems
-    : [{ description: 'Internet Service', quantity: 1, unitPrice: invoice.total, amount: invoice.total }];
+  for (const field of ['taxableAmount', 'vatAmount', 'grossTotal']) {
+    if (round2(lineBreakdowns.reduce((sum, item) => sum + item[field], 0)) !== breakdown[field]) throw invalid();
+  }
 
   return {
-    tin: tp.kraPin || '',
+    tin: snapshot.supplierKraPin,
     bhfId: tp.etimsBranchId || '00',
     invcNo: invoice.invoiceNumber || String(invoice._id),
-    custTin: customer?.kraPin || '',
+    custTin: snapshot.customerKraPin || '',
     custNm: customer?.name || 'Walk-in Customer',
     salesTyCd: 'N',
     rcptTyCd: 'S',
@@ -98,12 +120,7 @@ function buildEtimsInvoicePayload({ tenant, customer, invoice }) {
     totTaxAmt: breakdown.vatAmount,
     totAmt: breakdown.grossTotal,
     itemList: lineItems.map((item, idx) => {
-      const itemBreakdown = computeVatBreakdown({
-        amount: item.amount ?? Number(item.unitPrice || 0) * Number(item.quantity || 1),
-        vatEnabled: Boolean(tp.vatEnabled),
-        vatRatePercent: tp.vatRatePercent ?? 16,
-        pricingMode: tp.pricingMode || 'inclusive',
-      });
+      const itemBreakdown = lineBreakdowns[idx];
       return {
         itemSeq: idx + 1,
         itemCd: `ISP-${idx + 1}`,
@@ -120,137 +137,131 @@ function buildEtimsInvoicePayload({ tenant, customer, invoice }) {
   };
 }
 
-async function defaultEtimsPost(url, { headers, body }) {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
-  const text = await response.text();
-  let parsed = text;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // plain text
-  }
-  if (!response.ok) {
-    throw httpError(response.status, `eTIMS HTTP ${response.status}: ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`);
-  }
-  return parsed;
-}
+// No production transport exists in this candidate. A provider-certified
+// adapter must be explicitly wired after acceptance (tests inject a fixture).
+const eligibleState = {
+  $or: [
+    { 'etims.status': 'not_submitted', 'etims.cuInvoiceNumber': '' },
+    { 'etims.status': { $in: ['simulated', 'submitted'] }, 'etims.cuInvoiceNumber': /^SBX-/ },
+  ],
+  'etims.claimId': { $in: ['', null] },
+};
+const reconciliationMessage = 'Provider outcome requires reconciliation; do not retry automatically.';
+const durableWrite = { runValidators: true, writeConcern: { w: 'majority', j: true } };
 
-async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost = defaultEtimsPost }) {
+async function submitInvoiceToEtims({ tenantId, invoiceId, httpPost }) {
   const [tenant, invoice] = await Promise.all([
     Tenant.findById(tenantId).select('+taxProfile.etimsApiKey').lean(),
-    Invoice.findOne({ _id: invoiceId, tenantId }).populate('customer'),
+    Invoice.findOne({ _id: invoiceId, tenantId }).lean(),
   ]);
   if (!tenant) throw httpError(404, 'Tenant not found.');
   if (!invoice) throw httpError(404, 'Invoice not found.');
 
   const tp = tenant.taxProfile || {};
-  if (!tp.etimsEnabled) {
-    throw httpError(400, 'KRA eTIMS is not enabled for this tenant.');
-  }
-  if (!isValidKraPin(tp.kraPin)) {
-    throw httpError(400, 'Tenant KRA PIN is missing or invalid (expected format e.g. P051234567X).');
-  }
+  if (!tp.etimsEnabled) throw httpError(400, 'KRA eTIMS is not enabled for this tenant.');
+  if (!isValidKraPin(tp.kraPin)) throw httpError(400, 'Tenant KRA PIN is missing or invalid.');
   const simulated = tp.etimsMode === 'sandbox';
-  if (!simulated && !String(tp.etimsEndpoint || '').trim()) {
-    throw httpError(400, 'A live eTIMS endpoint is required outside sandbox mode.');
+  if (!simulated) {
+    let endpoint;
+    try { endpoint = new URL(tp.etimsEndpoint); } catch { /* invalid */ }
+    if (!['oscu', 'vscu'].includes(tp.etimsMode) || !endpoint ||
+        endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
+      throw httpError(400, 'A valid HTTPS eTIMS endpoint and live adapter mode are required.');
+    }
+    if (typeof httpPost !== 'function') throw httpError(503, 'Certified eTIMS adapter not configured.');
   }
-  if (!simulated && invoice.etims?.status === 'submitted' && !String(invoice.etims.cuInvoiceNumber || '').startsWith('SBX-')) {
-    throw httpError(409, 'Invoice already submitted. Reconcile its provider receipt before submitting again.');
+  const prior = invoice.etims || {};
+  if (prior.claimId || !((prior.status === 'not_submitted' && prior.cuInvoiceNumber === '') ||
+      (['simulated', 'submitted'].includes(prior.status) && /^SBX-/.test(prior.cuInvoiceNumber || '')))) {
+    throw httpError(409, 'Invoice already submitted or requires provider reconciliation.');
   }
-
-  const payload = buildEtimsInvoicePayload({
-    tenant,
-    customer: invoice.customer,
-    invoice,
+  const customer = await Customer.findOne({ _id: invoice.customer, tenantId }).select('name').lean();
+  if (!customer) throw httpError(409, 'Invoice customer could not be confirmed.');
+  const payload = buildEtimsInvoicePayload({ tenant, customer, invoice });
+  const payloadDigest = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const idempotencyKey = crypto.createHash('sha256').update('swiftbridge-etims-v1:' + invoice.tenantId + ':' + invoice._id).digest('hex');
+  // Compare exact issued snapshot as well as the update timestamp.
+  const snapshotFilter = {
+    status: { $in: ['issued', 'partially_paid', 'paid', 'overdue'] },
+    $expr: { $and: ['invoiceNumber', 'currency', 'issueDate', 'customer', 'subtotal',
+      'discountTotal', 'taxTotal', 'total', 'taxBreakdown', 'lineItems'].map(key =>
+      ({ $eq: ['$' + key, { $literal: invoice[key] }] })) },
+  };
+  const selector = { _id: invoice._id, tenantId, updatedAt: invoice.updatedAt, ...eligibleState, ...snapshotFilter };
+  const resultWith = etims => ({
+    invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber,
+    etimsMode: tp.etimsMode, simulated, taxBreakdown: invoice.taxBreakdown, etims, payload,
   });
-
-  const breakdown = computeVatBreakdown({
-    amount: invoice.total,
-    vatEnabled: Boolean(tp.vatEnabled),
-    vatRatePercent: tp.vatRatePercent ?? 16,
-    pricingMode: tp.pricingMode || 'inclusive',
-  });
-
-  let cuInvoiceNumber = '';
-  let receiptSignature = '';
-  let qrUrl = '';
 
   if (simulated) {
-    const hash = crypto
-      .createHash('sha256')
-      .update(`${tp.kraPin}|${payload.invcNo}|${payload.totAmt}`)
-      .digest('hex')
-      .toUpperCase();
-    cuInvoiceNumber = `SBX-${tp.etimsBranchId || '00'}-${hash.slice(0, 10)}`;
-    receiptSignature = hash.slice(0, 16);
-    // A local simulation is not a provider-verifiable receipt.
-    qrUrl = '';
-  } else {
-    const apiKey = tp.etimsApiKey ? decryptField(tp.etimsApiKey) : '';
-    const res = await httpPost(tp.etimsEndpoint, {
-      headers: {
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'X-API-Key': apiKey } : {}),
-      },
-      body: payload,
-    });
-    if (String(res?.resultCd || '') !== '000') {
-      throw httpError(502, 'eTIMS did not acknowledge success. Reconcile provider status before retrying.');
-    }
-    const receipt = res?.data?.rcptNo ?? res?.cuInvoiceNumber;
-    const signature = res?.data?.rcptSign ?? res?.receiptSignature;
-    const validReceipt = (typeof receipt === 'string' && receipt.trim()) ||
-      (typeof receipt === 'number' && Number.isSafeInteger(receipt) && receipt > 0);
-    if (!validReceipt || typeof signature !== 'string' || !signature.trim()) {
-      throw httpError(502, 'eTIMS acknowledgement is missing a receipt number or signature. Reconcile provider status before retrying.');
-    }
-    cuInvoiceNumber = String(receipt).trim();
-    receiptSignature = signature.trim();
-    qrUrl =
-      res?.data?.qrUrl ||
-      `https://etims.kra.go.ke/common/link/etims/receipt/indexEtimsReceiptData?Data=${encodeURIComponent(
-        `${tp.kraPin}${tp.etimsBranchId || '00'}${receiptSignature}`
-      )}`;
+    const etims = {
+      status: 'simulated', cuInvoiceNumber: 'SBX-' + (tp.etimsBranchId || '00') + '-' + payloadDigest.slice(0, 10).toUpperCase(),
+      receiptSignature: '', qrUrl: '', submittedAt: null, lastError: '',
+    };
+    const write = await Invoice.updateOne(selector, { $set: { etims } }, durableWrite);
+    if (write.matchedCount !== 1) throw httpError(409, 'Invoice changed; reload before simulation.');
+    return resultWith(etims);
   }
 
-  invoice.subtotal = breakdown.taxableAmount;
-  invoice.taxTotal = breakdown.vatAmount;
-  invoice.total = breakdown.grossTotal;
-  invoice.taxBreakdown = {
-    taxableAmount: breakdown.taxableAmount,
-    vatRatePercent: breakdown.vatRatePercent,
-    pricingMode: breakdown.pricingMode,
-    supplierKraPin: tp.kraPin,
-    customerKraPin: invoice.customer?.kraPin || '',
+  // Configuration errors precede durable claim and external side effects.
+  const apiKey = tp.etimsApiKey ? decryptField(tp.etimsApiKey) : '';
+  const claimId = crypto.randomUUID();
+  const started = new Date();
+  const claimed = await Invoice.updateOne(selector, { $set: {
+    etims: { status: 'submitting', claimId, claimStartedAt: started,
+      idempotencyKey, payloadDigest, lastError: '' },
+    updatedAt: started,
+  } }, { ...durableWrite, timestamps: false });
+  if (claimed.matchedCount !== 1) throw httpError(409, 'Invoice changed or another submission already claimed it.');
+  const owned = { _id: invoice._id, tenantId, 'etims.status': 'submitting', 'etims.claimId': claimId };
+  const markUncertain = async (evidence = {}) => {
+    const fields = { 'etims.status': 'reconciliation_required', 'etims.lastError': reconciliationMessage };
+    for (const [key, value] of Object.entries(evidence)) fields['etims.' + key] = value;
+    await Invoice.updateOne(owned, { $set: fields }, durableWrite);
   };
-  invoice.etims = {
-    status: simulated ? 'simulated' : 'submitted',
-    cuInvoiceNumber,
-    receiptSignature,
-    qrUrl,
-    submittedAt: simulated ? null : new Date(),
-    lastError: '',
-  };
-  await invoice.save();
 
-  return {
-    invoiceId: invoice._id,
-    invoiceNumber: invoice.invoiceNumber,
-    etimsMode: tp.etimsMode,
-    simulated,
-    taxBreakdown: invoice.taxBreakdown,
-    etims: invoice.etims,
-    payload,
-  };
+  let evidence;
+  try {
+    const res = await httpPost(tp.etimsEndpoint, {
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        ...(apiKey ? { Authorization: 'Bearer ' + apiKey, 'X-API-Key': apiKey } : {}),
+      },
+      body: payload,
+      signal: AbortSignal.timeout(15000),
+    });
+    const receipt = res?.data?.rcptNo ?? res?.cuInvoiceNumber;
+    const signature = res?.data?.rcptSign ?? res?.receiptSignature;
+    const validReceipt = typeof receipt === 'number'
+      ? Number.isSafeInteger(receipt) && receipt > 0
+      : typeof receipt === 'string' && receipt.trim() && receipt.trim().length <= 256 && !/^SBX-/i.test(receipt.trim());
+    if (String(res?.resultCd || '') !== '000' || !validReceipt ||
+        typeof signature !== 'string' || !signature.trim() || signature.trim().length > 2048) throw new Error('Unconfirmed acknowledgement');
+    // Unverified URL fields are deliberately not persisted.
+    evidence = { cuInvoiceNumber: String(receipt).trim(), receiptSignature: signature.trim(), acknowledgedAt: new Date() };
+  } catch {
+    try { await markUncertain(); } catch { /* durable claim remains blocked even if write fails */ }
+    throw httpError(502, reconciliationMessage);
+  }
+
+  const etims = { status: 'submitted', claimId, claimStartedAt: started, idempotencyKey, payloadDigest,
+    ...evidence, qrUrl: '', submittedAt: evidence.acknowledgedAt, lastError: '' };
+  try {
+    const saved = await Invoice.updateOne({ ...owned, updatedAt: started, ...snapshotFilter }, { $set: { etims } }, durableWrite);
+    if (saved.matchedCount === 1) return resultWith(etims);
+    // Concurrent modification: retain acknowledgement without certifying invoice.
+    await markUncertain(evidence);
+  } catch {
+    // No blind retry after an uncertain persistence response.
+    try { await markUncertain(evidence); } catch { /* durable claim remains blocked */ }
+  }
+  throw httpError(502, reconciliationMessage);
 }
 
 async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
   const filter = {
     tenantId,
-    status: { $ne: 'voided' },
+    status: { $in: ['issued', 'partially_paid', 'paid', 'overdue'] },
   };
   if (fromDate || toDate) {
     filter.issueDate = {};
@@ -268,6 +279,9 @@ async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
   let grossSales = 0;
   let etimsSubmittedCount = 0;
   let etimsSimulatedCount = 0;
+  let etimsReconciliationRequiredCount = 0;
+  let etimsInFlightCount = 0;
+  let etimsLegacyUnverifiedCount = 0;
 
   for (const inv of invoices) {
     const vat = Number(inv.taxTotal || 0);
@@ -284,7 +298,13 @@ async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
 
     const isSimulation = inv.etims?.status === 'simulated' || String(inv.etims?.cuInvoiceNumber || '').startsWith('SBX-');
     if (isSimulation) etimsSimulatedCount += 1;
-    else if (inv.etims?.status === 'submitted') etimsSubmittedCount += 1;
+    else if (inv.etims?.status === 'submitting') etimsInFlightCount += 1;
+    else if (['failed', 'reconciliation_required'].includes(inv.etims?.status)) etimsReconciliationRequiredCount += 1;
+    else if (inv.etims?.status === 'submitted') {
+      if (inv.etims.claimId && inv.etims.acknowledgedAt && inv.etims.cuInvoiceNumber &&
+          inv.etims.receiptSignature) etimsSubmittedCount += 1;
+      else etimsLegacyUnverifiedCount += 1;
+    }
   }
 
   return {
@@ -292,6 +312,9 @@ async function generateVatReturnSummary({ tenantId, fromDate, toDate }) {
     invoiceCount: invoices.length,
     etimsSubmittedCount,
     etimsSimulatedCount,
+    etimsReconciliationRequiredCount,
+    etimsInFlightCount,
+    etimsLegacyUnverifiedCount,
     etimsPendingCount: invoices.length - etimsSubmittedCount,
     taxableSales: round2(taxableSales),
     exemptSales: round2(exemptSales),
