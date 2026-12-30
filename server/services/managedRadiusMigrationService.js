@@ -13,6 +13,21 @@ const fail=(statusCode,message)=>Object.assign(Error(message),{statusCode});
 const yes=v=>v===true||['yes','true'].includes(v);
 const id=v=>String(v||'');
 const backupName=assignmentId=>'sb-recovery-'+assignmentId;
+async function verifyRecovery({a,assignmentId,tenantId,command,strict=false}){
+ const read=createManagedRadiusReader(command,{tenantId,routerId:a.routerId});
+ const props='=.proplist=.id,name,disabled,service,profile,comment,caller-id,local-address,remote-address';
+ const original=await read('the original local account','/ppp/secret/print',[props,'?name='+a.username]);
+ const backup=await read('the disabled recovery account','/ppp/secret/print',[props,'?name='+backupName(assignmentId)]);
+ const active=await read('the current session','/ppp/active/print',['=.proplist=name,service','?name='+a.username]);
+ if(![original,backup,active].every(Array.isArray)||original.some(r=>r.name===a.username)||active.some(r=>r.name===a.username)||backup.length!==1||(strict&&(original.length!==0||active.length!==0)))throw fail(409,'Exact suspended recovery account and absent original/session must be verified');
+ const row=backup[0];
+ const owned=a.provisioningMode==='link'?row['.id']===a.linkedAccount?.routerId:row.comment==='billing-assignment:'+assignmentId;
+ if(!owned||row.name!==backupName(assignmentId)||!yes(row.disabled)||row.profile!==a.pppProfile||row.service!=='pppoe')throw fail(409,'Recovery account ownership, profile or disabled state differs');
+ const caller=String(row['caller-id']||''),remote=String(row['remote-address']||''),local=String(row['local-address']||'');
+ if((caller&&!MAC.test(caller))||(remote&&!isIPv4(remote))||local)throw fail(409,'Custom PPP addressing or caller ID needs separate compatibility review');
+ if(a.macAddress&&a.macAddress.toUpperCase()!==caller.toUpperCase()||a.ipAddress&&a.ipAddress!==remote)throw fail(409,'Assignment and backup addressing do not match');
+ return {row,caller,remote};
+}
 async function prepare({tenantId,assignmentId,radiusServerId,password,confirmAssignmentId,adminId},{env=process.env,Assignment,Customer,RadiusServer,Binding,Operation,Router:RouterModel,sourceCheck,send,transaction,encrypt,audit}={}){
  if(env.MANAGED_RADIUS_SYNC_ENABLED!=='true'||env.MANAGED_RADIUS_MIGRATION_ENABLED!=='true')throw fail(404,'Controlled RADIUS migration disabled');
  if(![tenantId,assignmentId,radiusServerId,adminId].every(v=>typeof v==='string'&&ID.test(v))||confirmAssignmentId!==assignmentId||typeof password!=='string'||!PASS.test(password))throw fail(400,'Confirm exact assignment and provide its supported existing PPPoE password');
@@ -34,18 +49,7 @@ async function prepare({tenantId,assignmentId,radiusServerId,password,confirmAss
  const Router=RouterModel||require('../models/MikrotikConnection');
  const router=await Router.findOne({_id:a.routerId,tenant:tenantId}).select('host').lean();
  if(!router||!await check({tenantId,routerId:a.routerId,sourceIp:router.host},{env}))throw fail(409,'Router must have an approved private gateway binding');
- const read=createManagedRadiusReader(command,{tenantId,routerId:a.routerId});
- const props='=.proplist=.id,name,disabled,service,profile,comment,caller-id,local-address,remote-address';
- const original=await read('the original local account','/ppp/secret/print',[props,'?name='+a.username]);
- const backup=await read('the disabled recovery account','/ppp/secret/print',[props,'?name='+backupName(assignmentId)]);
- const active=await read('the current session','/ppp/active/print',['=.proplist=name,service','?name='+a.username]);
- if(![original,backup,active].every(Array.isArray)||original.some(r=>r.name===a.username)||active.some(r=>r.name===a.username)||backup.length!==1)throw fail(409,'Exact suspended recovery account and absent original/session must be verified');
- const row=backup[0];
- const owned=a.provisioningMode==='link'?row['.id']===a.linkedAccount?.routerId:row.comment==='billing-assignment:'+assignmentId;
- if(!owned||row.name!==backupName(assignmentId)||!yes(row.disabled)||row.profile!==a.pppProfile||row.service!=='pppoe')throw fail(409,'Recovery account ownership, profile or disabled state differs');
- const caller=String(row['caller-id']||''),remote=String(row['remote-address']||''),local=String(row['local-address']||'');
- if((caller&&!MAC.test(caller))||(remote&&!isIPv4(remote))||local)throw fail(409,'Custom PPP addressing or caller ID needs separate compatibility review');
- if(a.macAddress&&a.macAddress.toUpperCase()!==caller.toUpperCase()||a.ipAddress&&a.ipAddress!==remote)throw fail(409,'Assignment and backup addressing do not match');
+ const {row,caller,remote}=await verifyRecovery({a,assignmentId,tenantId,command});
  return transact(async()=>{
   const customer=await C.findOneAndUpdate({_id:a.customerId,tenantId,status:{$ne:'archived'}},{$inc:{__v:1}});
   if(!customer)throw fail(409,'Customer no longer available');
@@ -62,7 +66,7 @@ async function prepare({tenantId,assignmentId,radiusServerId,password,confirmAss
   return {assignmentId,routerId:id(a.routerId),backupName:row.name,authorizationEnabled:false};
  });
 }
-module.exports={prepare,backupName};
+module.exports={prepare,backupName,verifyRecovery};
 
 // Read-only emergency recovery plan. Accounting forwarding failure alone is
 // not a reason to restore local authentication. This never modifies a router,

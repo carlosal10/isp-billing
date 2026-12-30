@@ -6,6 +6,10 @@ umask 077
 base=/opt/swiftbridge-radius-lifecycle;src="$base/source"
 [ "$(id -u)" = 0 ] && [ "$#" = 1 ] && [ "$1" = SWITCH-CONTROLLED-AUTH ] || { echo 'Explicit controlled authorization switch required';exit 1; }
 [ -f "$base/gateway-staged" ] && [ -f "$base/applied" ] && [ ! -e "$base/auth-switched" ]
+# The platform permits activation only within 600 seconds of a readiness
+# receipt. Reserve at least two minutes for the listener switch plus review.
+probe_age=$(( $(date +%s) - $(stat -c %Y "$base/gateway-staged") ))
+[ "$probe_age" -ge 0 ] && [ "$probe_age" -le 480 ] || { echo 'Gateway readiness expired; repeat the disabled-binding probe first';exit 1; }
 [ "$(docker inspect -f '{{.State.Health.Status}}' wg-easy)" = healthy ]
 [ "$(docker inspect -f '{{.State.Running}}' swiftbridge-production-radius-auth-1)" = true ]
 [ -z "$(docker ps -aq --filter label=com.docker.compose.project=swiftbridge-radius-billing)" ]

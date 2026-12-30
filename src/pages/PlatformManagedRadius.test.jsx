@@ -50,3 +50,41 @@ it('registers existing private RADIUS for selected router only after review, wit
  expect(screen.getByLabelText('Private RADIUS server')).toHaveValue(radiusServerId);
  expect(screen.queryByLabelText('Existing RADIUS shared secret')).not.toBeInTheDocument();
 });
+it('reviews one paid subscriber in the current binding and submits only explicitly reviewed revisions and existing password',async()=>{
+ const bindingId='e'.repeat(24),priorId='f'.repeat(24);
+ const plan={bindingId,assignmentId,username:'paid-existing',profile:'Basic',rateLimit:'7M/3M',validUntil:1800000000,planId:'1'.repeat(24),paidThrough:'2027-01-28T12:00:00Z',backupName:'sb-recovery-'+assignmentId,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1};
+ get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{
+  migrationEnabled:true,extensionEnabled:true,routers:[{_id:routerId,name:'Router',host:'10.77.0.2'}],servers:[{_id:radiusServerId,name:'Private',host:'10.77.0.1'}],
+  assignments:[{_id:assignmentId,routerId,username:'paid-existing',authenticationMode:'local',status:'active'}]
+ }:url.endsWith('/extension-plan')?plan:{items:[{_id:bindingId,tenantId,routerId,radiusServerId,enabled:true,approvedAssignmentIds:[priorId]}]}}));
+ post.mockResolvedValue({data:{ok:true}});
+ open();
+ fireEvent.change(await screen.findByLabelText('Router'),{target:{value:routerId}});
+ fireEvent.change(screen.getByLabelText('Private RADIUS server'),{target:{value:radiusServerId}});
+ fireEvent.change(screen.getByLabelText('Subscriber'),{target:{value:assignmentId}});
+ expect(screen.queryByRole('button',{name:'Review migration preparation'})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Review paid cohort extension'}));
+ expect(post).not.toHaveBeenCalled();
+ expect(get).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extension-plan',{params:{tenantId,assignmentId,radiusServerId}});
+ const dialog=await screen.findByRole('dialog');
+ expect(within(dialog).getByText(plan.backupName)).toBeVisible();
+ expect(within(dialog).getByRole('button',{name:'Confirm single paid extension'})).toBeDisabled();
+ fireEvent.change(within(dialog).getByLabelText('Existing PPPoE password'),{target:{value:'ExistingPass123'}});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Confirm single paid extension'}));
+ expect(await screen.findByText(/Single confirmed assignment added/)).toBeVisible();
+ expect(post).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extend',{tenantId,assignmentId,radiusServerId,password:'ExistingPass123',confirmBindingId:bindingId,confirmAssignmentId:assignmentId,confirmExistingPassword:true,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1,confirmUsername:plan.username,confirmProfile:plan.profile,confirmRateLimit:plan.rateLimit,confirmValidUntil:plan.validUntil,confirmPlanId:plan.planId});
+ expect(screen.queryByLabelText('Existing PPPoE password')).not.toBeInTheDocument();
+});
+it('blocks extension when the independently gated feature is disabled',async()=>{
+ const bindingId='e'.repeat(24);
+ get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{
+ migrationEnabled:true,extensionEnabled:false,routers:[{_id:routerId,name:'Router',host:'10.77.0.2'}],servers:[{_id:radiusServerId,name:'Private',host:'10.77.0.1'}],
+ assignments:[{_id:assignmentId,routerId,username:'paid-existing',authenticationMode:'local',status:'active'}]
+ }:{items:[{_id:bindingId,tenantId,routerId,radiusServerId,enabled:true}]}}));
+ open();
+ fireEvent.change(await screen.findByLabelText('Router'),{target:{value:routerId}});
+ fireEvent.change(screen.getByLabelText('Private RADIUS server'),{target:{value:radiusServerId}});
+ fireEvent.change(screen.getByLabelText('Subscriber'),{target:{value:assignmentId}});
+ expect(screen.getByRole('button',{name:'Review paid cohort extension'})).toBeDisabled();
+ expect(post).not.toHaveBeenCalled();
+});

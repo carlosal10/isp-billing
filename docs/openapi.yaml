@@ -1431,6 +1431,57 @@ paths:
       responses:
         '200': { description: Existing identity prepared, not authorized }
         '409': { description: Recovery, addressing, ownership or connection verification failed }
+  /platform-api/managed-radius/{id}/extension-plan:
+    get:
+      summary: Read-only review of an exact fully paid local assignment for an existing synchronized RADIUS binding
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: tenantId, required: true, schema: { type: string } }
+        - { in: query, name: assignmentId, required: true, schema: { type: string } }
+        - { in: query, name: radiusServerId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Exact review revisions and paid-through time; no credentials or mutations }
+        '403': { description: Platform super administrator required }
+        '404': { description: Cohort extension disabled }
+        '409': { description: Existing binding or paid assignment not eligible }
+  /platform-api/managed-radius/{id}/extend:
+    post:
+      summary: Extend an active binding by one explicitly reviewed paid subscriber, after owned disabled backup verification
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, assignmentId, radiusServerId, password, confirmBindingId, confirmAssignmentId, confirmExistingPassword, revision, desiredGeneration, accessRevision, credentialVersion, confirmUsername, confirmProfile, confirmRateLimit, confirmValidUntil, confirmPlanId]
+              properties:
+                tenantId: { type: string }
+                assignmentId: { type: string }
+                radiusServerId: { type: string }
+                password: { type: string, writeOnly: true, minLength: 8, maxLength: 128 }
+                confirmBindingId: { type: string }
+                confirmAssignmentId: { type: string }
+                confirmExistingPassword: { type: boolean, enum: [true] }
+                revision: { type: integer }
+                desiredGeneration: { type: integer }
+                accessRevision: { type: integer }
+                credentialVersion: { type: integer }
+                confirmUsername: { type: string }
+                confirmProfile: { type: string }
+                confirmRateLimit: { type: string }
+                confirmValidUntil: { type: integer }
+                confirmPlanId: { type: string }
+      responses:
+        '200': { description: Scope and generation committed; authorization not yet confirmed }
+        '403': { description: Platform super administrator required }
+        '404': { description: Cohort extension disabled }
+        '409': { description: Exact review, recovery or current entitlement no longer valid }
   /platform-api/managed-radius/{id}/activate:
     post:
       summary: Explicitly activate one staged managed RADIUS binding after gateway readiness and router preflight

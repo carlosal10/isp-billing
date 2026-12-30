@@ -233,6 +233,7 @@ All feature switches remain off by default:
 - MANAGED_RADIUS_SYNC_ENABLED
 - MANAGED_RADIUS_WAKE_ENABLED
 - MANAGED_RADIUS_MIGRATION_ENABLED
+- MANAGED_RADIUS_COHORT_EXTENSION_ENABLED (separate owner approval after first-binding acceptance)
 - SWIFTBRIDGE_RADIUS_BILLING_MODE=controlled (local container only)
 
 The proposed compose file is not a production installer. Before applying it,
@@ -344,3 +345,51 @@ checks and shell syntax. Actual Docker Compose paths, resource usage,
 accounting continuity and rollback must still be verified on the VPS during
 an approved staged rollout. No installer may be applied merely because the
 source branch passed CI.
+
+### Existing binding: a single paid subscriber at a time
+
+After the first binding's Tenda authentication, accounting, billing-driven
+disconnect/restore and rollback have been accepted, a platform super
+administrator may separately approve enabling the cohort-extension feature.
+This does not authorize any subscriber automatically. Keep the feature off
+until that acceptance; the regular migration flow still refuses any existing
+binding.
+
+1. In Platform Console → Managed RADIUS, select the exact existing workspace,
+   router, private RADIUS server and one local subscriber. Choose **Review paid
+   cohort extension**. This read-only operation checks the active binding's
+   current acknowledged policy generation/revision and lease, a genuine
+   fully settled subscription entitlement, exact matching existing router profile rate and verified plan, and
+   absence of conflicting operations. It returns the exact recovery name,
+   reviewed revisions and paid-through time, not credentials. A current
+   cache acknowledgement must be no older than 30 minutes.
+2. Arrange an explicit cutover window for the chosen subscriber. Preserve
+   the local secret's identity, original password, profile and supported
+   addressing. Disable and rename that exact secret to the reviewed recovery
+   name; remove only the original active session. No production operation is
+   performed by the review or extension API. Do not proceed if the existing
+   password is unavailable, unsupported (including short legacy credentials),
+   the plan rate differs from the intended service, or custom policy/FUP
+   requires separate review. No password can be independently read from
+   RouterOS by this API; the operator must affirm that the supplied
+   password is the original one, not a reset. Any known encrypted stored
+   original is also checked and retained without changing its value.
+3. Confirm the exact reviewed binding and assignment with the preserved
+   password privately. The API verifies the disabled owned backup and
+   absence of the original secret/session; it rechecks financial state and
+   atomically converts the existing assignment, appends **one** approved
+   assignment ID, increments the policy generation and writes a credential-free
+   audit event. It does not change the username, PPP profile or entitlement,
+   create invoices/payments, rotate gateway keys, or enable local recovery.
+   Existing scope is preserved, and the binding cannot exceed 50 explicitly
+   approved assignments. Changes since review fail closed and require another
+   review. No bulk endpoint exists.
+4. An accepted extension is **not** evidence of a successful connection.
+   Wait for the new policy acknowledgement and exact subscriber/router
+   observation, check the existing CPE reconnects without a credential change
+   and accounting arrives, then verify the previous cohort remains healthy.
+   If the transaction fails after the operator's local cutover step, do not
+   create a second assignment or retry blindly; verify current binding and
+   assignment state and use the separately approved manual rollback plan.
+   If committed but wake fails, the incremented generation persists for
+   recovery reconciliation; never activate a local fallback automatically.

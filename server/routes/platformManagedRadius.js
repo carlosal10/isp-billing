@@ -21,7 +21,7 @@ router.get('/candidates',async(req,res)=>{
    require('../models/RadiusServer').find({tenantId,enabled:true,connectionMode:'wireguard',protocol:'udp',authenticationPort:1812,accountingPort:1813}).select('name host managedRouterId').limit(100).lean(),
    require('../models/NetworkAssignment').find({tenantId,accessType:'pppoe',status:{$ne:'released'},desiredState:{$ne:'absent'}}).select('routerId radiusServerId authenticationMode username pppProfile status desiredState').limit(500).lean()
  ]);
- res.json({ok:true,routers,servers,assignments,migrationEnabled:process.env.MANAGED_RADIUS_MIGRATION_ENABLED==='true'});
+ res.json({ok:true,routers,servers,assignments,migrationEnabled:process.env.MANAGED_RADIUS_MIGRATION_ENABLED==='true',extensionEnabled:process.env.MANAGED_RADIUS_COHORT_EXTENSION_ENABLED==='true'});
 });
 router.post('/register-server',async(req,res)=>{
  const {tenantId,routerId,confirmRouterId,sharedSecret}=req.body||{};
@@ -47,6 +47,16 @@ router.post('/prepare-migration',async(req,res)=>{
  const {tenantId,assignmentId,radiusServerId,password,confirmAssignmentId}=req.body||{};
  try{const result=await require('../services/managedRadiusMigrationService').prepare({tenantId,assignmentId,radiusServerId,password,confirmAssignmentId,adminId:req.user.sub});res.json({ok:true,...result});}
  catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Migration preparation could not be confirmed'});}
+});
+router.get('/:id/extension-plan',async(req,res)=>{
+ const {tenantId,assignmentId,radiusServerId}=req.query;
+ try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extensionPlan({tenantId,bindingId:req.params.id,assignmentId,radiusServerId})});}
+ catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension review unavailable'});}
+});
+router.post('/:id/extend',async(req,res)=>{
+ const {tenantId,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmProfile,confirmRateLimit,confirmValidUntil,confirmPlanId}=req.body||{};
+ try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extend({tenantId,bindingId:req.params.id,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmProfile,confirmRateLimit,confirmValidUntil,confirmPlanId,adminId:req.user.sub})});}
+ catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension not confirmed'});}
 });
 router.post('/:id/activate',async(req,res)=>{
  try{

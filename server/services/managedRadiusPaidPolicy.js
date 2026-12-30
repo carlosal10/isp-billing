@@ -12,7 +12,7 @@ const RATE=/^[1-9][0-9]{0,8}[kKMGT]?\/[1-9][0-9]{0,8}[kKMGT]?$/;
 const id=v=>String(v||'');
 const same=(a,b)=>id(a)===id(b);
 const privateIPv4=v=>typeof v==='string'&&isIPv4(v)&&(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(v));
-function eligibility({assignment:a,customer:c,plan:p,entitlements,binding,now=Date.now(),decrypt}){
+function eligibleTerms({assignment:a,customer:c,plan:p,entitlements,binding,now=Date.now()}){
   if(!binding||binding.enabled!==true||![binding.tenantId,binding.routerId,binding.radiusServerId].every(v=>ID.test(id(v))))return null;
   if(!a||a.authenticationMode!=='radius'||a.accessType!=='pppoe'||!same(a.tenantId,binding.tenantId)||!same(a.routerId,binding.routerId)||!same(a.radiusServerId,binding.radiusServerId)||!['active','provisioning'].includes(a.status)||a.desiredState!=='present'||a.manualState==='suspended'||a.billingState!=='allowed'||(a.fup?.desired||'normal')!=='normal')return null;
   if(!c||!same(c._id,a.customerId)||!same(c.tenantId,binding.tenantId)||c.connectionType!=='pppoe'||c.status!=='active'||c.privacyProfile?.isAnonymized===true)return null;
@@ -22,14 +22,19 @@ function eligibility({assignment:a,customer:c,plan:p,entitlements,binding,now=Da
   if(!Number.isFinite(end)||Math.floor(end/1000)<=Math.floor(now/1000))return null;
   if(a.macAddress&&!MAC.test(a.macAddress))return null;
   if(typeof a.username!=='string'||!USER.test(a.username)||typeof a.pppProfile!=='string'||!PROFILE.test(a.pppProfile)||typeof p.rateLimit!=='string'||!RATE.test(p.rateLimit)||a.ipAddress&&!privateIPv4(a.ipAddress))return null;
+  return {tenantId:id(binding.tenantId),routerId:id(binding.routerId),username:a.username,profile:a.pppProfile,rateLimit:p.rateLimit,validUntil:Math.floor(end/1000),enabled:true,ipAddress:a.ipAddress||null,...(a.macAddress?{callerId:a.macAddress.toUpperCase()}: {})};
+}
+function eligibility(args){
+  const terms=eligibleTerms(args);
+  if(!terms)return null;
+  const {assignment:a,decrypt}=args;
   // Never fall back to plaintext, a malformed encrypted credential, or the
   // legacy local-secret lookup. Only a reviewed, encrypted RADIUS assignment.
   if(typeof a.provisioningPassword!=='string'||!a.provisioningPassword.startsWith('enc:v1:'))return null;
   let password;
   try{password=decrypt(a.provisioningPassword);}catch{return null;}
   if(typeof password!=='string'||!PASSWORD.test(password))return null;
-  return {tenantId:id(binding.tenantId),routerId:id(binding.routerId),username:a.username,password,
-    profile:a.pppProfile,rateLimit:p.rateLimit,validUntil:Math.floor(end/1000),enabled:true,ipAddress:a.ipAddress||null,...(a.macAddress?{callerId:a.macAddress.toUpperCase()}: {})};
+  return {...terms,password};
 }
 
 function compilePaidPolicy({fixtures,now=Date.now(),leaseSeconds=21600,decrypt}){
@@ -76,4 +81,4 @@ async function loadPaidRouterPolicy(binding,{now=Date.now(),leaseSeconds=21600}=
   }
   return compilePaidPolicy({fixtures,now,leaseSeconds,decrypt});
 }
-module.exports={eligibility,compilePaidPolicy,loadPaidRouterPolicy};
+module.exports={eligibleTerms,eligibility,compilePaidPolicy,loadPaidRouterPolicy};
