@@ -443,3 +443,91 @@ local secret only after verified billing entitlement. Once any short credential
 is migrated, disabling the gateway flag or rolling back to older gateway
 images would deny that identity on reconnect; plan subscriber recovery before
 such a rollback. Do not change any other local PPPoE account.
+
+#### Upgrade of the already-running controlled billing listener (legacy pilot)
+
+This guarded upgrade is intentionally limited to the existing 10.8.0.2 NAS
+and the two running `swiftbridge-radius-billing` containers. Do **not** reuse
+the initial lifecycle installer or the pre-activation lab rollback. Those were
+for a different state. This upgrade refuses a nonempty authorization cache,
+a pending disconnect, changed policy generation, expired cache lease on apply,
+unexpected containers, new topology, non-private listeners, changed private
+inputs or unrecognized image IDs. It does not cover a later cohort with
+existing paid RADIUS users: that needs a separate migration-window plan.
+
+1. On an isolated checkout at the approved exact commit, run full CI,
+   including `python3 -m unittest discover -s scripts/radius-accounting` and
+   real isolated FreeRADIUS lifecycle smoke. Do not deploy from a moving branch.
+2. Verify the current production backend / frontend versions and preserve
+   rollback IDs. Separately deploy the approved application revision **with
+   `MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED` unset or false**. Keep the
+   existing cohort gate and normal accounting settings unchanged. Confirm
+   the backend is healthy; this backend accepts the new signed receipt without
+   permitting a legacy migration. Keep the application legacy gate off through
+   the entire gateway upgrade and possible automatic rollback.
+3. Under separate stage-only approval, on the **root VPS shell**, use an exact
+   detached, clean checkout of this upgrade commit:
+
+   ```bash
+   python3 /path/to/checkout/scripts/radius-accounting/legacy_gateway_upgrade.py stage /path/to/checkout APPROVED_COMMIT_SHA
+   ```
+
+   Substitute the actual 40-character reviewed commit; do not run the literal
+   placeholder. This checks 300 MiB available RAM/3 GiB disk, the exact active
+   Compose mounts and resources, stopped original lab auth, private UDP
+   1812/1813, WireGuard health, the current encrypted policy (zero accounts
+   and pending disconnects), and unchanged NAS/gateway config. Builds only two
+   images, under unique tags, saves exact original image IDs and rollback
+   Compose, verifies the new images read the cache offline and share the
+   FreeRADIUS group. Temporary verification containers are network-disabled
+   and automatically removed. The stage produces a root-private permanent
+   directory under `/opt/swiftbridge-radius-legacy-upgrades/`, including a copy
+   of the installer and encrypted cache **evidence only**. It does not stop,
+   start or recreate any existing container. A failed stage is not reusable.
+   Never print or upload the manifest, config files, key, or encrypted backup.
+
+   Expect `LEGACY GATEWAY UPGRADE STAGED ONLY`. Save only the printed stage
+   path, not the private contents. Confirm from the router that no active
+   RADIUS PPPoE session exists and that local subscribers remain online before
+   approving the cutover. Do not disconnect real subscribers to make this pass.
+4. Separately approve the listener cutover only while the application legacy
+   gate is off, no migration has been performed, and the exact stage is valid.
+   The command must use the exact printed path in both places:
+
+   ```bash
+   python3 /opt/swiftbridge-radius-legacy-upgrades/STAGE/legacy_gateway_upgrade.py apply /opt/swiftbridge-radius-legacy-upgrades/STAGE APPLY-GATED-LEGACY-UPGRADE
+   ```
+
+   The script stops only the billing agent, checks the policy again, then
+   recreates auth and agent with the approved compatibility setting. There
+   is a brief RADIUS-authentication interruption; current local PPPoE sessions,
+   WireGuard, relay and accounting receiver/worker are not restarted. It
+   verifies new immutable images, private listeners, unchanged existing
+   services, root-written auth runtime flag and a fresh signed cache receipt.
+   If the gate cannot be verified, do not enable application migration.
+   The script attempts rollback on failure when the exact generation remains
+   empty. An unverified rollback or interruption is a stop condition.
+   Expect `LEGACY GATEWAY UPGRADE VERIFIED`; verify the platform binding
+   capability/receipt in the application independently. Only then seek
+   explicit permission to enable the application legacy migration flag.
+5. While the application gate is OFF and **no subscriber has been migrated
+   since staging**, separately approved manual rollback uses:
+
+   ```bash
+   python3 /opt/swiftbridge-radius-legacy-upgrades/STAGE/legacy_gateway_upgrade.py rollback /opt/swiftbridge-radius-legacy-upgrades/STAGE ROLLBACK-NO-LEGACY-MIGRATIONS
+   ```
+
+   It restores only the two previous image/config combinations using the same
+   live mounts and policy; it does not reset, delete or restore any cache or
+   accounting spool. The old agent must confirm a fresh receipt and the
+   private listener must return. A different binding/policy generation,
+   nonempty cache, pending disconnect or unexpected topology/image refuses
+   rollback. A migrated or previously migrated short credential needs an
+   explicitly reviewed subscriber recovery plan, not this rollback. Never
+   restart the obsolete lab-only service.
+6. After success the new stage directory is permanent Compose control
+   configuration; retain it and the immutable tagged rollback images. Do not
+   invoke older activation scripts or use the original Compose pair to recreate
+   the upgraded containers. Their original files are retained unchanged for
+   provenance. Docker restart policies preserve the active containers at boot.
+   Do not prune the retained images until a separately approved retirement.
