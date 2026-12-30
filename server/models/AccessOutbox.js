@@ -13,5 +13,7 @@ const schema = new mongoose.Schema({
   completedAt: Date,
 }, { timestamps: true });
 schema.index({ tenantId: 1, customerId: 1 }, { unique: true });
+// Required for tenant-local keyset diagnostic pages. Additive, non-unique.
+schema.index({ tenantId: 1, _id: 1 });
 schema.index({ status: 1, nextAttemptAt: 1, leaseUntil: 1 });
 module.exports = mongoose.model('AccessOutbox', schema);

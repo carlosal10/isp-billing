@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/apiClient";
 import { useAuth } from "../context/AuthContext";
+import AccessWorkDiagnostics from "../components/AccessWorkDiagnostics";
 
 function formatDateTime(value) {
   if (!value) return "-";
@@ -211,6 +212,8 @@ export default function OperationsHealth() {
           {!health?.modules?.length ? <div style={{ color: "#64748b" }}>{loading ? "Loading modules..." : "No module data available."}</div> : null}
         </div>
       </SectionCard>
+
+      <AccessWorkDiagnostics />
 
       <SectionCard title="Action Queue" subtitle={health ? `${health.issues?.length || 0} prioritized operational issue(s).` : "Operational status not verified."}>
         <div style={{ display: "grid", gap: 12 }}>

@@ -438,7 +438,7 @@ async function summarizeCommunications(tenantId, issues) {
 
 // These are observation-age/queue thresholds, not subscriber outage SLAs.
 const READ_BUDGET_MS = 5000;
-const ACCESS_DELAY_MS = 10 * 60 * 1000;
+const { overdueWorkFilter } = require('./accessWorkDiagnostics');
 const ACCOUNTING_STALE_MS = 15 * 60 * 1000;
 
 async function tenantFacetCounts(Model, tenantId, facets) {
@@ -461,11 +461,7 @@ async function summarizeServiceOutcomes(tenantId, issues, now = new Date()) {
     manualState: { $ne: 'suspended' }, 'fup.desired': { $ne: 'blocked' },
   };
   const lastConfirmed = { lastSynchronizedAt: { $type: 'date', $lte: now } };
-  const eligibleQueue = {
-    status: { $in: ['pending', 'processing'] },
-    nextAttemptAt: { $lt: new Date(+now - ACCESS_DELAY_MS) },
-    $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
-  };
+  const eligibleQueue = overdueWorkFilter(now);
   const staleBefore = new Date(+now - ACCOUNTING_STALE_MS);
   const [assignments, access, network, accounting] = await Promise.all([
     tenantFacetCounts(NetworkAssignment, tenantId, {

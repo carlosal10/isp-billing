@@ -30,4 +30,17 @@ router.get('/', async (req, res) => {
     }
 });
 
+// Read-only tenant dashboard summaries
+router.get('/billing-overview', async (req,res)=>{
+    try {
+        const {dashboardBillingOverview}=require('../services/dashboardBillingOverview');
+        res.set('Cache-Control','no-store').json(await dashboardBillingOverview({tenantId:req.tenantId,duePage:req.query.duePage,expiredPage:req.query.expiredPage}));
+    } catch(err){res.status(err.statusCode||503).json({message:err.statusCode?err.message:'Billing overview unavailable'});}
+});
+router.post('/session-customers',async(req,res)=>{
+    try {
+        const {dashboardSessionCustomers}=require('../services/dashboardSessionCustomers');
+        res.set('Cache-Control','no-store').json(await dashboardSessionCustomers(req.tenantId,req.body?.sessions));
+    } catch(err){res.status(err.statusCode||503).json({message:err.statusCode?err.message:'Customer identity lookup unavailable'});}
+});
 module.exports = router;

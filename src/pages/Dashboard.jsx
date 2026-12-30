@@ -16,23 +16,21 @@ import { QuickCounters } from "../components/dashboard/QuickCounters";
 import {
   REFRESH_FAST_MS,
   REFRESH_SLOW_MS,
-  buildCustomerByAccountIndex,
-  buildCustomerByStaticIpIndex,
-  buildPaymentMetaByCustomerId,
-  computeDashboardCounters,
-  computeDueSoon,
-  computeExpired,
   enrichOnlineSessions,
   retry,
 } from "../components/dashboard/dashboardUtils";
+import { lookupSessionCustomers } from "../components/dashboard/sessionCustomerLookup";
 import { usePageVisibility } from "../components/dashboard/usePageVisibility";
 import { useAuth } from "../context/AuthContext";
 import { useServer } from "../context/ServerContext";
 import { api } from "../lib/apiClient";
 
-export default function Dashboard() {
-  const { isAuthenticated, token, ispId, user } = useAuth();
-  const { selected: selectedServer = "" } = useServer();
+export default function Dashboard(){
+  const auth=useAuth(),{selected:selectedServer=""}=useServer();
+  return <ScopedDashboard key={JSON.stringify([auth.ispId||"",selectedServer])} auth={auth} selectedServer={selectedServer}/>;
+}
+function ScopedDashboard({auth,selectedServer}){
+  const {isAuthenticated,token,ispId,user}=auth;
   const sessionScopeKey = JSON.stringify([ispId || "",selectedServer]);
   const sessionScopeRef = useRef(sessionScopeKey);
   sessionScopeRef.current = sessionScopeKey;
@@ -52,16 +50,19 @@ export default function Dashboard() {
     pendingInvoices: 0,
   });
 
-  const [customers, setCustomers] = useState([]);
-  const [payments, setPayments] = useState([]);
+  const [billingOverview,setBillingOverview]=useState(null);
+  const [billingPages,setBillingPages]=useState({due:1,expired:1});
+  const billingScopeKey=JSON.stringify([ispId||"",billingPages.due,billingPages.expired]);
+  const billingScopeRef=useRef(billingScopeKey);billingScopeRef.current=billingScopeKey;
+  const [billingScope,setBillingScope]=useState(null);
+  const currentBilling=billingScope===billingScopeKey?billingOverview:null;
   const [pppoeSessions, setPppoeSessions] = useState([]);
   const [hotspotSessions, setHotspotSessions] = useState([]);
   const [staticSessions, setStaticSessions] = useState([]);
 
   const [loading, setLoading] = useState({
     stats: true,
-    customers: true,
-    payments: true,
+    billing: true,
     sessions: true,
     status: true,
   });
@@ -79,12 +80,12 @@ export default function Dashboard() {
   const [didMount, setDidMount] = useState(false);
   const [acting, setActing] = useState({});
 
-  const customersSectionRef = useRef(null);
+  const customersSectionRef=useRef(null),detailRequest=useRef(null),sessionsRequest=useRef(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
+      mountedRef.current=false;detailRequest.current?.abort();sessionsRequest.current?.abort();
     };
   }, []);
 
@@ -95,14 +96,15 @@ export default function Dashboard() {
         setLoading((l) => ({ ...l, status: true }));
         const data = await retry(
           async () => {
-            const a = await api.get("/mikrotik/status", { signal });
+            const options={signal,...(selectedServer?{headers:{"x-isp-server":selectedServer}}:{})};
+            const a=await api.get("/mikrotik/status",options);
             if (a.data?.ok) return a.data;
-            const b = await api.get("/mikrotik/ping", { signal });
+            const b = await api.get("/mikrotik/ping", options);
             return b.data;
           },
           { attempts: 2 }
         );
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || signal?.aborted) return;
         setMikrotik({
           connected: !!data?.connected,
           identity: data?.identity || data?.routerIdentity || "",
@@ -111,14 +113,14 @@ export default function Dashboard() {
         });
         setErrors((e) => ({ ...e, status: null }));
       } catch (e) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || signal?.aborted) return;
         setMikrotik((m) => ({ ...m, connected: false }));
         setErrors((er) => ({ ...er, status: e?.message || String(e) }));
       } finally {
-        if (mountedRef.current) setLoading((l) => ({ ...l, status: false }));
+        if (mountedRef.current && !signal?.aborted) setLoading((l) => ({ ...l, status: false }));
       }
     },
-    [isAuthenticated, token, ispId]
+    [isAuthenticated, token, ispId, selectedServer]
   );
 
   const loadStats = useCallback(
@@ -127,62 +129,39 @@ export default function Dashboard() {
       try {
         setLoading((l) => ({ ...l, stats: true }));
         const { data } = await api.get("/stats", { signal });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || signal?.aborted) return;
         setStats((s) => ({ ...s, ...data }));
         setErrors((e) => ({ ...e, stats: null }));
       } catch (e) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || signal?.aborted) return;
         setErrors((er) => ({ ...er, stats: e?.message || String(e) }));
       } finally {
-        if (mountedRef.current) setLoading((l) => ({ ...l, stats: false }));
+        if (mountedRef.current && !signal?.aborted) setLoading((l) => ({ ...l, stats: false }));
       }
     },
     [isAuthenticated, token, ispId]
   );
 
-  const loadCustomers = useCallback(
-    async (signal) => {
-      if (!isAuthenticated || !token || !ispId) return;
-      try {
-        setLoading((l) => ({ ...l, customers: true }));
-        const { data } = await api.get("/customers", { signal });
-        if (!mountedRef.current) return;
-        setCustomers(Array.isArray(data) ? data : []);
-        setErrors((e) => ({ ...e, customers: null }));
-      } catch (e) {
-        if (!mountedRef.current) return;
-        setErrors((er) => ({ ...er, customers: e?.message || String(e) }));
-      } finally {
-        if (mountedRef.current) setLoading((l) => ({ ...l, customers: false }));
-      }
-    },
-    [isAuthenticated, token, ispId]
-  );
-
-  const loadPayments = useCallback(
-    async (signal) => {
-      if (!isAuthenticated || !token || !ispId) return;
-      try {
-        setLoading((l) => ({ ...l, payments: true }));
-        const { data } = await api.get("/payments", { signal });
-        if (!mountedRef.current) return;
-        setPayments(Array.isArray(data) ? data : []);
-        setErrors((e) => ({ ...e, payments: null }));
-      } catch (e) {
-        if (!mountedRef.current) return;
-        setErrors((er) => ({ ...er, payments: e?.message || String(e) }));
-      } finally {
-        if (mountedRef.current) setLoading((l) => ({ ...l, payments: false }));
-      }
-    },
-    [isAuthenticated, token, ispId]
-  );
+  const loadBillingOverview=useCallback(async signal=>{
+    if(!isAuthenticated||!token||!ispId)return;
+    const current=()=>mountedRef.current&&billingScopeRef.current===billingScopeKey&&!signal?.aborted;
+    try{
+      setLoading(l=>({...l,billing:true}));
+      const {data}=await api.get("/stats/billing-overview",{signal,params:{duePage:billingPages.due,expiredPage:billingPages.expired}});
+      if(!current())return;
+      if(!data?.counts||!Array.isArray(data?.dueSoon?.rows)||!Array.isArray(data?.expired?.rows)||!Array.isArray(data?.collections?.days))throw Error("Invalid billing overview");
+      setBillingOverview(data);setBillingScope(billingScopeKey);setErrors(e=>({...e,billing:null}));
+    }catch{if(current())setErrors(e=>({...e,billing:"Could not refresh billing overview."}));}
+    finally{if(current())setLoading(l=>({...l,billing:false}));}
+  },[isAuthenticated,token,ispId,billingScopeKey,billingPages.due,billingPages.expired]);
 
   const loadSessions = useCallback(
     async (signal) => {
       if (!isAuthenticated || !token || !ispId) return;
-      const current = () => mountedRef.current && sessionScopeRef.current === sessionScopeKey && !signal?.aborted;
-      const options = { signal, ...(selectedServer ? { headers: { 'x-isp-server': selectedServer } } : {}) };
+      const controller=new AbortController();sessionsRequest.current?.abort();sessionsRequest.current=controller;
+      const effectiveSignal=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
+      const current=()=>mountedRef.current&&sessionScopeRef.current===sessionScopeKey&&!effectiveSignal.aborted;
+      const options={signal:effectiveSignal, ...(selectedServer ? { headers: { 'x-isp-server': selectedServer } } : {}) };
       try {
         setLoading((l) => ({ ...l, sessions: true }));
 
@@ -217,10 +196,14 @@ export default function Dashboard() {
 
         if (!current()) return;
         setSessionScope(sessionScopeKey);
-        setPppoeSessions(pppoe);
-        setHotspotSessions(hs);
-        setStaticSessions(st);
-        setErrors((e) => ({ ...e, sessions: null }));
+        setPppoeSessions(pppoe.map(row=>({...row,_dashboardCustomer:null})));
+        setHotspotSessions(hs.map(row=>({...row,_dashboardCustomer:null})));
+        setStaticSessions(st.map(row=>({...row,_dashboardCustomer:null})));
+        setErrors(e=>({...e,sessions:null}));
+        const identities=await lookupSessionCustomers({pppoe,hotspot:hs,staticRows:st,options});
+        if(!current())return;
+        setPppoeSessions(identities.pppoe);setHotspotSessions(identities.hotspot);setStaticSessions(identities.staticRows);
+        setErrors(e=>({...e,sessions:null,identities:identities.partial?"Some customer names could not be safely matched; live sessions remain visible.":null}));
       } catch (e) {
         if (!current()) return;
         setSessionScope(sessionScopeKey);
@@ -243,15 +226,15 @@ export default function Dashboard() {
     async (account, endpoint, fallbackMessage) => {
       setActingFlag(account, true);
       try {
-        await api.post(endpoint);
-        await loadSessions();
+        await api.post(endpoint,undefined,selectedServer?{headers:{"x-isp-server":selectedServer}}:{});
+        if(mountedRef.current)await loadSessions();
       } catch (e) {
         setToast({ type: "error", message: e?.message || fallbackMessage });
       } finally {
         setActingFlag(account, false);
       }
     },
-    [loadSessions, setActingFlag]
+    [loadSessions, setActingFlag, selectedServer]
   );
 
   const enableAccount = useCallback(
@@ -284,8 +267,6 @@ export default function Dashboard() {
     Promise.all([
       loadMikrotikStatus(ctrl.signal),
       loadStats(ctrl.signal),
-      loadCustomers(ctrl.signal),
-      loadPayments(ctrl.signal),
       loadSessions(ctrl.signal),
     ]);
     return () => ctrl.abort();
@@ -294,26 +275,22 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!isAuthenticated || !token || !ispId || !pageVisible) return undefined;
-    const id = setInterval(() => {
-      const ctrl = new AbortController();
-      loadMikrotikStatus(ctrl.signal);
-      loadSessions(ctrl.signal);
-    }, REFRESH_FAST_MS);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, token, ispId, pageVisible, selectedServer]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !token || !ispId || !pageVisible) return undefined;
-    const id = setInterval(() => {
-      const ctrl = new AbortController();
-      loadStats(ctrl.signal);
-      loadPayments(ctrl.signal);
-      loadCustomers(ctrl.signal);
-    }, REFRESH_SLOW_MS);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, token, ispId, pageVisible]);
+    const ctrl=new AbortController();let timeout;
+    async function refresh(){await Promise.all([loadMikrotikStatus(ctrl.signal),loadSessions(ctrl.signal)]);if(!ctrl.signal.aborted)timeout=setTimeout(refresh,REFRESH_FAST_MS);}
+    timeout=setTimeout(refresh,REFRESH_FAST_MS);return()=>{ctrl.abort();clearTimeout(timeout);};
+  },[isAuthenticated,token,ispId,pageVisible,selectedServer,loadMikrotikStatus,loadSessions]);
+  useEffect(()=>{
+    if(!isAuthenticated||!token||!ispId||!pageVisible)return undefined;
+    const ctrl=new AbortController();let timeout;
+    async function refresh(){await loadStats(ctrl.signal);if(!ctrl.signal.aborted)timeout=setTimeout(refresh,REFRESH_SLOW_MS);}
+    timeout=setTimeout(refresh,REFRESH_SLOW_MS);return()=>{ctrl.abort();clearTimeout(timeout);};
+  },[isAuthenticated,token,ispId,pageVisible,loadStats]);
+  useEffect(()=>{
+    if(!isAuthenticated||!token||!ispId||!pageVisible)return undefined;
+    const ctrl=new AbortController();let timeout;
+    async function refresh(){await loadBillingOverview(ctrl.signal);if(!ctrl.signal.aborted)timeout=setTimeout(refresh,REFRESH_SLOW_MS);}
+    refresh();return()=>{ctrl.abort();clearTimeout(timeout);};
+  },[isAuthenticated,token,ispId,pageVisible,loadBillingOverview]);
 
   const scrollToCustomers = useCallback(() => {
     try {
@@ -339,13 +316,14 @@ export default function Dashboard() {
       try {
         const id = item?._id || item?.id;
         if (!id) return;
-        const { data } = await api.get(`/customers/by-id/${id}`);
-        if (!mountedRef.current) return;
+        detailRequest.current?.abort();const ctrl=new AbortController();detailRequest.current=ctrl;
+        const {data}=await api.get(`/customers/by-id/${encodeURIComponent(id)}`,{signal:ctrl.signal});
+        if(!mountedRef.current||ctrl.signal.aborted)return;
         setInlineCustomer(data);
         setCustomerModal({ open: false, customer: null });
         setTimeout(scrollToCustomers, 0);
       } catch (e) {
-        setToast({ type: "error", message: e?.message || "Failed to open customer" });
+        if(mountedRef.current&&e?.name!=="CanceledError"&&e?.name!=="AbortError")setToast({type:"error",message:e?.message||"Failed to open customer"});
       }
     },
     [scrollToCustomers]
@@ -359,7 +337,8 @@ export default function Dashboard() {
 
       if (access?.reloadCustomer && access?.customerId) {
         try {
-          const { data } = await api.get(`/customers/by-id/${access.customerId}`);
+          const {data}=await api.get(`/customers/by-id/${encodeURIComponent(access.customerId)}`);
+          if(!mountedRef.current)return;
           reloadedCustomer = data || null;
         } catch (err) {
           setToast({ type: "error", message: err?.message || "Failed to reload customer" });
@@ -395,13 +374,12 @@ export default function Dashboard() {
         );
       }
 
-      await loadCustomers();
+      if(!mountedRef.current)return;
+      await Promise.all([loadSessions(),loadBillingOverview()]);
     },
-    [loadCustomers]
+    [loadSessions,loadBillingOverview]
   );
 
-  const customerByAccount = useMemo(() => buildCustomerByAccountIndex(customers), [customers]);
-  const customerByStaticIp = useMemo(() => buildCustomerByStaticIpIndex(customers), [customers]);
 
   const enrichedOnline = useMemo(
     () =>
@@ -411,8 +389,6 @@ export default function Dashboard() {
         staticSessions: sessionScope === sessionScopeKey ? staticSessions : [],
         showHotspot,
         showStatic,
-        customerByAccount,
-        customerByStaticIp,
       }),
     [
       pppoeSessions,
@@ -422,31 +398,11 @@ export default function Dashboard() {
       sessionScopeKey,
       showHotspot,
       showStatic,
-      customerByAccount,
-      customerByStaticIp,
     ]
   );
 
-  const paymentMetaByCustomerId = useMemo(
-    () => buildPaymentMetaByCustomerId(payments),
-    [payments]
-  );
-
-  const dueSoon = useMemo(
-    () => computeDueSoon(customers, paymentMetaByCustomerId),
-    [customers, paymentMetaByCustomerId]
-  );
-
-  const expired = useMemo(
-    () => computeExpired(customers, paymentMetaByCustomerId),
-    [customers, paymentMetaByCustomerId]
-  );
-
-  const computed = useMemo(
-    () => computeDashboardCounters({ enrichedOnline, dueSoon, expired, customers }),
-    [enrichedOnline, dueSoon, expired, customers]
-  );
-
+  const computed={onlineCount:sessionScope===sessionScopeKey&&!errors.sessions?enrichedOnline.length:"—",dueCount:currentBilling?.counts?.dueCount??"—",expiredCount:currentBilling?.counts?.expiredCount??"—",totalCustomers:currentBilling?.counts?.totalCustomers??"—",staticInactiveCount:currentBilling?.counts?.staticInactiveCount??"—"};
+  const onBillingPage=(kind,page)=>setBillingPages(current=>({...current,[kind]:page}));
   useEffect(() => {
     if (toast && toastRef.current) toastRef.current.focus();
     if (!toast) return undefined;
@@ -476,6 +432,8 @@ export default function Dashboard() {
             <div className="skel" style={{ height: 64 }} />
             <div className="skel" style={{ height: 64 }} />
           </div>
+        ) : errors.stats ? (
+          <p role="alert">Dashboard statistics unavailable.</p>
         ) : (
           <StatsCards stats={stats} />
         )}
@@ -502,6 +460,7 @@ export default function Dashboard() {
           />
         </div>
 
+        {errors.identities&&<p role="status">{errors.identities}</p>}
         <OnlineUsersSection
           enrichedOnline={enrichedOnline}
           loadingSessions={loading.sessions || sessionScope !== sessionScopeKey}
@@ -520,9 +479,9 @@ export default function Dashboard() {
           onEnableStaticQueue={enableStaticQueue}
         />
 
-        <ExpiryTablesSection dueSoon={dueSoon} expired={expired} />
-
-        <CollectionsTrendCard payments={payments} />
+        {errors.billing&&<p role="alert">{errors.billing}{currentBilling?" Showing last verified data.":""}</p>}
+        <ExpiryTablesSection dueSoon={currentBilling?.dueSoon} expired={currentBilling?.expired} loading={loading.billing} onPage={onBillingPage} asOf={currentBilling?.asOf}/>
+        <CollectionsTrendCard collections={currentBilling?.collections} loading={loading.billing}/>
       </div>
 
       {!!toast && (

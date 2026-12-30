@@ -3,6 +3,7 @@
 const bcrypt = require('bcryptjs');
 const AuditLog = require('../models/AuditLog');
 const Customer = require('../models/customers');
+const { portalSessionVersion, portalVersionFilter } = require('./customerPortalIdentity');
 
 function serviceError(statusCode, message) {
   const error = new Error(message);
@@ -78,17 +79,20 @@ async function updateCustomerPortalAccess({
 
   const before = serializePortalProfile(customer);
   const changed = [];
+  const set = {};
+  const version = portalSessionVersion(customer);
+  if (version === null) throw serviceError(409, 'Portal access state needs review');
 
   if (normalized.hasEnabled) {
-    customer.set('portalProfile.isEnabled', normalized.isEnabled);
+    set['portalProfile.isEnabled'] = normalized.isEnabled;
     changed.push('isEnabled');
   }
 
   if (normalized.hasPin) {
-    customer.set('portalProfile.pinHash', await bcrypt.hash(normalized.pin, 12));
+    set['portalProfile.pinHash'] = await bcrypt.hash(normalized.pin, 12);
     changed.push('pin');
   } else if (normalized.clearPin) {
-    customer.set('portalProfile.pinHash', null);
+    set['portalProfile.pinHash'] = null;
     changed.push('pin');
   }
 
@@ -96,8 +100,9 @@ async function updateCustomerPortalAccess({
     throw serviceError(400, 'No portal access changes provided');
   }
 
-  customer.set('portalProfile.sessionVersion', Number(customer.portalProfile?.sessionVersion || 0) + 1);
-  const updated = await customer.save();
+  const updated = await Customer.findOneAndUpdate({ _id: customerId, tenantId, ...portalVersionFilter(version) },
+    { $set: set, $inc: { 'portalProfile.sessionVersion': 1 } }, { new: true, runValidators: true });
+  if (!updated) throw serviceError(409, 'Portal access changed. Refresh and try again.');
   const after = serializePortalProfile(updated);
 
   await AuditLog.create({

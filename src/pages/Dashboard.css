@@ -392,3 +392,5 @@ tfoot td {
 .recorded-usage-cell { min-width: 140px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .recorded-usage-cell strong { display: block; color: var(--ds-primary, #071a2f); }
 .recorded-usage-cell small { display: block; margin-top: 2px; color: #475569; font-size: .76rem; line-height: 1.45; }
+
+.billing-overview-pagination {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap;}

@@ -797,6 +797,30 @@ paths:
       responses:
         '200': { description: OK }
         '404': { description: Not found }
+  /ops-health/access-work:
+    get:
+      summary: Tenant owner/admin read-only review of access and network work
+      description: Keyset-paginated, tenant-scoped diagnostic records; no raw errors, credentials, or mutation. Pending and failed work does not establish an outage.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: queue
+          schema: { type: string, enum: [access, network], default: access }
+        - in: query
+          name: view
+          schema: { type: string, enum: [overdue, failed, open], default: overdue }
+        - in: query
+          name: cursor
+          schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+      responses:
+        '200': { description: Page of current work observations }
+        '400': { description: Invalid filter }
+        '403': { description: Insufficient role }
+        '500': { description: Diagnostic unavailable }
   /ops-health/summary:
     get:
       summary: Get a tenant operations health score with module status, risk counts, and prioritized issues
@@ -1912,9 +1936,27 @@ paths:
         '400': { description: Invalid resolution target }
         '404': { description: Not found }
         '409': { description: Queue claim conflict }
+  /portal-api/auth/challenge:
+    post:
+      summary: Start customer portal PIN setup or recovery with a code sent to the registered phone
+      description: Generic acknowledgement for eligible, unknown, blocked, ambiguous, or cooldown-limited identities. No account or phone data returned.
+      responses:
+        '200': { description: Generic challenge acknowledgement }
+        '400': { description: Invalid request format }
+        '429': { description: Rate limited }
+        '503': { description: Verification temporarily unavailable }
+  /portal-api/auth/challenge/complete:
+    post:
+      summary: Verify a single-use SMS code and save a private 6 to 8 digit portal PIN
+      description: Codes expire after ten minutes and are fenced to the current customer credential epoch. PIN is stored hashed and sessions are revoked.
+      responses:
+        '200': { description: PIN saved }
+        '400': { description: Invalid or expired verification code }
+        '429': { description: Rate limited }
+        '503': { description: Verification temporarily unavailable }
   /portal-api/auth/login:
     post:
-      summary: Authenticate a customer into the self-service portal using tenant name, account number, and registered contact or portal PIN
+      summary: Authenticate a customer into the self-service portal using workspace, account number, and configured portal PIN
       responses:
         '200': { description: OK }
         '401': { description: Invalid credentials }
@@ -3133,6 +3175,45 @@ paths:
         - bearerAuth: []
       responses:
         '200': { description: Dashboard summary counts }
+  /stats/billing-overview:
+    get:
+      summary: Tenant-wide billing expiry counts, bounded previews and confirmed daily receipts
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: duePage, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+        - { in: query, name: expiredPage, schema: { type: integer, minimum: 1, maximum: 10000, default: 1 } }
+      responses:
+        '200': { description: Complete counts, bounded expiry pages and fourteen UTC daily receipt buckets }
+        '400': { description: Invalid page or tenant scope }
+        '503': { description: Billing overview unavailable }
+  /stats/session-customers:
+    post:
+      summary: Read minimal customer summaries for up to fifty exact observed session identities
+      description: Tenant staff only; ambiguous matches are unknown. No router or billing mutation.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessions]
+              properties:
+                sessions:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [source, account]
+                    properties:
+                      source: { type: string, enum: [PPPoE, Hotspot, Static] }
+                      account: { type: string, maxLength: 128 }
+                      ip: { type: string, nullable: true }
+      responses:
+        '200': { description: Ordered customer summaries or null and partial flag }
+        '400': { description: Invalid session identity batch }
+        '403': { description: Tenant scope required }
+        '503': { description: Customer identity lookup unavailable }
   /hotspot-plans:
     get:
       summary: List configured hotspot plans

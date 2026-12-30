@@ -9,7 +9,7 @@ const requirePortalAuth = require('../middleware/requirePortalAuth');
 const {
   normalizePortalAccountNumber,
   normalizePortalTenantLookup,
-  resolvePortalLoginMethod,
+  resolvePortalLoginMethod, portalIdentityAvailable, portalSessionVersion, portalVersionFilter,
 } = require('../services/customerPortalIdentity');
 const { getPortalCustomer } = require('../services/customerPortalService');
 const { signCustomerPortalAccessToken } = require('../utils/jwt');
@@ -18,12 +18,15 @@ const { issuePortalChallenge, completePortalChallenge } = require('../services/p
 
 const router = express.Router();
 
+const validIdentifier = value => typeof value === 'string' && value.trim().length > 0 &&
+  value.length <= 120 && !/[\u0000-\u001f\u007f]/.test(value);
+
 const LoginSchema = z
   .object({
-    tenantName: z.string().min(1),
-    accountNumber: z.string().min(1),
-    credential: z.string().optional(),
-    pin: z.string().optional(),
+    tenantName: z.string().refine(validIdentifier),
+    accountNumber: z.string().refine(validIdentifier),
+    credential: z.string().max(120).optional(),
+    pin: z.string().max(8).optional(),
   })
   .refine((value) => value.credential || value.pin, {
     message: 'credential or pin is required',
@@ -38,26 +41,28 @@ function exactMatchRegex(value) {
 async function resolvePortalCustomer({ tenantName, accountNumber }) {
   const tenantLookup = normalizePortalTenantLookup(tenantName);
   const normalizedAccountNumber = normalizePortalAccountNumber(accountNumber);
-  const tenant = await Tenant.findOne({
+  const tenants = await Tenant.find({
     $or: [
       { name: exactMatchRegex(tenantLookup) },
       { subdomain: exactMatchRegex(tenantLookup) },
     ],
-  }).lean();
-  if (!tenant) return { tenant: null, customer: null };
+  }).select('_id name').limit(2).maxTimeMS(5000).lean();
+  // Case-insensitive names/subdomains may collide. Never choose arbitrarily.
+  if (tenants.length !== 1) return { tenant: null, customer: null };
+  const tenant = tenants[0];
 
-  const customer = await Customer.findOne({
+  const customers = await Customer.find({
     tenantId: tenant._id,
     accountNumber: exactMatchRegex(normalizedAccountNumber),
-  }).lean();
+  }).select('_id tenantId phone status privacyProfile.isAnonymized portalProfile.pinHash portalProfile.isEnabled portalProfile.sessionVersion').limit(2).maxTimeMS(5000).lean();
 
-  return { tenant, customer };
+  return { tenant, customer: customers.length === 1 ? customers[0] : null };
 }
 
 router.post('/challenge', portalChallengeLimiter, async (req, res) => {
   try {
     const { tenantName, accountNumber } = req.body || {};
-    if (typeof tenantName !== 'string' || typeof accountNumber !== 'string' || tenantName.length > 120 || accountNumber.length > 120) {
+    if (!validIdentifier(tenantName) || !validIdentifier(accountNumber)) {
       return res.status(400).json({ ok: false, error: 'Workspace and account number are required' });
     }
     return res.json(await issuePortalChallenge(await resolvePortalCustomer({ tenantName, accountNumber })));
@@ -78,11 +83,8 @@ router.post('/login', portalLoginLimiter, async (req, res) => {
 
     const { tenantName, accountNumber, credential, pin } = parsed.data;
     const { tenant, customer } = await resolvePortalCustomer({ tenantName, accountNumber });
-    if (!tenant || !customer) {
+    if (!tenant || !portalIdentityAvailable(customer) || portalSessionVersion(customer) === null) {
       return res.status(401).json({ ok: false, error: 'Invalid portal credentials' });
-    }
-    if (customer.portalProfile?.isEnabled === false) {
-      return res.status(403).json({ ok: false, error: 'Customer portal access is disabled' });
     }
 
     const loginMethod = await resolvePortalLoginMethod(
@@ -94,11 +96,21 @@ router.post('/login', portalLoginLimiter, async (req, res) => {
       return res.status(401).json({ ok: false, error: 'Invalid portal credentials' });
     }
 
-    const hydratedCustomer = await getPortalCustomer(String(tenant._id), String(customer._id));
-    const token = signCustomerPortalAccessToken({ tenant, customer: hydratedCustomer });
+    // Sign only the epoch whose PIN was verified, not a newer credential.
+    const verifiedVersion = portalSessionVersion(customer);
+    const hydratedCustomer = await getPortalCustomer(String(tenant._id), String(customer._id)).catch(err => {
+      if (err?.statusCode === 404) return null;
+      throw err;
+    });
+    if (!portalIdentityAvailable(hydratedCustomer) || portalSessionVersion(hydratedCustomer) !== verifiedVersion ||
+      hydratedCustomer.portalProfile?.pinHash !== customer.portalProfile?.pinHash) {
+      return res.status(401).json({ ok: false, error: 'Invalid portal credentials' });
+    }
+    const token = signCustomerPortalAccessToken({ tenant, customer: { ...hydratedCustomer, portalProfile: { ...hydratedCustomer.portalProfile, sessionVersion: verifiedVersion } } });
 
     await Customer.updateOne(
-      { _id: customer._id, tenantId: tenant._id },
+      { _id: customer._id, tenantId: tenant._id, ...portalVersionFilter(verifiedVersion),
+        'portalProfile.pinHash': customer.portalProfile.pinHash },
       {
         $set: {
           'portalProfile.lastLoginAt': new Date(),
@@ -122,7 +134,7 @@ router.post('/login', portalLoginLimiter, async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('portal login error:', err);
+    console.error('portal login error:', err?.name || 'Error');
     return res.status(500).json({ ok: false, error: 'Server error' });
   }
 });

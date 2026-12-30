@@ -57,3 +57,40 @@ server-side database execution limit per aggregation. A timeout makes the
 briefing unavailable, not zero or healthy. Verify index presence and query
 latency in a representative approved staging database before release; do not
 create or alter indexes on the live database merely to diagnose this screen.
+
+## Access work diagnostics
+
+An owner or admin can open **Review access work** on Operations Health only
+when needed. Choose access synchronization or network operations, then
+overdue (>10 minutes), failed or all unresolved. Each page contains at most
+25 work records in the UI (50 maximum API); ID-keyset pages are ordered by
+record insertion ID rather than due time. Counts are work records, never
+distinct customers. Observe the generated timestamp and refresh before acting;
+pages are not a transactional snapshot.
+
+An expired lease is different from a valid active lease, missing lease or
+invalid timestamp. The overview and overdue filter share the same threshold:
+pending/processing, due strictly earlier than ten minutes, no current lease.
+An unknown schedule must be checked rather than assumed ready, and a scheduled
+retry is not evidence that a worker is running. A failed row may be historical
+or superseded. No names, phone numbers, raw errors, lease tokens, credentials,
+idempotency keys, or operation payloads are returned. An exact non-anonymized
+customer link permits reviewing the existing activation timeline. Network
+assignment confirmation is shown only with an exact tenant/customer/router
+match and non-future timestamp; this is not a live connection test.
+
+There is no retry, queue replay, payment mutation, job enabling, or router
+command in this view. Review current billing/assignment state and consult
+the authorized platform operator before separately approving any recovery.
+Do not treat missing records, timeouts, or unavailable references as healthy.
+
+**Required index rollout gate:** the new keyset query explicitly hints
+`{ tenantId: 1, _id: 1 }` on both AccessOutbox and NetworkOperation.
+The source declares these additive non-unique indexes; they must exist on
+the approved database before the review becomes available. Check index
+readiness and representative latency in staging. App startup may create
+declared indexes automatically, so obtain explicit owner approval before
+production deployment/index creation. A missing index or a five-second
+database timeout fails closed (unavailable) rather than scanning across
+tenants or fabricating a zero result. Related rows are fetched only by
+the bounded page's exact reference IDs and tenant.

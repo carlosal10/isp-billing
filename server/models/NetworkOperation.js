@@ -22,6 +22,8 @@ const networkOperationSchema = new mongoose.Schema({
 }, { timestamps: true, versionKey: false });
 
 networkOperationSchema.index({ tenantId: 1, idempotencyKey: 1 }, { unique: true });
+// Required for tenant-local keyset diagnostic pages. Additive, non-unique.
+networkOperationSchema.index({ tenantId: 1, _id: 1 });
 networkOperationSchema.index({ status: 1, nextAttemptAt: 1 });
 
 module.exports = mongoose.model('NetworkOperation', networkOperationSchema);

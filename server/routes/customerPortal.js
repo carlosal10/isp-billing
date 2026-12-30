@@ -114,11 +114,11 @@ router.get('/incidents', async (req, res) => {
 
 router.post('/security/pin', async (req, res) => {
   try {
-    const result = await updatePortalPin(req.tenantId, req.portalCustomerId, req.body || {});
+    const result = await updatePortalPin(req.tenantId, req.portalCustomerId, req.body || {}, Number(req.user?.sessionVersion || 0));
     return res.json(result);
   } catch (err) {
-    console.error('portal pin update error:', err);
-    return res.status(err?.statusCode || 500).json({ error: err?.message || 'Failed to update portal PIN' });
+    console.error('portal pin update error:', err?.name || 'Error');
+    return res.status(err?.statusCode || 500).json({ error: err?.statusCode ? err.message : 'Failed to update portal PIN' });
   }
 });
 

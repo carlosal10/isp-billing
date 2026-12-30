@@ -2,6 +2,22 @@
 
 const { normalizeMsisdn } = require('../utils/stkPush');
 
+// Financial inactivity is not a portal suspension; archived history keeps
+// its existing policy. Privacy-anonymized or disabled identities are denied.
+function portalIdentityAvailable(customer) {
+  return !!customer && customer.status !== 'anonymized' &&
+    customer.portalProfile?.isEnabled !== false && customer.privacyProfile?.isAnonymized !== true;
+}
+function portalSessionVersion(customer) {
+  const version = customer?.portalProfile?.sessionVersion;
+  if (version === undefined) return 0;
+  return Number.isSafeInteger(version) && version >= 0 ? version : null;
+}
+function portalVersionFilter(version) {
+  return version === 0 ? { $or: [{ 'portalProfile.sessionVersion': 0 }, { 'portalProfile.sessionVersion': { $exists: false } }] }
+    : { 'portalProfile.sessionVersion': version };
+}
+
 function normalizePortalTenantLookup(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -43,6 +59,7 @@ async function resolvePortalLoginMethod(
 
 module.exports = {
   matchesCustomerCredential,
+  portalIdentityAvailable, portalSessionVersion, portalVersionFilter,
   normalizePortalAccountNumber,
   normalizePortalTenantLookup,
   resolvePortalLoginMethod,

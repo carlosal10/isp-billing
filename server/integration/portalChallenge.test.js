@@ -28,3 +28,27 @@ test('portal code requests are globally bounded per customer; old codes and chan
  await assert.rejects(completePortalChallenge({challengeId:next.challengeId,code,newPin:'123456'}),/Invalid or expired/);
  assert.equal((await Customer.findById(customer._id)).portalProfile.sessionVersion,0);
 });
+
+test('credential epoch changes invalidate pending codes; fresh OTP is single-use and scoped',async()=>{
+ const tenant=await Tenant.create({name:'Portal epoch fixture'});
+ const customer=await Customer.create({tenantId:tenant._id,name:'Epoch subscriber',accountNumber:'EPOCH-TEST',phone:'+254700000002',connectionType:'pppoe',status:'inactive'});
+ let code; const deliver=async(_tenant,_phone,body)=>{code=body.match(/\b\d{6}\b/)[0];};
+ const first=await issuePortalChallenge({tenant,customer},{deliver}); const oldCode=code;
+ await Customer.updateOne({_id:customer._id,tenantId:tenant._id},{$inc:{'portalProfile.sessionVersion':1}});
+ await assert.rejects(completePortalChallenge({challengeId:first.challengeId,code:oldCode,newPin:'654321'}),/Invalid or expired/);
+ assert.equal((await Customer.findById(customer._id)).portalProfile.pinHash,null);
+ await Slot.updateOne({_id:customer._id},{$set:{nextAllowedAt:new Date(Date.now()-1)}});
+ const next=await issuePortalChallenge({tenant,customer:await Customer.findById(customer._id).lean()},{deliver});
+ const newCode=code,wrong=newCode==='100000'?'100001':'100000';
+ await assert.rejects(completePortalChallenge({challengeId:next.challengeId,code:wrong,newPin:'654321'}),/Invalid or expired/);
+ assert.equal((await completePortalChallenge({challengeId:next.challengeId,code:newCode,newPin:'654321'})).ok,true);
+ const saved=await Customer.findById(customer._id); assert.equal(saved.portalProfile.sessionVersion,2);
+ assert.ok(await require('bcryptjs').compare('654321',saved.portalProfile.pinHash));
+ await assert.rejects(completePortalChallenge({challengeId:next.challengeId,code:newCode,newPin:'123456'}),/Invalid or expired/);
+ assert.equal((await Customer.findById(customer._id)).portalProfile.sessionVersion,2);
+ await Customer.updateOne({_id:customer._id},{$set:{status:'anonymized'}});
+ await Slot.updateOne({_id:customer._id},{$set:{nextAllowedAt:new Date(Date.now()-1)}});
+ let called=false;
+ const anonymized=await issuePortalChallenge({tenant,customer:await Customer.findById(customer._id).lean()},{deliver:async()=>{called=true;}});
+ assert.equal(anonymized.ok,true); assert.equal(called,false);
+});

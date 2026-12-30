@@ -117,7 +117,9 @@ export function OnlineUsersSection({
             </tr>
           </thead>
           <tbody>
-            {onlinePageItems.map((u, i) => (
+            {onlinePageItems.map((u, i) => {
+              const actionAccount=u.actionAccount??u.accountNumber;
+              return (
               <tr key={`${u.accountNumber}-${i}`}>
                 <td>{u.source}</td>
                 <td>{u.accountNumber}</td>
@@ -130,27 +132,27 @@ export function OnlineUsersSection({
                 <RecordedUsageCell usage={u.rollingUsage} applicable={u.source === "PPPoE"}/>
                 <td>{u.planName}</td>
                 <td>
-                  {u.source === "Static" && u.accountNumber && (
+                  {u.source === "Static" && actionAccount && (
                     <div className="static-actions" style={{ display: "flex", gap: 6, marginBottom: 6 }}>
                       <button
                         className="btn"
                         style={{ display: u.isDisabled ? "none" : undefined }}
-                        onClick={() => onDisableStaticQueue(u.accountNumber)}
-                        disabled={!!acting[u.accountNumber]}
+                        onClick={() => onDisableStaticQueue(actionAccount)}
+                        disabled={!!acting[actionAccount]}
                       >
-                        {acting[u.accountNumber] ? "Working…" : "Disable Queue"}
+                        {acting[actionAccount] ? "Working…" : "Disable Queue"}
                       </button>
                       <button
                         className="btn"
                         style={{ display: u.isDisabled ? undefined : "none" }}
-                        onClick={() => onEnableStaticQueue(u.accountNumber)}
-                        disabled={!!acting[u.accountNumber]}
+                        onClick={() => onEnableStaticQueue(actionAccount)}
+                        disabled={!!acting[actionAccount]}
                       >
-                        {acting[u.accountNumber] ? "…" : "Enable Queue"}
+                        {acting[actionAccount] ? "…" : "Enable Queue"}
                       </button>
                     </div>
                   )}
-                  {u.source === "PPPoE" && u.accountNumber ? (
+                  {u.source === "PPPoE" && actionAccount ? (
                     <div
                       className="ppp-actions"
                       data-disabled={u.isDisabled ? "1" : "0"}
@@ -158,17 +160,17 @@ export function OnlineUsersSection({
                     >
                       <button
                         className="btn"
-                        onClick={() => onDisableAccount(u.accountNumber)}
-                        disabled={!!acting[u.accountNumber]}
+                        onClick={() => onDisableAccount(actionAccount)}
+                        disabled={!!acting[actionAccount]}
                       >
-                        {acting[u.accountNumber] ? "Working…" : "Disable"}
+                        {acting[actionAccount] ? "Working…" : "Disable"}
                       </button>
                       <button
                         className="btn"
-                        onClick={() => onEnableAccount(u.accountNumber)}
-                        disabled={!!acting[u.accountNumber]}
+                        onClick={() => onEnableAccount(actionAccount)}
+                        disabled={!!acting[actionAccount]}
                       >
-                        {acting[u.accountNumber] ? "…" : "Enable"}
+                        {acting[actionAccount] ? "…" : "Enable"}
                       </button>
                     </div>
                   ) : u.source === "Static" ? null : (
@@ -176,7 +178,7 @@ export function OnlineUsersSection({
                   )}
                 </td>
               </tr>
-            ))}
+            ); })}
             {enrichedOnline.length === 0 && (
               <tr>
                 <td colSpan={11} style={{ textAlign: "center" }}>
