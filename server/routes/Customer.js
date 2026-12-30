@@ -1,6 +1,7 @@
 const express = require("express");
 const {
   listCustomers,
+  browseCustomers,
   searchCustomers,
   findCustomerById,
   findCustomerByAccount,
@@ -64,6 +65,22 @@ router.get("/", async (req, res) => {
   }
 });
 
+router.get("/browser", async (req, res) => {
+  try {
+    const page = await browseCustomers(req.tenantId, req.query, {
+      privacyMode: requestedPrivacyMode(req.query),
+    });
+    res.set("Cache-Control", "no-store").json(page);
+  } catch (err) {
+    if (err?.statusCode === 400 || err?.statusCode === 403) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
+    // Do not log raw search terms or customer records.
+    console.error("customer browser failed:", err?.name || "Error");
+    return res.status(500).json({ message: "Failed to retrieve customers" });
+  }
+});
+
 router.get("/search", async (req, res) => {
   try {
     const customers = await searchCustomers(req.tenantId, req.query?.query, {
@@ -71,7 +88,8 @@ router.get("/search", async (req, res) => {
     });
     res.json(customers);
   } catch (err) {
-    console.error("customer search failed:", err);
+    if (err?.statusCode === 400) return res.status(400).json({ message: err.message });
+    console.error("customer search failed:", err?.name || "Error");
     res.status(500).json({ error: "Search failed" });
   }
 });
@@ -99,6 +117,19 @@ router.get("/by-account/:accountNumber", async (req, res) => {
   } catch (err) {
     console.error("by-account error:", err);
     res.status(500).json({ message: "Error retrieving customer" });
+  }
+});
+
+router.get("/:id/activation-timeline", requireRole("owner", "admin"), async (req, res) => {
+  try {
+    const data = await require("../services/customerActivationTimeline").readCustomerActivationTimeline({
+      tenantId: String(req.tenantId), customerId: req.params.id,
+    });
+    res.set("Cache-Control", "no-store").json(data);
+  } catch (err) {
+    // Do not disclose database query contents or provider/RouterOS diagnostics.
+    const status = [400, 404].includes(err?.statusCode) ? err.statusCode : 500;
+    return res.status(status).json({ message: status === 500 ? "Failed to load activation timeline" : err.message });
   }
 });
 

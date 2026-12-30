@@ -17,23 +17,31 @@ const expiryEdit = payment => (payment?.editLog || []).some(row => row.changes?.
  * tenant-owned allocations can grant service. A payment's predicted expiry
  * alone is not proof that the subscription is paid.
  */
-async function settledInvoiceEntitlements({ tenantId, customerId }) {
-  const invoices = await Invoice.find({
+async function settledInvoiceEntitlements({ tenantId, customerId, queryMaxTimeMS }) {
+  // Optional read-side budget for observability. Billing mutation callers
+  // retain their original query behavior and entitlement calculation.
+  const bounded = query => Number.isSafeInteger(queryMaxTimeMS) && queryMaxTimeMS > 0
+    ? query.maxTimeMS(queryMaxTimeMS) : query;
+  const invoiceQuery = Invoice.find({
     tenantId, customer: customerId, status: 'paid', balanceDue: 0, total: { $gt: 0 },
-  }).populate('plan', 'duration durationDays tenantId').lean();
+  });
+  const planQuery = Number.isSafeInteger(queryMaxTimeMS) && queryMaxTimeMS > 0
+    ? invoiceQuery.populate({ path: 'plan', select: 'duration durationDays tenantId', options: { maxTimeMS: queryMaxTimeMS } })
+    : invoiceQuery.populate('plan', 'duration durationDays tenantId');
+  const invoices = await bounded(planQuery).lean();
   if (!invoices.length) return [];
 
-  const allocations = await Allocation.find({
+  const allocations = await bounded(Allocation.find({
     tenantId, customer: customerId, invoice: { $in: invoices.map(row => row._id) }, status: 'applied',
-  }).sort({ appliedAt: 1, _id: 1 }).lean();
-  const payments = await Payment.find({
+  }).sort({ appliedAt: 1, _id: 1 })).lean();
+  const payments = await bounded(Payment.find({
     tenantId, customer: customerId, _id: { $in: allocations.filter(row => row.sourceType === 'payment' && row.payment).map(row => row.payment) },
     isDeleted: { $ne: true }, status: { $in: ['Success', 'Validated'] }, isFinanciallyApplied: true,
-  }).select('invoice currency validatedAt createdAt expiryDate editedAt editLog').lean();
-  const credits = await CreditNote.find({
+  }).select('invoice currency validatedAt createdAt expiryDate editedAt editLog')).lean();
+  const credits = await bounded(CreditNote.find({
     tenantId, customer: customerId, _id: { $in: allocations.filter(row => row.sourceType === 'credit-note' && row.creditNote).map(row => row.creditNote) },
     status: { $in: ['open', 'partially_applied', 'applied'] },
-  }).select('currency').lean();
+  }).select('currency')).lean();
   const paymentMap = new Map(payments.map(row => [id(row), row]));
   const creditMap = new Map(credits.map(row => [id(row), row]));
   const byInvoice = new Map();

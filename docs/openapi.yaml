@@ -1656,6 +1656,22 @@ paths:
       responses:
         '200': { description: OK }
         '404': { description: Not found }
+  /customers/{id}/activation-timeline:
+    get:
+      summary: Read a customer activation timeline for the current tenant
+      description: Owner/admin only. Verified financial settlement, stored billing access, requested and last confirmed provisioning, and up to 10 recent invoice and network operation records. No credentials or live connectivity claim.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      responses:
+        '200': { description: Tenant-scoped activation timeline }
+        '400': { description: Invalid customer or workspace id }
+        '403': { description: Insufficient role }
+        '404': { description: Customer unavailable in tenant }
   /customers/{id}/portal-access:
     get:
       summary: Get admin-safe customer portal access status without exposing PIN hash material
@@ -2030,6 +2046,29 @@ paths:
         '400': { description: Invalid billing details or duplicate account }
         '403': { description: Owner or administrator required }
         '409': { description: Router settings must be managed through a service }
+  /customers/browser:
+    get:
+      summary: Browse a bounded page of tenant customer summaries
+      description: Sorted by descending customer ID. Search is case-insensitive literal text. Pass the returned nextCursor for the next page, resetting it when search changes. Fetch individual customer details separately.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: query, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { in: query, name: cursor, schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' } }
+      responses:
+        '200':
+          description: Customer summaries and nextCursor (null at end)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { type: object } }
+                  nextCursor: { type: string, nullable: true }
+        '400': { description: Invalid search, cursor or limit }
+        '403': { description: Missing tenant scope }
+        '500': { description: Failed to retrieve customers }
   /customers/{id}:
     put:
       summary: Update customer billing and contact details without router writes

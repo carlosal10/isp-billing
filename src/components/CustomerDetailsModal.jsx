@@ -5,6 +5,7 @@ import { api } from "../lib/apiClient";
 import CustomerCommunicationPreferencesCard from "./CustomerCommunicationPreferencesCard";
 import CustomerPrivacyCard from "./CustomerPrivacyCard";
 import CustomerPortalAccessCard from "./CustomerPortalAccessCard";
+import CustomerActivationTimeline from "./CustomerActivationTimeline";
 
 export default function CustomerDetailsModal({ open, onClose, customer, onUpdated }) {
   const [health, setHealth] = useState(null);
@@ -22,6 +23,7 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
     }
     let cancelled = false;
     setLoading(true);
+    setHealth(null);
     setError(null);
     api
       .get(`/customers/health/${encodeURIComponent(customer.accountNumber)}`)
@@ -45,7 +47,7 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
   const billingProfile = customer.billingProfile || {};
   const isAnonymized = customer.status === "anonymized" || customer.privacyProfile?.isAnonymized === true;
 
-  const canToggle = !isAnonymized && customer.connectionType === "pppoe" && health && typeof health.disabled === "boolean";
+  const canToggle = !isAnonymized && customer.connectionType === "pppoe" && health && health.source !== "assignments" && typeof health.disabled === "boolean";
 
   const doEnable = async () => {
     if (!customer?.accountNumber) return;
@@ -92,9 +94,9 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
             <div style={{ fontWeight: 800, fontSize: 20, color: '#0f172a' }}>{customer.name || '-'}</div>
             <div style={{ color: '#334155', marginTop: 2 }}>Account #{customer.accountNumber || '-'}</div>
           </div>
-          {!!health && (
+          {!!health && health.source !== "assignments" && typeof health.disabled === "boolean" && (
             <span
-              title={health.disabled ? 'Disabled on router' : 'Active on router'}
+              title={health.disabled ? 'Last reported router configuration disabled' : 'Last reported router configuration enabled'}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 8,
                 borderRadius: 999, padding: '6px 12px',
@@ -104,7 +106,7 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
               }}
             >
               <span style={{ width: 10, height: 10, borderRadius: '50%', background: health.disabled ? '#ef4444' : '#16a34a' }} />
-              {health.disabled ? 'Inactive' : 'Active'}
+              {health.disabled ? 'Router disabled' : 'Router enabled'}
             </span>
           )}
         </div>
@@ -128,6 +130,8 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
           <div><div style={{ color: '#64748b', fontSize: 12 }}>Collections Policy</div><div style={{ fontWeight: 700 }}>{billingProfile.graceDays ?? 3} grace • retry every {billingProfile.retryIntervalDays ?? 2} day(s) • max {billingProfile.maxAutopayAttempts ?? 3}</div></div>
         </div>
 
+        <CustomerActivationTimeline key={customer._id} customer={customer} />
+
         <CustomerPortalAccessCard customer={customer} onUpdated={onUpdated} />
 
         <CustomerCommunicationPreferencesCard customer={customer} onUpdated={onUpdated} />
@@ -138,13 +142,14 @@ export default function CustomerDetailsModal({ open, onClose, customer, onUpdate
         <div style={{ border: '1px solid #e6eaf2', borderRadius: 12, padding: 12 }}>
           <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Router Health</div>
           {isAnonymized && <div style={{ color: '#64748b' }}>Router checks are disabled for anonymized customer records.</div>}
+          {!isAnonymized && health?.source === "assignments" && <p style={{ color: '#64748b' }}>Legacy account controls are not supported for managed assignments. Review the linked service and its requested and confirmed state in Subscriber connectivity.</p>}
           {loading && <div>Loading health…</div>}
           {error && <div style={{ color: '#b91c1c' }}>{error}</div>}
           {!isAnonymized && !!health && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
-              <div><div style={{ color: '#64748b', fontSize: 12 }}>Status</div><div style={{ fontWeight: 700 }}>{health.status || (health.disabled ? 'inactive' : 'active')}</div></div>
-              {health.online !== null && (
-                <div><div style={{ color: '#64748b', fontSize: 12 }}>Online</div><div style={{ fontWeight: 700 }}>{health.online ? 'Yes' : 'No'}</div></div>
+              <div><div style={{ color: '#64748b', fontSize: 12 }}>Billing status</div><div style={{ fontWeight: 700 }}>{customer.status || 'unknown'}</div></div>
+              {typeof health.online === 'boolean' && (
+                <div><div style={{ color: '#64748b', fontSize: 12 }}>Network observation</div><div style={{ fontWeight: 700 }}>{health.online ? 'Seen' : 'Not observed'}</div></div>
               )}
               {health.uptime && (
                 <div><div style={{ color: '#64748b', fontSize: 12 }}>Uptime</div><div style={{ fontWeight: 700 }}>{health.uptime}</div></div>

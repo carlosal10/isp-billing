@@ -1,8 +1,10 @@
 import { Field } from "./ui/Field";
 // src/components/CustomersBrowserModal.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { Modal } from "./ui/Modal";
 import { api } from "../lib/apiClient";
+import { useAuth } from "../context/AuthContext";
+import { useCustomerBrowser, CUSTOMER_SEARCH_MAX_LENGTH } from "../hooks/useCustomerBrowser";
 import { exportRows } from "../lib/exporters"; // <-- XLSX (fallback CSV)
 
 function resolveCreatedAt(doc = {}) {
@@ -20,10 +22,14 @@ function resolveCreatedAt(doc = {}) {
 
 export default function CustomersBrowserModal({ open, onClose, onSelect }) {
   const [tab, setTab] = useState("all"); // "all" | "disabled"
-  const [all, setAll] = useState([]);
   const [disabled, setDisabled] = useState({ pppoe: [], static: [] });
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const selection = useRef(null);
+  const { ispId } = useAuth() || {};
+  const browser = useCustomerBrowser(open && tab === "all", q.trim(), ispId);
+  const filteredAll = browser.items;
   const [error, setError] = useState(null);
 
   const formatCreated = (record) => {
@@ -72,43 +78,50 @@ export default function CustomersBrowserModal({ open, onClose, onSelect }) {
     setError(null);
     setQ("");
     setTab("all");
-    setAll([]);
     setDisabled({ pppoe: [], static: [] });
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || tab !== "disabled") return;
     let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        if (tab === "all") {
-          const { data } = await api.get("/customers");
-          if (!cancelled) setAll(Array.isArray(data) ? data : []);
-        } else {
-          const { data } = await api.get("/customers/disabled");
-          if (!cancelled) setDisabled({ pppoe: data?.pppoe || [], static: data?.static || [] });
-        }
-      } catch (e) {
-        if (!cancelled) setError(e.message || "Failed to load");
-      } finally {
-        if (!cancelled) setLoading(false);
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setDisabled({ pppoe: [], static: [] });
+    api.get("/customers/disabled", { signal: controller.signal })
+      .then(({ data }) => {
+        if (!cancelled) setDisabled({ pppoe: data?.pppoe || [], static: data?.static || [] });
+      })
+      .catch(e => { if (!cancelled) setError(e.message || "Failed to load"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; controller.abort(); };
+  }, [open, tab, ispId]);
+
+  useEffect(() => {
+    setSelecting(false);
+    setError(null);
+    return () => { selection.current?.abort(); selection.current = null; };
+  }, [open, tab, q, ispId]);
+
+  async function selectCustomer(customer) {
+    selection.current?.abort();
+    const controller = new AbortController();
+    selection.current = controller;
+    setSelecting(true);
+    setError(null);
+    try {
+      const { data } = await api.get(`/customers/by-id/${encodeURIComponent(customer._id)}`, { signal: controller.signal });
+      if (String(data?._id) !== String(customer._id)) throw new Error("Invalid customer details.");
+      if (!controller.signal.aborted) onSelect?.(data);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e?.response?.data?.message || e.message || "Failed to load customer details.");
+    } finally {
+      if (selection.current === controller) {
+        selection.current = null;
+        setSelecting(false);
       }
     }
-    load();
-    return () => { cancelled = true; };
-  }, [open, tab]);
-
-  const filteredAll = useMemo(() => {
-    const s = (q || "").toLowerCase().trim();
-    if (!s) return all;
-    return all.filter((c) =>
-      [c.name, c.accountNumber, c.phone, c.email, c.address]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(s))
-    );
-  }, [all, q]);
+  }
 
   const disabledCombined = useMemo(() => {
     const rows = [];
@@ -164,7 +177,8 @@ export default function CustomersBrowserModal({ open, onClose, onSelect }) {
         <Field label="Filter"><input
           placeholder="Filter..."
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          maxLength={CUSTOMER_SEARCH_MAX_LENGTH}
+          onChange={(e) => { browser.reset(); setQ(e.target.value); }}
           style={{ flex: 1, padding: "10px 12px", border: "1px solid #e6eaf2", borderRadius: 12 }}
         /></Field>
 
@@ -178,13 +192,14 @@ export default function CustomersBrowserModal({ open, onClose, onSelect }) {
               setError(e?.message || "Export failed");
             }
           }}
-          title="Export current view to Excel (falls back to CSV)"
+          disabled={tab === "all" && (browser.loading || !!browser.error || !filteredAll.length)}
+          title={tab === "all" ? "Export this page only" : "Export current view to Excel (falls back to CSV)"}
         >
-          Export
+          {tab === "all" ? "Export this page" : "Export"}
         </button>
       </div>
 
-      {error && <div style={{ color: "#b91c1c", marginBottom: 8 }}>{error}</div>}
+      {(error || (tab === "all" && browser.error)) && <div role="alert" style={{ color: "#b91c1c", marginBottom: 8 }}>{error || browser.error} {tab === "all" && browser.error && <button onClick={browser.reload}>Retry</button>}</div>}
 
       {tab === "all" ? (
         <div className="table-wrapper">
@@ -226,7 +241,7 @@ export default function CustomersBrowserModal({ open, onClose, onSelect }) {
                   </td>
                   <td>{formatCreated(c)}</td>
                   <td>
-                    <button className="btn" onClick={() => onSelect?.(c)}>
+                    <button className="btn" disabled={selecting} onClick={() => selectCustomer(c)}>
                       View
                     </button>
                   </td>
@@ -235,12 +250,17 @@ export default function CustomersBrowserModal({ open, onClose, onSelect }) {
               {filteredAll.length === 0 && (
                 <tr>
                   <td colSpan={9} style={{ textAlign: "center" }}>
-                    {loading ? "Loading…" : "No customers found"}
+                    {browser.loading ? "Loading…" : browser.error ? "Customer page unavailable" : "No customers found"}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          <div aria-label="Customer pages" className="network-actions">
+            <button disabled={browser.loading || browser.page === 1 || selecting} onClick={browser.previous}>Previous</button>
+            <span role="status">Page {browser.page} · {filteredAll.length} customers on this page</span>
+            <button disabled={browser.loading || !browser.hasNext || selecting} onClick={browser.next}>Next</button>
+          </div>
         </div>
       ) : (
         <div className="table-wrapper">

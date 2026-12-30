@@ -10,7 +10,8 @@ function formatDateTime(value) {
 
 function formatToken(value) {
   return String(value || "unknown")
-    .split(/[._:-]/)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[._:\s-]/)
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
@@ -83,6 +84,7 @@ export default function OperationsHealth() {
       const { data } = await api.get("/ops-health/summary");
       setHealth(data || null);
     } catch (err) {
+      setHealth(null);
       setError(err?.message || "Failed to load operations health");
     } finally {
       setLoading(false);
@@ -128,7 +130,7 @@ export default function OperationsHealth() {
         </div>
         <h1 style={{ margin: "6px 0 4px", color: "#0f172a", fontSize: 34 }}>Operations Health</h1>
         <p style={{ margin: 0, color: "#475569", maxWidth: 860 }}>
-          A daily risk briefing across routers, billing, payments, jobs, support, incidents, and communications.
+          A daily risk briefing across routers, billing, payments, service delivery, accounting, jobs, support, incidents, and communications.
         </p>
       </header>
 
@@ -156,7 +158,7 @@ export default function OperationsHealth() {
             {loading && !health ? "..." : health?.score ?? "-"}
           </div>
           <div style={{ marginTop: 12 }}>
-            <Pill value={health?.label || "loading"} />
+            <Pill value={health?.label || (loading ? "loading" : "unverified")} />
           </div>
           <div style={{ color: "#cbd5e1", marginTop: 14, fontSize: 13 }}>
             Generated {formatDateTime(health?.generatedAt)}
@@ -165,10 +167,10 @@ export default function OperationsHealth() {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12 }}>
           {[
-            ["Critical", health?.severityCounts?.critical || 0, "#b91c1c"],
-            ["Warnings", health?.severityCounts?.warning || 0, "#b45309"],
-            ["Info", health?.severityCounts?.info || 0, "#1d4ed8"],
-            ["Modules", health?.modules?.length || 0, "#0f172a"],
+            ["Critical", health?.severityCounts?.critical ?? "-", "#b91c1c"],
+            ["Warnings", health?.severityCounts?.warning ?? "-", "#b45309"],
+            ["Info", health?.severityCounts?.info ?? "-", "#1d4ed8"],
+            ["Modules", health?.modules?.length ?? "-", "#0f172a"],
           ].map(([title, value, color]) => (
             <div key={title} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 18, padding: 18 }}>
               <div style={{ color: "#64748b", fontSize: 13, fontWeight: 900 }}>{title}</div>
@@ -203,13 +205,14 @@ export default function OperationsHealth() {
               <div style={{ color: "#475569", fontSize: 13, lineHeight: 1.5 }}>
                 {metricText(module.metrics)}
               </div>
+              {module.note ? <p style={{ color: "#475569", fontSize: 13, margin: 0 }}>{module.note}</p> : null}
             </div>
           ))}
           {!health?.modules?.length ? <div style={{ color: "#64748b" }}>{loading ? "Loading modules..." : "No module data available."}</div> : null}
         </div>
       </SectionCard>
 
-      <SectionCard title="Action Queue" subtitle={`${health?.issues?.length || 0} prioritized operational issue(s).`}>
+      <SectionCard title="Action Queue" subtitle={health ? `${health.issues?.length || 0} prioritized operational issue(s).` : "Operational status not verified."}>
         <div style={{ display: "grid", gap: 12 }}>
           {(health?.issues || []).map((issue) => {
             const tone = severityTone(issue.severity);
@@ -238,8 +241,8 @@ export default function OperationsHealth() {
             );
           })}
           {!health?.issues?.length ? (
-            <div style={{ color: "#166534", fontWeight: 900 }}>
-              {loading ? "Loading issue queue..." : "No active operational issues detected. Crisp. Suspiciously crisp, but crisp."}
+            <div style={{ color: health ? "#166534" : "#475569", fontWeight: 900 }}>
+              {loading ? "Loading issue queue..." : health ? "No issues detected in the available observations. Unverified modules still require attention." : "Operational issues could not be verified."}
             </div>
           ) : null}
         </div>

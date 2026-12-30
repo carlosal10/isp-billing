@@ -2,6 +2,10 @@
 
 const mongoose = require('mongoose');
 const Customer = require('../models/customers');
+const NetworkAssignment = require('../models/NetworkAssignment');
+const AccessOutbox = require('../models/AccessOutbox');
+const NetworkOperation = require('../models/NetworkOperation');
+const RadiusSession = require('../models/RadiusSession');
 const Invoice = require('../models/Invoice');
 const JobRun = require('../models/JobRun');
 const MessageDelivery = require('../models/MessageDelivery');
@@ -431,6 +435,122 @@ async function summarizeCommunications(tenantId, issues) {
   };
 }
 
+
+// These are observation-age/queue thresholds, not subscriber outage SLAs.
+const READ_BUDGET_MS = 5000;
+const ACCESS_DELAY_MS = 10 * 60 * 1000;
+const ACCOUNTING_STALE_MS = 15 * 60 * 1000;
+
+async function tenantFacetCounts(Model, tenantId, facets) {
+  // Count in the database without exposing individual subscriber or queue records.
+  const [row] = await Model.aggregate([
+    { $match: { tenantId: tenantMatchValue(tenantId) } },
+    { $facet: Object.fromEntries(Object.entries(facets).map(([name, filter]) => [
+      name, [{ $match: filter }, { $count: 'count' }],
+    ])) },
+  ], { maxTimeMS: READ_BUDGET_MS });
+  return Object.fromEntries(Object.keys(facets).map(name => [name, row?.[name]?.[0]?.count ?? 0]));
+}
+
+async function summarizeServiceOutcomes(tenantId, issues, now = new Date()) {
+  if (!mongoose.isValidObjectId(tenantId)) throw Object.assign(new Error('Invalid tenant'), { statusCode: 400 });
+
+  const expected = {
+    status: { $in: ['draft', 'provisioning', 'active', 'suspended', 'error'] },
+    desiredState: 'present', billingState: 'allowed', releasedAt: null,
+    manualState: { $ne: 'suspended' }, 'fup.desired': { $ne: 'blocked' },
+  };
+  const lastConfirmed = { lastSynchronizedAt: { $type: 'date', $lte: now } };
+  const eligibleQueue = {
+    status: { $in: ['pending', 'processing'] },
+    nextAttemptAt: { $lt: new Date(+now - ACCESS_DELAY_MS) },
+    $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
+  };
+  const staleBefore = new Date(+now - ACCOUNTING_STALE_MS);
+  const [assignments, access, network, accounting] = await Promise.all([
+    tenantFacetCounts(NetworkAssignment, tenantId, {
+      expectedAccess: expected,
+      lastConfirmedPresent: { ...expected, ...lastConfirmed, observedState: 'present' },
+      lastConfirmedRestricted: { ...expected, ...lastConfirmed, observedState: { $in: ['absent', 'suspended'] } },
+    }),
+    tenantFacetCounts(AccessOutbox, tenantId, {
+      overdueAccessSync: eligibleQueue,
+      failedAccessSync: { status: 'failed' },
+    }),
+    tenantFacetCounts(NetworkOperation, tenantId, {
+      overdueNetworkWork: eligibleQueue,
+      failedNetworkWork: { status: { $in: ['failed', 'dead-letter'] } },
+    }),
+    tenantFacetCounts(RadiusSession, tenantId, {
+      retainedSessions: {},
+      activeSnapshots: { status: 'active' },
+      freshActiveSnapshots: { status: 'active', lastEventAt: { $type: 'date', $gte: staleBefore, $lte: now } },
+      staleActiveSnapshots: { status: 'active', lastEventAt: { $type: 'date', $lt: staleBefore } },
+    }),
+  ]);
+
+  const { expectedAccess, lastConfirmedPresent, lastConfirmedRestricted } = assignments;
+  const unconfirmedAccess = expectedAccess - lastConfirmedPresent - lastConfirmedRestricted;
+  const { overdueAccessSync, failedAccessSync } = access;
+  const { overdueNetworkWork, failedNetworkWork } = network;
+  const { retainedSessions, activeSnapshots, freshActiveSnapshots, staleActiveSnapshots } = accounting;
+  const unknownActiveSnapshots = activeSnapshots - freshActiveSnapshots - staleActiveSnapshots;
+
+  function issue(module, code, title, detail, action, metric, severity = 'warning') {
+    issues.push(makeIssue({ module, code, title, detail, action, metric, severity }));
+  }
+  if (lastConfirmedRestricted) {
+    issue('service_delivery', 'service_delivery.restriction_mismatch',
+      `${lastConfirmedRestricted} allowed assignment(s) last confirmed restricted`,
+      'Requested access differs from the last confirmed provisioning state; this is not a live session check or proof of a verified payment.',
+      'Review Customers > Subscriber connectivity. Confirm entitlement and intentional restrictions before retrying the applicable reconciliation.', lastConfirmedRestricted);
+  }
+  if (unconfirmedAccess) {
+    issue('service_delivery', 'service_delivery.unconfirmed_access',
+      `${unconfirmedAccess} allowed assignment(s) without confirmed access state`,
+      'The desired state is present, but the recorded observation or its timestamp is missing, unknown or erroneous. Internet connectivity is unverified, not necessarily disconnected.',
+      'Review Subscriber connectivity requested/confirmed state and the assigned router; check reconciliation work before changing access.', unconfirmedAccess, 'info');
+  }
+  if (overdueAccessSync || overdueNetworkWork) {
+    issue('service_delivery', 'service_delivery.overdue_queue',
+      'Access or network work is overdue',
+      `${overdueAccessSync} access sync(s) and ${overdueNetworkWork} network operation(s) were due over 10 minutes ago and have no valid active lease. Counts are work records, not distinct customers.`,
+      'Review platform job readiness, router management connectivity and customer reconciliation. Do not enable broad workers or replay operations without approval.', overdueAccessSync + overdueNetworkWork);
+  }
+  if (failedAccessSync || failedNetworkWork) {
+    issue('service_delivery', 'service_delivery.failed_queue',
+      'Access or network work has recorded failures',
+      `${failedAccessSync} failed access sync(s) and ${failedNetworkWork} failed/dead-letter network operation(s) remain recorded; some may have been superseded by newer work.`,
+      'Inspect the current customer state and most recent operation before retrying. Never create a second payment to resolve an access failure.', failedAccessSync + failedNetworkWork);
+  }
+  if (staleActiveSnapshots || unknownActiveSnapshots) {
+    issue('radius_accounting', 'radius_accounting.unverified_snapshot',
+      'Active RADIUS accounting snapshots need verification',
+      `${staleActiveSnapshots} active snapshot(s) have no event within 15 minutes; ${unknownActiveSnapshots} have an unknown event timestamp. A missing interim or stop record does not prove an outage.`,
+      'Compare RouterOS active sessions with private accounting receiver/worker and spool status; verify delivery and interim updates before relying on usage for FUP.', staleActiveSnapshots + unknownActiveSnapshots);
+  }
+  const serviceIssues = issues.filter(i => i.module === 'service_delivery');
+  const accountingIssues = issues.filter(i => i.module === 'radius_accounting');
+  return [
+    {
+      key: 'service_delivery', label: 'Service delivery',
+      status: moduleStatusFromIssues(serviceIssues) === 'healthy' && (unconfirmedAccess || !expectedAccess)
+        ? 'unverified' : moduleStatusFromIssues(serviceIssues),
+      metrics: { expectedAccess, lastConfirmedPresent, lastConfirmedRestricted, unconfirmedAccess,
+        overdueAccessSync, failedAccessSync, overdueNetworkWork, failedNetworkWork },
+      note: 'Billing allowed is not proof of full payment. Counts cover managed assignments only, not unlinked accounts. Provisioning state describes the last observation, not live internet connectivity.',
+    },
+    {
+      key: 'radius_accounting', label: 'RADIUS accounting',
+      status: accountingIssues.length ? moduleStatusFromIssues(accountingIssues) : (!freshActiveSnapshots ? 'unverified' : 'healthy'),
+      metrics: { retainedSessions, activeSnapshots, freshActiveSnapshots, staleActiveSnapshots, unknownActiveSnapshots },
+      note: retainedSessions
+        ? 'Counts are of retained RADIUS session records, not subscribers. Freshness uses a 15-minute observation window; unrecorded traffic is unknown, not zero. Local-only or unlinked sessions may be outside coverage.'
+        : 'No retained RADIUS session records. Usage and live connectivity are unknown, not zero. Local-only accounts may not produce RADIUS accounting.',
+    },
+  ];
+}
+
 async function getTenantOpsHealth(tenantId) {
   const issues = [];
   const mongo = mongoose.connection?.readyState === 1 ? 'up' : 'down';
@@ -464,6 +584,7 @@ async function getTenantOpsHealth(tenantId) {
     paymentsModule,
     operationsModule,
     communicationsModule,
+    outcomeModules,
   ] = await Promise.all([
     summarizeRouters(tenantId, issues),
     summarizeJobs(tenantId, issues),
@@ -471,9 +592,10 @@ async function getTenantOpsHealth(tenantId) {
     summarizePayments(tenantId, issues),
     summarizeSupportAndNoc(tenantId, issues),
     summarizeCommunications(tenantId, issues),
+    summarizeServiceOutcomes(tenantId, issues),
   ]);
 
-  modules.push(routerModule, jobsModule, billingModule, paymentsModule, operationsModule, communicationsModule);
+  modules.push(routerModule, jobsModule, billingModule, paymentsModule, ...outcomeModules, operationsModule, communicationsModule);
 
   const sortedIssues = issues.sort((a, b) => {
     const severityDelta = severityRank(b.severity) - severityRank(a.severity);
@@ -502,5 +624,6 @@ module.exports = {
   moduleStatusFromIssues,
   severityRank,
   summarizeRouters,
+  summarizeServiceOutcomes,
   tenantMatchValue,
 };

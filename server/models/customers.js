@@ -86,6 +86,8 @@ const customerSchema = new mongoose.Schema({
 });
 
 // Indexes (must be declared before compiling the model)
+// Indexed keyset pagination by tenant; enables bounded reverse _id scans.
+customerSchema.index({ tenantId: 1, _id: -1 });
 // Ensure uniqueness by tenant for account numbers
 customerSchema.index({ tenantId: 1, accountNumber: 1 }, { unique: true });
 // Ensure static IPs are unique per-tenant (allow null/missing)
