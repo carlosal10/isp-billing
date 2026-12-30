@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from production_auth import exact, oid, validate_policy, seal, unseal, limited, write_private
+from production_auth import exact, oid, validate_policy, legacy_enabled, seal, unseal, limited, write_private
 
 MAX_REVISION = 2**53 - 1
 FIELDS = ("version","bindingId","tenantId","routerId","radiusServerId","revision","generation","requestNonce","nonce","sealed")
@@ -55,6 +55,8 @@ def open_envelope(envelope,binding,request_nonce,key,now=None):
     policy=json.loads(AESGCM(key).decrypt(decode(envelope["nonce"],12),ciphertext,aad))
     nas={"source":{"tenantId":binding["tenantId"],"routerId":binding["routerId"]}}
     validate_policy(policy,nas,"billing",now)
+    if any(row.get("legacyCredential") is True for row in policy["accounts"]) and not legacy_enabled():
+        raise ValueError("Legacy compatibility is not enabled on this agent")
     if policy["expiresAt"]<=now or policy["issuedAt"]<now-120:
         raise ValueError("Expired or stale snapshot")
     return {"bindingId":binding["bindingId"],"revision":revision,"generation":envelope["generation"],"policy":policy}

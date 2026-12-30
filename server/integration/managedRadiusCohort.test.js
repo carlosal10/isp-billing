@@ -58,4 +58,22 @@ test('replica-set transaction extends existing binding and verified settlement, 
  assert.deepEqual(wakes,[args.bindingId]);
  const compiled=await loadPaidRouterPolicy(updated);
  assert.deepEqual(compiled.accounts.map(a=>a.username).sort(),[prior.username,candidate.username].sort());
+ // Synthetic gateway acknowledgement permits a separately reviewed third
+ // paid local identity. Its unbound original local caller stays unchanged.
+ const third=await subscriber('COHORT-LEGACY',2500),old=await assignment(third,'local');
+ await A.updateOne({_id:old._id},{$set:{'linkedAccount.routerId':'*15'}});
+ await B.updateOne({_id:binding._id},{$set:{revision:4,issuedGeneration:3,acknowledgedRevision:4,acknowledgedGeneration:3,lastCacheAckAt:new Date(),legacyCapabilityAt:new Date(),legacyCapabilityRevision:4,legacyCapabilityGeneration:3,issuedExpiresAt:Math.floor(Date.now()/1000)+600}});
+ const oldArgs={...args,assignmentId:String(old._id)},marker='billing-assignment:'+oldArgs.assignmentId,mac='AA:BB:CC:DD:EE:FF';
+ const oldBackup={'.id':'*15',name:backupName(oldArgs.assignmentId),profile:'Basic',service:'pppoe',disabled:'yes',comment:marker};
+ let oldLocal=[{...oldBackup,name:old.username,disabled:'no'}],oldActive=[{name:old.username,service:'pppoe','caller-id':mac}];
+ const legacyDeps={...deps,env:{...env,MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED:'true',JWT_SECRET:'synthetic-legacy-review-signing-secret-long'},send:async(path,words)=>path==='/ppp/profile/print'?[{name:'Basic','rate-limit':plan.rateLimit}]:path==='/ppp/active/print'?oldActive:words.includes('?name='+oldBackup.name)?[oldBackup]:words.includes('?name='+old.username)?oldLocal:[]};
+ const oldReview=await extensionPlan(oldArgs,legacyDeps);assert.equal(oldReview.legacyReview.callerId,mac);
+ oldLocal=[];oldActive=[];
+ const oldInput={...oldArgs,adminId:String(adminId),password:'Ab123',confirmExistingPassword:true,confirmLegacyCompatibility:true,legacyReviewProof:oldReview.legacyReview.proof,confirmBindingId:oldArgs.bindingId,confirmAssignmentId:oldArgs.assignmentId,revision:oldReview.revision,desiredGeneration:oldReview.desiredGeneration,accessRevision:oldReview.accessRevision,credentialVersion:oldReview.credentialVersion,confirmUsername:oldReview.username,confirmStoredProfile:oldReview.storedProfile,confirmProfile:oldReview.profile,confirmRouterObjectId:oldReview.routerObjectId,confirmRateLimit:oldReview.rateLimit,confirmValidUntil:oldReview.validUntil,confirmPlanId:oldReview.planId};
+ await assert.rejects(extend({...oldInput,legacyReviewProof:'forged.invalid'},legacyDeps));
+ assert.equal((await A.findById(old._id)).authenticationMode,'local');
+ await extend(oldInput,legacyDeps);
+ const legacyAssignment=await A.findById(old._id).select('+provisioningPassword').lean(),finalBinding=await B.findById(binding._id).lean();
+ assert.equal(legacyAssignment.radiusMigration.originalCallerId,'');assert.equal(legacyAssignment.radiusMigration.legacyCredential.callerId,mac);assert.equal(legacyAssignment.macAddress,mac);assert.equal(decryptField(legacyAssignment.provisioningPassword),'Ab123');
+ const finalPolicy=await loadPaidRouterPolicy(finalBinding);assert.equal(finalPolicy.accounts.length,3);const legacyRow=finalPolicy.accounts.find(a=>a.username===old.username);assert.equal(legacyRow.legacyCredential,true);assert.equal(legacyRow.callerId,mac);assert.equal(finalPolicy.accounts.filter(a=>a.legacyCredential).length,1);
 });

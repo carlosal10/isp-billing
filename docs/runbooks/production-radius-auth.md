@@ -393,3 +393,53 @@ binding.
    assignment state and use the separately approved manual rollback plan.
    If committed but wake fails, the incremented generation persists for
    recovery reconciliation; never activate a local fallback automatically.
+
+### Existing short PPPoE credentials (controlled compatibility candidate)
+
+New passwords and ordinary migrations still require the normal password policy.
+Only an existing, supported 5–7 character PPPoE password can use the legacy path.
+It requires a fully paid existing account, platform owner confirmation, exact
+owned local secret, and a single live PPPoE session with a verified unicast
+CPE MAC. It does not allow a password reset or an unlinked customer. The owner
+must independently preserve the exact existing password; never paste it into
+chat, logs or a command transcript. A short-lived (10 minute) signed review
+binds the subscriber, current router object, billing, MAC, and policy revisions.
+The original local secret is preserved as a disabled recovery account before
+confirmation. No local secret is automatically enabled, including during an
+outage. A 30-day review date is recorded; it does not itself cut off paid access.
+
+Two independent controls default off:
+- Application: `MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED=true`
+  permits reviewing and approving an exact existing short-password migration.
+- Gateway auth **and** billing agent: `SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY=approved`
+  permits importing/using marked credentials. A purpose-separated signed agent
+  capability receipt for the current binding revision and generation must be
+  fresh (within 30 minutes), and is not proof of an actual RADIUS login.
+
+The gateway verifies the exact private NAS and normalized caller MAC as well as
+the PPPoE password and paid policy. MAC addresses can be spoofed; this is
+defense-in-depth, not a replacement for strong credentials. The gateway permits
+at most eight attempts (including valid reconnects) per minute per exact
+legacy identity, with a bounded local SQLite limiter. Container restart resets
+the volatile limiter. Excess attempts, wrong MAC or missing identity are denied;
+ordinary strong credentials do not use this limiter. Policy encryption and
+existing session-disconnect/expiry handling remain unchanged. The app requires
+exact router-observed RADIUS session and MAC before confirming a migrated legacy
+subscriber online.
+
+Before live rollout: run normal-host CI (including disposable Mongo replica-set
+transaction tests and real isolated FreeRADIUS smoke). Obtain separate approval
+for a staged, rollback-verified upgrade of both existing auth and billing-agent
+images; do not rerun the initial lifecycle installer against an active gateway.
+Keep application gate off until the upgraded auth listener, agent, ordinary
+paid/unpaid decisions and signed capability receipt are verified. Enable app
+gate only with owner approval. Review one paid subscriber while connected,
+confirm compatibility without printing credentials, preserve local recovery,
+and obtain explicit cutover approval. Verify exact RADIUS session, recorded
+accounting and billing denial/reconnect in isolated tests before extending to
+another subscriber. Do not create a fake live payment. If migration fails,
+coordinate explicit rollback of only that subscriber and restore the original
+local secret only after verified billing entitlement. Once any short credential
+is migrated, disabling the gateway flag or rolling back to older gateway
+images would deny that identity on reconnect; plan subscriber recovery before
+such a rollback. Do not change any other local PPPoE account.

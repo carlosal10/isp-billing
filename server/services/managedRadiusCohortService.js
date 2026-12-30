@@ -6,6 +6,7 @@ const {createManagedRadiusReader}=require('./managedRadiusRouterReads');
 const {eligibleTerms,eligibility}=require('./managedRadiusPaidPolicy');
 const {safeBinding}=require('./managedRadiusBindingService');
 const {staticBinding}=require('./managedWireGuardRelay');
+const legacy=require('./managedRadiusLegacyReview');
 const ID=/^[a-f0-9]{24}$/;
 const PASS=/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/;
 const PROFILE=/^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/;
@@ -66,7 +67,7 @@ async function extensionPlan(input,deps={}){
  // The linked profile can be stale after an ISP changes plans. Verify the exact
  // live secret without reading a password or altering the router or database.
  const read=createManagedRadiusReader(command,{tenantId:a.tenantId,routerId:a.routerId});
- const rows=await read('the existing local PPPoE account','/ppp/secret/print',['=.proplist=.id,name,disabled,service,profile,comment','?name='+a.username]);
+ const rows=await read('the existing local PPPoE account','/ppp/secret/print',['=.proplist=.id,name,disabled,service,profile,comment,caller-id','?name='+a.username]);
  const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
  const marker='billing-assignment:'+input.assignmentId;
  const owned=row&&(a.provisioningMode==='link'?row['.id']===a.linkedAccount?.routerId:row.comment===marker);
@@ -76,12 +77,25 @@ async function extensionPlan(input,deps={}){
  const terms=eligibleTerms(fixture);
  if(!terms)throw fail(409,'Current verified full-payment entitlement and compatible subscriber profile required');
  await verifyProfile({...a,pppProfile:row.profile},terms.rateLimit,command);
- return {bindingId:input.bindingId,assignmentId:input.assignmentId,username:a.username,storedProfile:a.pppProfile,profile:row.profile,routerObjectId:row['.id'],rateLimit:terms.rateLimit,validUntil:terms.validUntil,planId:String(fixture.plan._id),backupName:backupName(input.assignmentId),paidThrough:new Date(terms.validUntil*1000),revision:b.revision,desiredGeneration:b.desiredGeneration,accessRevision:a.accessRevision,credentialVersion:a.credentialVersion};
+ const review={bindingId:input.bindingId,assignmentId:input.assignmentId,username:a.username,storedProfile:a.pppProfile,profile:row.profile,routerObjectId:row['.id'],rateLimit:terms.rateLimit,validUntil:terms.validUntil,planId:String(fixture.plan._id),backupName:backupName(input.assignmentId),paidThrough:new Date(terms.validUntil*1000),revision:b.revision,desiredGeneration:b.desiredGeneration,accessRevision:a.accessRevision,credentialVersion:a.credentialVersion};
+ if(legacy.enabled(c.env)&&legacy.ready(b,c.now())&&row.comment===marker){
+  // Only the live active local session can supply the reviewed CPE MAC. A
+  // manually supplied MAC or a missing/ambiguous session cannot grant this path.
+  const active=await read('the active local PPPoE caller','/ppp/active/print',['=.proplist=name,service,caller-id','?name='+a.username]);
+  const session=Array.isArray(active)&&active.length===1?active[0]:null;
+  const callerId=session?.name===a.username&&session.service==='pppoe'?legacy.normalizeMac(session['caller-id']):null;
+  const originalCallerId=String(row['caller-id']||'');
+  if(callerId&&(!originalCallerId||legacy.normalizeMac(originalCallerId)===callerId)&&(!a.macAddress||legacy.normalizeMac(a.macAddress)===callerId)){
+   review.legacyReview=legacy.issue({...review,tenantId:input.tenantId,routerId:String(a.routerId),radiusServerId:input.radiusServerId},{callerId,originalCallerId},c.env,c.now());
+  }
+ }
+ return review;
 }
 async function extend(input,deps={}){
  const c=context(deps);validate(input);
- const {tenantId,bindingId,assignmentId,radiusServerId,adminId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=input;
- if(!valid(adminId)||confirmBindingId!==bindingId||confirmAssignmentId!==assignmentId||confirmExistingPassword!==true||typeof password!=='string'||!PASS.test(password)||![revision,desiredGeneration,accessRevision,credentialVersion,confirmValidUntil].every(counter)||!valid(confirmPlanId)||typeof confirmUsername!=='string'||typeof confirmStoredProfile!=='string'||!PROFILE.test(confirmStoredProfile)||typeof confirmProfile!=='string'||!PROFILE.test(confirmProfile)||typeof confirmRouterObjectId!=='string'||!OBJECT_ID.test(confirmRouterObjectId)||typeof confirmRateLimit!=='string')throw fail(400,'Confirm exact reviewed binding, assignment and preserved existing PPPoE password');
+ const {tenantId,bindingId,assignmentId,radiusServerId,adminId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=input;
+ const short=typeof password==='string'&&legacy.LEGACY_PASSWORD.test(password);
+ if(!valid(adminId)||confirmBindingId!==bindingId||confirmAssignmentId!==assignmentId||confirmExistingPassword!==true||typeof password!=='string'||!(PASS.test(password)||short&&legacy.enabled(c.env)&&confirmLegacyCompatibility===true)||(!short&&confirmLegacyCompatibility===true)||![revision,desiredGeneration,accessRevision,credentialVersion,confirmValidUntil].every(counter)||!valid(confirmPlanId)||typeof confirmUsername!=='string'||typeof confirmStoredProfile!=='string'||!PROFILE.test(confirmStoredProfile)||typeof confirmProfile!=='string'||!PROFILE.test(confirmProfile)||typeof confirmRouterObjectId!=='string'||!OBJECT_ID.test(confirmRouterObjectId)||typeof confirmRateLimit!=='string')throw fail(400,'Confirm exact reviewed binding, assignment and preserved existing PPPoE password');
  const matches=({a,b})=>a.pppProfile===confirmStoredProfile&&a.accessRevision===accessRevision&&a.credentialVersion===credentialVersion&&b.revision===revision&&b.desiredGeneration===desiredGeneration;
  const termsMatch=fixture=>{
   fixture.assignment.pppProfile=confirmProfile;
@@ -90,6 +104,9 @@ async function extend(input,deps={}){
  };
  const prior=await loadScope(input,c,{credential:true});
  if(!matches(prior)||!termsMatch(await paidFixture(prior.a,prior.b,c)))throw fail(409,'Review changed or payment no longer eligible; refresh before continuing');
+ const expectedLegacy={tenantId,bindingId,assignmentId,routerId:String(prior.a.routerId),radiusServerId,username:confirmUsername,storedProfile:confirmStoredProfile,profile:confirmProfile,routerObjectId:confirmRouterObjectId,rateLimit:confirmRateLimit,validUntil:confirmValidUntil,planId:confirmPlanId,revision,desiredGeneration,accessRevision,credentialVersion};
+ if(short&&!legacy.ready(prior.b,c.now()))throw fail(409,'Fresh signed gateway legacy capability receipt required');
+ const legacyEvidence=short?legacy.verify(legacyReviewProof,expectedLegacy,c.env,c.now()):null;
  const seal=deps.encrypt||require('../security/fieldEncryption').encryptField;
  const decrypt=deps.decrypt||require('../security/fieldEncryption').decryptField;
  function preserved(a){
@@ -104,6 +121,7 @@ async function extend(input,deps={}){
  await verifyProfile({...prior.a,pppProfile:confirmProfile},confirmRateLimit,command);
  const {row,caller,remote}=await verifyRecovery({a:{...prior.a,pppProfile:confirmProfile},assignmentId,tenantId,command,strict:true});
  if(row['.id']!==confirmRouterObjectId||!OBJECT_ID.test(row['.id']||'')||(String(row.comment||'').startsWith('billing-assignment:')&&row.comment!=='billing-assignment:'+assignmentId)||(confirmProfile!==confirmStoredProfile&&row.comment!=='billing-assignment:'+assignmentId))throw fail(409,'Exact reviewed recovery router object and ownership marker required');
+ if(legacyEvidence&&(row.comment!=='billing-assignment:'+assignmentId||caller!==legacyEvidence.originalCallerId||prior.a.macAddress&&legacy.normalizeMac(prior.a.macAddress)!==legacyEvidence.callerId))throw fail(409,'Reviewed legacy caller and recovery account no longer match');
  const transact=deps.transaction||require('./financialTransaction').financialTransaction;
  const log=deps.audit||((doc)=>require('../models/AuditLog').create(doc));
  const result=await transact(async()=>{
@@ -115,16 +133,19 @@ async function extend(input,deps={}){
   const fixture=await paidFixture(a,b,c);
   if(!termsMatch(fixture))throw fail(409,'Reviewed plan or paid-through time changed; refresh before continuing');
   const encrypted=preserved(a);
-  Object.assign(fixture.assignment,{provisioningPassword:encrypted,macAddress:caller?caller.toUpperCase():null,ipAddress:remote||null});
-  if(!eligibility({...fixture,decrypt}))throw fail(409,'Paid authorization or compatible recovery addressing could not be verified');
+  const approvedAt=c.now();
+  if(short){if(!legacy.ready(b,approvedAt))throw fail(409,'Legacy gateway capability is no longer current');legacy.verify(legacyReviewProof,expectedLegacy,c.env,approvedAt);}
+  const migrated={backupName:row.name,originalRouterObjectId:row['.id'],originalProfile:row.profile,originalCallerId:caller,originalRemoteAddress:remote,preparedAt:new Date(approvedAt),preparedBy:adminId,...(legacyEvidence?{legacyCredential:{bindingId,approvedBy:adminId,approvedAt:new Date(approvedAt),callerId:legacyEvidence.callerId,reviewDueAt:new Date(approvedAt+30*86400000)}}:{})};
+  Object.assign(fixture.assignment,{provisioningPassword:encrypted,macAddress:legacyEvidence?legacyEvidence.callerId:caller?caller.toUpperCase():null,ipAddress:remote||null,radiusMigration:migrated});
+  if(!eligibility({...fixture,binding:{...b,approvedAssignmentIds:[...b.approvedAssignmentIds,assignmentId]},decrypt}))throw fail(409,'Paid authorization or compatible recovery addressing could not be verified');
   const changed=await c.A.findOneAndUpdate({_id:assignmentId,tenantId,routerId:b.routerId,authenticationMode:'local',accessRevision,credentialVersion,username:a.username,pppProfile:a.pppProfile,status:'active',manualState:'present',desiredState:'present',billingState:'allowed'},{$set:{
    authenticationMode:'radius',radiusServerId,pppProfile:confirmProfile,provisioningPassword:encrypted,macAddress:fixture.assignment.macAddress,ipAddress:fixture.assignment.ipAddress,observedState:'unknown',status:'provisioning',lastSynchronizedAt:null,
-   radiusMigration:{backupName:row.name,originalRouterObjectId:row['.id'],originalProfile:row.profile,originalCallerId:caller,originalRemoteAddress:remote,preparedAt:new Date(c.now()),preparedBy:adminId},
+   radiusMigration:migrated,
   },$inc:{accessRevision:1,credentialVersion:1}},{new:true});
   if(!changed)throw fail(409,'Assignment changed; no conversion committed');
   const updated=await c.B.findOneAndUpdate({_id:bindingId,tenantId,routerId:b.routerId,radiusServerId,enabled:true,revokedAt:null,retiring:false,revision,desiredGeneration,approvedAssignmentIds:{$eq:b.approvedAssignmentIds}},{$addToSet:{approvedAssignmentIds:assignmentId},$inc:{desiredGeneration:1}},{new:true}).lean();
   if(!updated)throw fail(409,'Binding changed; no conversion committed');
-  await log({tenantId,actor:adminId,action:'managed-radius.cohort.extend',payload:{bindingId,assignmentId,routerId:b.routerId,radiusServerId,recoveryBackup:row.name,previousProfile:confirmStoredProfile,verifiedProfile:confirmProfile,desiredGeneration:updated.desiredGeneration}});
+  await log({tenantId,actor:adminId,action:'managed-radius.cohort.extend',payload:{bindingId,assignmentId,routerId:b.routerId,radiusServerId,recoveryBackup:row.name,previousProfile:confirmStoredProfile,verifiedProfile:confirmProfile,legacyCompatibility:!!legacyEvidence,desiredGeneration:updated.desiredGeneration}});
   return {binding:safeBinding(updated),assignmentId,backupName:row.name,authorizationConfirmed:false};
  });
  // No wake on abort/retry; generation remains durable on wake failure.

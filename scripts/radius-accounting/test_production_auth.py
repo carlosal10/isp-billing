@@ -77,3 +77,36 @@ class ProductionAuthTests(unittest.TestCase):
         self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW))
         self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"11:22:33:44:55:66"))
         self.assertIsNotNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"aa-bb-cc-dd-ee-ff"))
+
+    def test_legacy_password_requires_explicit_marker_mac_and_gateway_opt_in(self):
+        legacy = self.policy["accounts"][0]
+        legacy["password"]="Ab123"
+        with self.assertRaises(ValueError):validate_policy(self.policy,self.nas,"billing",NOW)
+        legacy["legacyCredential"]=True
+        with self.assertRaises(ValueError):validate_policy(self.policy,self.nas,"billing",NOW)
+        legacy["callerId"]="AA:BB:CC:DD:EE:FF"
+        validate_policy(self.policy,self.nas,"billing",NOW)
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,legacy["callerId"]))
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,allow_legacy=True))
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"AA:BB:CC:DD:EE:EE",allow_legacy=True))
+        self.assertEqual(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,"aa-bb-cc-dd-ee-ff",allow_legacy=True)["password"],"Ab123")
+        self.assertEqual(decide(self.policy,self.nas,"billing","10.8.0.3","same-name",NOW)["password"],"UniqueB123")
+        legacy["enabled"]=False
+        self.assertIsNone(decide(self.policy,self.nas,"billing","10.8.0.2","same-name",NOW,legacy["callerId"],allow_legacy=True))
+        legacy["enabled"]=True
+        legacy["callerId"]="01:00:5E:00:00:01"
+        with self.assertRaises(ValueError):validate_policy(self.policy,self.nas,"billing",NOW)
+
+    def test_legacy_attempt_budget_is_bounded_and_identity_scoped(self):
+        import tempfile
+        from production_auth import legacy_attempt_allowed, LEGACY_ATTEMPTS, LEGACY_WINDOW
+        row={**self.policy["accounts"][0],"legacyCredential":True,"callerId":"AA:BB:CC:DD:EE:FF"}
+        with tempfile.TemporaryDirectory() as d:
+            for _ in range(LEGACY_ATTEMPTS):self.assertTrue(legacy_attempt_allowed(d,row,"10.8.0.2",100))
+            self.assertFalse(legacy_attempt_allowed(d,row,"10.8.0.2",100))
+            self.assertTrue(legacy_attempt_allowed(d,{**row,"username":"other"},"10.8.0.2",100))
+            self.assertTrue(legacy_attempt_allowed(d,row,"10.8.0.3",100))
+            self.assertTrue(legacy_attempt_allowed(d,row,"10.8.0.2",100+LEGACY_WINDOW))
+            with open(d+"/attempts.sqlite","rb") as f:
+                raw=f.read();self.assertNotIn(row["password"].encode(),raw);self.assertNotIn(row["username"].encode(),raw);self.assertNotIn(row["callerId"].encode(),raw)
+            self.assertFalse(legacy_attempt_allowed(d+"/missing",row,"10.8.0.2",100))

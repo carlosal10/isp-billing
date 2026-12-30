@@ -10,6 +10,7 @@ services:
     command: ["serve", "/config/receiver.json"]
     environment:
       SWIFTBRIDGE_RADIUS_BILLING_MODE: controlled
+      SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY: ${SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY:-disabled}
     network_mode: "container:wg-easy"
     init: true
     restart: unless-stopped
@@ -29,6 +30,7 @@ services:
     command: ["/private/gateway.json", "/config/auth-state", "/config/receiver.json", "/var/lib/swiftbridge-accounting/queue.sqlite3", "/wake"]
     environment:
       SWIFTBRIDGE_RADIUS_BILLING_MODE: controlled
+      SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY: ${SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY:-disabled}
     network_mode: "container:wg-easy"
     init: true
     restart: unless-stopped

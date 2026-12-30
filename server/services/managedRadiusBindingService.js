@@ -9,8 +9,8 @@ const valid=v=>typeof v==='string'&&ID.test(v);
 const fail=(statusCode,message)=>Object.assign(Error(message),{statusCode});
 function safeBinding(row){
  const r=typeof row.toObject==='function'?row.toObject():row;
- const {_id,tenantId,routerId,radiusServerId,sourceIp,approvedBy,approvedAssignmentIds,enabled,revokedAt,revision,desiredGeneration,acknowledgedGeneration,lastCacheAckAt,gatewayReadyAt,retiring,activatedAt}=r;
- return {_id,tenantId,routerId,radiusServerId,sourceIp,approvedBy,approvedAssignmentIds,enabled,revokedAt,revision,desiredGeneration,acknowledgedGeneration,lastCacheAckAt,gatewayReadyAt,retiring,activatedAt};
+ const {_id,tenantId,routerId,radiusServerId,sourceIp,approvedBy,approvedAssignmentIds,enabled,revokedAt,revision,desiredGeneration,acknowledgedGeneration,lastCacheAckAt,legacyCapabilityAt,legacyCapabilityRevision,legacyCapabilityGeneration,gatewayReadyAt,retiring,activatedAt}=r;
+ return {_id,tenantId,routerId,radiusServerId,sourceIp,approvedBy,approvedAssignmentIds,enabled,revokedAt,revision,desiredGeneration,acknowledgedGeneration,lastCacheAckAt,legacyCapabilityAt,legacyCapabilityRevision,legacyCapabilityGeneration,gatewayReadyAt,retiring,activatedAt};
 }
 async function stage({tenantId,routerId,radiusServerId,assignmentIds,adminId},{env=process.env,Binding,Router,RadiusServer,Assignment,sourceCheck=approvedSource,encrypt,makeSecret=()=>randomBytes(32).toString('base64'),transaction}={}){
  if(env.MANAGED_RADIUS_SYNC_ENABLED!=='true')throw fail(404,'Managed RADIUS synchronization disabled');

@@ -31,3 +31,11 @@ test('paid offline or policy mismatch never becomes router-confirmed present',as
  f.active([{name:'test',service:'pppoe',radius:'yes'}]);assert.deepEqual(await observe(input,f.deps),{confirmed:1,pending:0,confirmedDenied:[]});
  f.b.desiredGeneration=8;await assert.rejects(observe(input,f.deps),err=>err.statusCode===409);
 });
+
+test('legacy session confirmation requires exact single verified CPE MAC',async()=>{
+ const f=fixture();f.assignment.desiredState='present';f.assignment.macAddress='AA:BB:CC:DD:EE:FF';f.assignment.radiusMigration={legacyCredential:{callerId:f.assignment.macAddress}};
+ f.b.issuedAllowed=[{username:'test',validUntil:1700003600}];
+ const row={name:'test',service:'pppoe',radius:'yes'};
+ for(const sessions of [[row],[{...row,'caller-id':'AA:BB:CC:DD:EE:EE'}],[row,row]]){f.active(sessions);assert.equal((await observe(input,f.deps)).pending,1);}
+ f.active([{...row,'caller-id':f.assignment.macAddress}]);assert.equal((await observe(input,f.deps)).confirmed,1);
+});

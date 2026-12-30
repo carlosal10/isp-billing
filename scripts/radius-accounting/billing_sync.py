@@ -9,7 +9,7 @@ import ssl
 import urllib.parse
 import urllib.request
 from billing_cache import apply,decode,MAX_RESPONSE
-from production_auth import exact,oid
+from production_auth import exact,oid,legacy_enabled
 from spool import NoRedirect
 
 HOST=re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\Z")
@@ -52,6 +52,12 @@ def receipt_mac(binding_id,revision,generation,material):
         raise ValueError("Invalid receipt")
     return hmac.digest(decode(material,32),":".join(["swiftbridge-radius-cache-ack-v1",binding_id,str(revision),str(generation)]).encode(),"sha256").hex()
 
+def legacy_capability_mac(binding_id,revision,generation,material):
+    import hmac
+    if not oid(binding_id) or type(revision) is not int or revision<1 or type(generation) is not int or generation<0:
+        raise ValueError("Invalid capability receipt")
+    return hmac.digest(decode(material,32),":".join(["swiftbridge-radius-legacy-capability-v1",binding_id,str(revision),str(generation)]).encode(),"sha256").hex()
+
 def send_receipt(url,token,payload):
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     req=urllib.request.Request(url,data=json.dumps(payload).encode(),method="POST",headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"})
@@ -70,6 +76,8 @@ def sync_and_ack(*,origin,binding,token,key_material,local_key,directory,group,n
     state=read_cache(Path(directory)/(binding["bindingId"]+".enc"),local_key,binding)
     if state["revision"]!=revision:raise ValueError("Snapshot superseded")
     payload={"revision":revision,"generation":state["generation"],"proof":receipt_mac(binding["bindingId"],revision,state["generation"],key_material)}
+    if legacy_enabled():
+        payload["legacyCapabilityProof"]=legacy_capability_mac(binding["bindingId"],revision,state["generation"],key_material)
     url=url_for(origin,binding["bindingId"]).removesuffix("/snapshot")+"/ack"
     if ack_transport(url,token,payload) is not True:
         raise ValueError("Cache receipt not confirmed")

@@ -51,6 +51,13 @@ const networkAssignmentSchema = new mongoose.Schema({
     originalRemoteAddress: String,
     preparedAt: Date,
     preparedBy: mongoose.Schema.Types.ObjectId,
+    legacyCredential: {
+      bindingId: mongoose.Schema.Types.ObjectId,
+      approvedBy: mongoose.Schema.Types.ObjectId,
+      approvedAt: Date,
+      callerId: String,
+      reviewDueAt: Date,
+    },
   },
   metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   lastSynchronizedAt: { type: Date, default: null },

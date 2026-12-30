@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from billing_sync import synchronize,url_for,receipt_mac
+from billing_sync import synchronize,url_for,receipt_mac,legacy_capability_mac
 from billing_cache import read_cache
 from production_auth import decide
 from test_billing_cache import BINDING,LOCAL,WIRE,NOW,ROOT
@@ -72,3 +72,12 @@ process.stdout.write(JSON.stringify({ok:true,envelope:encryptPolicy({binding:b,r
         expected=check_output(["node","-e",script],cwd=ROOT,input=json.dumps({**data,"key":key_material}).encode()).decode()
         self.assertEqual(receipt_mac(data["bindingId"],2,4,key_material),expected)
         self.assertNotEqual(receipt_mac(data["bindingId"],2,5,key_material),expected)
+
+    def test_legacy_capability_signature_matches_server_and_is_domain_separated(self):
+        key_material=base64.b64encode(WIRE).decode()
+        data={"bindingId":BINDING["bindingId"],"revision":2,"generation":4}
+        script="const i=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(require('./server/services/managedRadiusReceiptService').legacyCapabilityMac(i,i.key));"
+        expected=subprocess.check_output(["node","-e",script],cwd=ROOT,input=json.dumps({**data,"key":key_material}).encode()).decode()
+        self.assertEqual(legacy_capability_mac(data["bindingId"],2,4,key_material),expected)
+        self.assertNotEqual(legacy_capability_mac(data["bindingId"],2,5,key_material),expected)
+        self.assertNotEqual(receipt_mac(data["bindingId"],2,4,key_material),expected)

@@ -3,6 +3,7 @@
 // through the legacy tenant rlm_rest API. Transport/activation/ack and CoA
 // are separate acceptance gates before real accounts may be migrated.
 const {isIPv4}=require('node:net');
+const {LEGACY_PASSWORD,normalizeMac}=require('./managedRadiusLegacyReview');
 const ID=/^[a-f0-9]{24}$/;
 const USER=/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/;
 const PASSWORD=/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/;
@@ -33,8 +34,15 @@ function eligibility(args){
   if(typeof a.provisioningPassword!=='string'||!a.provisioningPassword.startsWith('enc:v1:'))return null;
   let password;
   try{password=decrypt(a.provisioningPassword);}catch{return null;}
-  if(typeof password!=='string'||!PASSWORD.test(password))return null;
-  return {...terms,password};
+  if(typeof password!=='string')return null;
+  if(PASSWORD.test(password))return {...terms,password};
+  // Existing, explicitly approved short credentials only; never use a short
+  // password for new accounts, unbound assignments, or another NAS/MAC.
+  const l=a.radiusMigration?.legacyCredential,b=args.binding,now=args.now??Date.now();
+  const approvedAt=+new Date(l?.approvedAt),reviewDue=+new Date(l?.reviewDueAt);
+  if(!LEGACY_PASSWORD.test(password)||!l||!ID.test(id(l.approvedBy))||!ID.test(id(l.bindingId))||!same(l.bindingId,b._id)||!Array.isArray(b.approvedAssignmentIds)||!b.approvedAssignmentIds.some(v=>same(v,a._id))||!l.approvedAt||!l.reviewDueAt||!Number.isFinite(approvedAt)||approvedAt>now||!Number.isFinite(reviewDue)||reviewDue<=approvedAt||!normalizeMac(l.callerId)||normalizeMac(l.callerId)!==terms.callerId||!a.radiusMigration?.backupName||!a.radiusMigration?.originalRouterObjectId)return null;
+  // Review due is an operational cue, not a silent cutoff of paid service.
+  return {...terms,password,legacyCredential:true};
 }
 
 function compilePaidPolicy({fixtures,now=Date.now(),leaseSeconds=21600,decrypt}){

@@ -91,3 +91,15 @@ it('blocks extension when the independently gated feature is disabled',async()=>
  expect(screen.getByRole('button',{name:'Review paid cohort extension'})).toBeDisabled();
  expect(post).not.toHaveBeenCalled();
 });
+
+it('short legacy credential stays blocked without the explicit verified CPE review checkbox',async()=>{
+ const bindingId='e'.repeat(24),priorId='f'.repeat(24);
+ const plan={bindingId,assignmentId,username:'paid-existing',storedProfile:'Basic',profile:'Standard',routerObjectId:'*14',rateLimit:'10M/10M',validUntil:1800000000,planId:'1'.repeat(24),paidThrough:'2027-01-28T12:00:00Z',backupName:'sb-recovery-'+assignmentId,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1,legacyReview:{callerId:'AA:BB:CC:DD:EE:FF',expiresAt:'2027-01-28T12:00:00Z',proof:'synthetic.signed'}};
+ get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{migrationEnabled:true,extensionEnabled:true,routers:[{_id:routerId,name:'Router',host:'10.77.0.2'}],servers:[{_id:radiusServerId,name:'Private',host:'10.77.0.1'}],assignments:[{_id:assignmentId,routerId,username:'paid-existing',authenticationMode:'local',status:'active'}]}:url.endsWith('/extension-plan')?plan:{items:[{_id:bindingId,tenantId,routerId,radiusServerId,enabled:true,approvedAssignmentIds:[priorId]}]}}));
+ post.mockResolvedValue({data:{ok:true}});open();
+ fireEvent.change(await screen.findByLabelText('Router'),{target:{value:routerId}});fireEvent.change(screen.getByLabelText('Private RADIUS server'),{target:{value:radiusServerId}});fireEvent.change(screen.getByLabelText('Subscriber'),{target:{value:assignmentId}});fireEvent.click(screen.getByRole('button',{name:'Review paid cohort extension'}));
+ const dialog=await screen.findByRole('dialog');expect(within(dialog).getByText(plan.legacyReview.callerId)).toBeVisible();
+ fireEvent.change(within(dialog).getByLabelText('Existing PPPoE password'),{target:{value:'Ab123'}});const submit=within(dialog).getByRole('button',{name:'Confirm single paid extension'});expect(submit).toBeDisabled();expect(post).not.toHaveBeenCalled();
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve existing legacy password/}));expect(submit).toBeEnabled();fireEvent.click(submit);
+ await screen.findByText(/Single confirmed assignment added/);expect(post.mock.calls[0][1]).toMatchObject({confirmLegacyCompatibility:true,legacyReviewProof:plan.legacyReview.proof,password:'Ab123'});
+});

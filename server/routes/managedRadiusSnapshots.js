@@ -33,9 +33,9 @@ function createRouter({issue=issueSnapshot,ack=acknowledge,verifyRouter=observe,
  router.post('/:bindingId/ack',async(req,res)=>{
    res.setHeader('Cache-Control','no-store');
    const match=typeof req.headers.authorization==='string'&&/^Bearer ([A-Za-z0-9+/]{43}=)$/.exec(req.headers.authorization);
-   if(!match||!req.body||Object.keys(req.body).sort().join(',')!=='generation,proof,revision')return res.status(401).json({ok:false});
+   if(!match||!req.body||!['generation,proof,revision','generation,legacyCapabilityProof,proof,revision'].includes(Object.keys(req.body).sort().join(',')))return res.status(401).json({ok:false});
    try{
-     const receipt=await ack({bindingId:req.params.bindingId,token:match[1],revision:req.body.revision,generation:req.body.generation,proof:req.body.proof});
+     const receipt=await ack({bindingId:req.params.bindingId,token:match[1],revision:req.body.revision,generation:req.body.generation,proof:req.body.proof,...(Object.hasOwn(req.body,'legacyCapabilityProof')?{legacyCapabilityProof:req.body.legacyCapabilityProof}:{})});
      return res.json({ok:true,...receipt});
    }catch(error){return res.status([401,404,409].includes(error.statusCode)?error.statusCode:503).json({ok:false});}
  });

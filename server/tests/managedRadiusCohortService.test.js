@@ -93,7 +93,7 @@ test('actual platform router rejects tenant/non-super users and routes only the 
  const f=fixture();original(f.state);const realPlan=service.extensionPlan,realExtend=service.extend;
  let calls=0;
  t.mock.method(service,'extensionPlan',async q=>{assert.deepEqual(q,args);return realPlan(q,f.deps)});
- t.mock.method(service,'extend',async q=>{calls++;assert.deepEqual(q,confirm);return realExtend(q,f.deps)});
+ t.mock.method(service,'extend',async q=>{calls++;assert.deepEqual(q,{...confirm,confirmLegacyCompatibility:undefined,legacyReviewProof:undefined});return realExtend(q,f.deps)});
  const app=express();
  app.use(express.json(),(req,res,next)=>{req.authRealm=req.get('X-Test-Realm');req.user={isSuper:req.get('X-Test-Super')==='yes',sub:adminId};next()});
  app.use('/platform',require('../routes/platformManagedRadius'));
@@ -145,4 +145,35 @@ test('changed stored profile, reviewed object or backup marker fails closed with
  for(const [edit,over] of [[s=>s.a.pppProfile='Other',{}],[()=>{},{confirmRouterObjectId:'*99'}],[s=>{s.liveProfile='Standard';s.plan.rateLimit=s.profileRate='10M/10M';s.backup.profile='Standard';s.backup.comment='unmarked'},{confirmProfile:'Standard',confirmRateLimit:'10M/10M'}]]){
   const f=fixture();edit(f.state);await assert.rejects(extend({...confirm,...over},f.deps),e=>e.statusCode===409);assert.deepEqual(f.state.writes,[]);assert.deepEqual(f.state.wakes,[]);
  }
+});
+
+function legacyFixture(){
+ const f=fixture();f.deps.env.MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED='true';f.deps.env.JWT_SECRET='synthetic-signing-secret-with-adequate-length';
+ f.state.b.legacyCapabilityAt=new Date(now-1000);f.state.b.legacyCapabilityRevision=f.state.b.revision;f.state.b.legacyCapabilityGeneration=f.state.b.desiredGeneration;
+ original(f.state);f.state.original[0]['caller-id']='';f.state.backup['caller-id']='';f.state.backup.comment='billing-assignment:'+assignmentId;
+ f.state.active=[{name:f.state.a.username,service:'pppoe','caller-id':'AA:BB:CC:DD:EE:FF'}];return f;
+}
+test('explicit short legacy migration uses signed exact local CPE review, preserves backup and injects verified caller into paid policy',async()=>{
+ const f=legacyFixture(),s=f.state;const review=await extensionPlan(args,f.deps);assert.equal(review.legacyReview.callerId,'AA:BB:CC:DD:EE:FF');assert.ok(review.legacyReview.proof);assert.deepEqual(s.writes,[]);assert.ok(!JSON.stringify(review).includes('ExistingPass123'));
+ s.original=[];s.active=[];const input={...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof};
+ await extend(input,f.deps);assert.equal(s.a.macAddress,'AA:BB:CC:DD:EE:FF');assert.equal(s.a.radiusMigration.originalCallerId,'');assert.equal(s.a.radiusMigration.legacyCredential.callerId,s.a.macAddress);assert.equal(s.a.radiusMigration.legacyCredential.bindingId,bindingId);assert.equal(s.a.provisioningPassword,'enc:v1:Ab123');assert.ok(!JSON.stringify(s.events).includes(input.password));
+ const policy=compilePaidPolicy({fixtures:[{assignment:s.a,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now,decrypt:f.deps.decrypt});assert.equal(policy.accounts[0].legacyCredential,true);assert.equal(policy.accounts[0].callerId,s.a.macAddress);
+ const variants=[{...s.a,radiusMigration:{}},{...s.a,macAddress:'AA:BB:CC:DD:EE:EE'}];for(const assignment of variants)assert.deepEqual(compilePaidPolicy({fixtures:[{assignment,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now,decrypt:f.deps.decrypt}).accounts,[]);
+});
+test('short credentials without opt-in, exact signed proof, current entitlement, marker, verified MAC or enabled gate fail closed',async()=>{
+ for(const [edit,over] of [[f=>f.deps.env.MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED='false',{}],[()=>{},{confirmLegacyCompatibility:false}],[()=>{},{legacyReviewProof:'tampered.invalid'}],[()=>{},{confirmRouterObjectId:'*15'}],[f=>f.state.backup.comment='unowned',{}],[f=>f.state.backup['caller-id']='AA:BB:CC:DD:EE:EE',{}],[f=>f.state.entitlements=[],{}],[()=>{},{password:'a123'}]]){
+  const f=legacyFixture();const review=await extensionPlan(args,f.deps);f.state.original=[];f.state.active=[];edit(f);await assert.rejects(extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof,...over},f.deps),e=>[400,409].includes(e.statusCode));assert.deepEqual(f.state.writes,[]);assert.deepEqual(f.state.wakes,[]);
+ }
+ const g=legacyFixture();const r=await extensionPlan(args,g.deps);g.state.original=[];g.state.active=[];g.deps.now=()=>now+601000;g.state.b.issuedExpiresAt=now/1000+1200;await assert.rejects(extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:r.legacyReview.proof},g.deps),e=>e.statusCode===409);assert.deepEqual(g.state.writes,[]);
+});
+test('legacy review is not issued for missing, duplicate, wrong caller or unowned active session',async()=>{
+ for(const edit of [s=>s.active=[],s=>s.active.push({...s.active[0]}),s=>s.active[0]['caller-id']='not-a-mac',s=>s.active[0]['caller-id']='01:00:5E:00:00:01',s=>s.original[0]['caller-id']='AA:BB:CC:DD:EE:EE',s=>s.original[0].comment='unmarked']){const f=legacyFixture();edit(f.state);const review=await extensionPlan(args,f.deps);assert.equal(review.legacyReview,undefined);assert.deepEqual(f.state.writes,[]);}
+});
+
+test('legacy capability must be fresh and match exact acknowledged binding',async()=>{
+ for(const edit of [b=>delete b.legacyCapabilityAt,b=>b.legacyCapabilityAt=new Date(now-1800001),b=>b.legacyCapabilityRevision++,b=>b.legacyCapabilityGeneration++]){
+  const f=legacyFixture();edit(f.state.b);assert.equal((await extensionPlan(args,f.deps)).legacyReview,undefined);assert.deepEqual(f.state.writes,[]);
+ }
+ const f=legacyFixture(),r=await extensionPlan(args,f.deps);f.state.original=[];f.state.active=[];delete f.state.b.legacyCapabilityAt;
+ await assert.rejects(extend({...confirm,password:'Ab123',confirmLegacyCompatibility:true,legacyReviewProof:r.legacyReview.proof},f.deps));assert.deepEqual(f.state.writes,[]);
 });

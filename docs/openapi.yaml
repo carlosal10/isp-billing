@@ -1442,7 +1442,7 @@ paths:
         - { in: query, name: assignmentId, required: true, schema: { type: string } }
         - { in: query, name: radiusServerId, required: true, schema: { type: string } }
       responses:
-        '200': { description: Exact review revisions, verified live and stored profiles, router object ID and paid-through time; no credentials or mutations }
+        '200': { description: Exact review revisions, verified live and stored profiles, router object ID and paid-through time; optional signed legacy caller proof when separately enabled; no credentials or mutations }
         '403': { description: Platform super administrator required }
         '404': { description: Cohort extension disabled }
         '409': { description: Existing binding or paid assignment not eligible }
@@ -1464,7 +1464,9 @@ paths:
                 tenantId: { type: string }
                 assignmentId: { type: string }
                 radiusServerId: { type: string }
-                password: { type: string, writeOnly: true, minLength: 8, maxLength: 128 }
+                password: { type: string, writeOnly: true, minLength: 5, maxLength: 128, description: '8+ normally; existing 5–7 only with explicit signed legacy review.' }
+                confirmLegacyCompatibility: { type: boolean, enum: [true] }
+                legacyReviewProof: { type: string, writeOnly: true, maxLength: 4096 }
                 confirmBindingId: { type: string }
                 confirmAssignmentId: { type: string }
                 confirmExistingPassword: { type: boolean, enum: [true] }
@@ -1529,6 +1531,7 @@ paths:
   /gateway-api/managed-radius/{bindingId}/ack:
     post:
       summary: Acknowledge exact imported policy revision and generation, not router state
+      description: An optional purpose-separated legacyCapabilityProof authenticates the gateway agent compatibility setting for that exact generation; it is not evidence of successful router authentication.
       security:
         - bearerAuth: []
       parameters:

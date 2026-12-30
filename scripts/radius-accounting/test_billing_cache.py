@@ -77,3 +77,30 @@ class BillingCacheTests(unittest.TestCase):
             self.assertIsNone(billing_decide(state,context,"10.8.0.3","test",NOW))
             apply(envelope(2,accounts=[]),bound,REQUEST,WIRE,LOCAL,state/"policies",os.getgid(),NOW)
             self.assertIsNone(billing_decide(state,context,"10.8.0.2","test",NOW))
+
+    def test_legacy_policy_requires_explicit_local_agent_flag(self):
+        p=open_envelope(json.loads(self.raw),BINDING,REQUEST,WIRE,NOW)["policy"]
+        row={**p["accounts"][0],"password":"Ab123","legacyCredential":True,"callerId":"AA:BB:CC:DD:EE:FF"}
+        raw=envelope(2,accounts=[row]);self.assertNotIn(b"Ab123",raw)
+        with patch.dict(os.environ,{"SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY":"disabled"}):
+            with self.assertRaises(ValueError):open_envelope(json.loads(raw),BINDING,REQUEST,WIRE,NOW)
+        with patch.dict(os.environ,{"SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY":"approved"}):
+            self.assertEqual(open_envelope(json.loads(raw),BINDING,REQUEST,WIRE,NOW)["policy"]["accounts"][0]["legacyCredential"],True)
+
+    def test_legacy_lookup_uses_root_written_runtime_capability_not_exec_environment(self):
+        from production_auth import billing_bindings,billing_decide
+        bound={**BINDING,"sourceIp":"10.8.0.2"}
+        nas={"10.8.0.2":{"tenantId":BINDING["tenantId"],"routerId":BINDING["routerId"]}}
+        row={**open_envelope(json.loads(self.raw),BINDING,REQUEST,WIRE,NOW)["policy"]["accounts"][0],"password":"Ab123","legacyCredential":True,"callerId":"AA:BB:CC:DD:EE:FF"}
+        raw=envelope(2,accounts=[row])
+        with tempfile.TemporaryDirectory() as d,patch("billing_cache.write_private",side_effect=lambda path,data,group:path.write_bytes(data)):
+            state=Path(d);(state/"key").write_bytes(LOCAL);(state/"policies").mkdir()
+            (state/"sync-bindings.json").write_text(json.dumps({"version":1,"bindings":[bound]}))
+            context={"nas":nas,"billingBindings":billing_bindings(state,nas)}
+            with patch.dict(os.environ,{"SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY":"approved"}):
+                apply(raw,bound,REQUEST,WIRE,LOCAL,state/"policies",os.getgid(),NOW)
+                self.assertIsNone(billing_decide(state,context,"10.8.0.2","test",NOW,row["callerId"]))
+            with patch.dict(os.environ,{"SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY":"disabled"}):
+                context["legacyCompatibility"]=True
+                self.assertIsNotNone(billing_decide(state,context,"10.8.0.2","test",NOW,row["callerId"]))
+                self.assertIsNone(billing_decide(state,context,"10.8.0.2","test",NOW,"AA:BB:CC:DD:EE:EE"))

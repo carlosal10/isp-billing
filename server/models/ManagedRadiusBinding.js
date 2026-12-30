@@ -24,6 +24,9 @@ const schema=new mongoose.Schema({
  lastObservationAt:{type:Date,default:null},
  issuedGeneration:{type:Number,default:0,min:0,max:Number.MAX_SAFE_INTEGER},
  lastCacheAckAt:{type:Date,default:null},
+ legacyCapabilityAt:{type:Date,default:null},
+ legacyCapabilityRevision:{type:Number,default:0},
+ legacyCapabilityGeneration:{type:Number,default:0},
  acknowledgedRevision:{type:Number,default:0,min:0,max:Number.MAX_SAFE_INTEGER},
  acknowledgedGeneration:{type:Number,default:0,min:0,max:Number.MAX_SAFE_INTEGER},
 },{timestamps:true,versionKey:false});

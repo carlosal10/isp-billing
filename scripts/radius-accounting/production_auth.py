@@ -7,6 +7,8 @@ policy export; never contacts a cloud API in the Access-Request path.
 """
 import base64
 import binascii
+import hashlib
+import sqlite3
 import ipaddress
 import json
 import os
@@ -31,6 +33,13 @@ LAB_USER = re.compile(r"sb-radlab-[a-f0-9]{8}\Z")
 # Deliberately conservative for a FreeRADIUS exec pair; unsupported legacy
 # credentials stay local until an explicitly reviewed conversion.
 PASSWORD = re.compile(r"[A-Za-z0-9!@#%&*+=_.?~-]{8,128}\Z")
+LEGACY_PASSWORD = re.compile(r"[A-Za-z0-9!@#%&*+=_.?~-]{5,7}\Z")
+LEGACY_ATTEMPTS = 8
+LEGACY_WINDOW = 60
+
+def legacy_enabled():
+    return os.environ.get("SWIFTBRIDGE_RADIUS_LEGACY_COMPATIBILITY")=="approved"
+
 PROFILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,63}\Z")
 MAC = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
 RATE = re.compile(r"[1-9][0-9]{0,8}[kKMGT]?/[1-9][0-9]{0,8}[kKMGT]?\Z")
@@ -96,16 +105,23 @@ def validate_policy(policy, nas, mode, now=None):
     records = {}
     for row in policy["accounts"]:
         fields=("tenantId","routerId","username","password","profile","rateLimit","validUntil","enabled","ipAddress")
-        exact(row,fields+("callerId",) if "callerId" in row else fields)
+        extra = tuple(k for k in ("callerId", "legacyCredential") if k in row)
+        exact(row, fields + extra)
+        legacy = row.get("legacyCredential") is True
+        if "legacyCredential" in row and (not legacy or mode != "billing" or "callerId" not in row):
+            raise ValueError("Invalid legacy authorization marker")
         if "callerId" in row and (not isinstance(row["callerId"],str) or not MAC.fullmatch(row["callerId"])):
             raise ValueError("Invalid caller ID")
+        if legacy and (row["callerId"].upper()=="00:00:00:00:00:00" or int(row["callerId"][:2],16)&1):
+            raise ValueError("Legacy caller must be an exact unicast MAC")
         pair = (row["tenantId"],row["routerId"])
         key = (*pair,row["username"])
         if pair not in approved or key in records or not isinstance(row["username"],str) or not USER.fullmatch(row["username"]):
             raise ValueError("Unbound or duplicate account")
         if mode == "lab-only" and not LAB_USER.fullmatch(row["username"]):
             raise ValueError("Only lab credentials allowed")
-        if not isinstance(row["password"],str) or not PASSWORD.fullmatch(row["password"]) or not isinstance(row["profile"],str) or not PROFILE.fullmatch(row["profile"]) or not isinstance(row["rateLimit"],str) or not RATE.fullmatch(row["rateLimit"]):
+        password_pattern = LEGACY_PASSWORD if legacy else PASSWORD
+        if not isinstance(row["password"],str) or not password_pattern.fullmatch(row["password"]) or not isinstance(row["profile"],str) or not PROFILE.fullmatch(row["profile"]) or not isinstance(row["rateLimit"],str) or not RATE.fullmatch(row["rateLimit"]):
             raise ValueError("Unsupported credential or profile")
         if type(row["enabled"]) is not bool or type(row["validUntil"]) is not int or not issued < row["validUntil"] <= issued + 366*86400:
             raise ValueError("Invalid entitlement")
@@ -115,14 +131,14 @@ def validate_policy(policy, nas, mode, now=None):
     return records
 
 
-def decide(policy, nas, mode, source, username, now=None, caller_id=None):
+def decide(policy, nas, mode, source, username, now=None, caller_id=None, allow_legacy=False):
     now = int(time.time()) if now is None else int(now)
     records = validate_policy(policy,nas,mode,now)
     if source not in nas or not isinstance(username,str) or not USER.fullmatch(username) or now >= policy["expiresAt"]:
         return None
     owner = nas[source]
     row = records.get((owner["tenantId"],owner["routerId"],username))
-    if not row or not row["enabled"] or now >= row["validUntil"]:
+    if not row or not row["enabled"] or now >= row["validUntil"] or row.get("legacyCredential") and not allow_legacy:
         return None
     if row.get("callerId") and (not isinstance(caller_id,str) or caller_id.replace("-",":").upper()!=row["callerId"].upper()):return None
     # A new login never outlives a paid entitlement or an authorization lease.
@@ -130,6 +146,39 @@ def decide(policy, nas, mode, source, username, now=None, caller_id=None):
     if timeout < 1:
         return None
     return {**row,"timeout":min(timeout,86400)}
+
+
+def legacy_attempt_allowed(directory, row, source, now=None):
+    """Bound short-credential admission attempts including failures. No raw
+    passwords, usernames or MACs stored; scope is exact NAS + account + caller.
+    Unknown/wrong callers never reach this limiter. Only legacy requests are
+    denied if the local limiter fails. Fixed windows begin at the first attempt.
+    Runtime state resets on auth container restart (explicit operational limit).
+    """
+    if row.get("legacyCredential") is not True or not row.get("callerId"):
+        return False
+    now=int(time.monotonic()) if now is None else int(now)
+    identity=hashlib.sha256(json.dumps([source,row["tenantId"],row["routerId"],row["username"],row["callerId"].upper()],separators=(",",":")).encode()).hexdigest()
+    db=None
+    try:
+        db=sqlite3.connect(str(Path(directory)/"attempts.sqlite"),timeout=0.2,isolation_level=None)
+        db.execute("CREATE TABLE IF NOT EXISTS attempts (identity TEXT PRIMARY KEY, started INTEGER NOT NULL, count INTEGER NOT NULL)")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM attempts WHERE started <= ? OR started > ?", (now-LEGACY_WINDOW,now))
+        old=db.execute("SELECT count FROM attempts WHERE identity=?",(identity,)).fetchone()
+        if old is None:
+            if db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]>=MAX_ACCOUNTS:
+                db.execute("ROLLBACK");return False
+            db.execute("INSERT INTO attempts VALUES (?, ?, 1)",(identity,now))
+        elif old[0]>=LEGACY_ATTEMPTS:
+            db.execute("ROLLBACK");return False
+        else:
+            db.execute("UPDATE attempts SET count=count+1 WHERE identity=?",(identity,))
+        db.execute("COMMIT");return True
+    except (sqlite3.Error,OSError,ValueError):
+        return False
+    finally:
+        if db is not None:db.close()
 
 
 def pair_output(row):
@@ -348,7 +397,7 @@ def billing_decide(state,context,source,username,now=None,caller_id=None):
         local_key=limited(state/"key")
         policy=read_cache(state/"policies"/(binding["bindingId"]+".enc"),local_key,binding)["policy"]
         # Only the selected authenticated NAS can consult this policy.
-        return decide(policy,{source:context["nas"][source]},"billing",source,username,now,caller_id)
+        return decide(policy,{source:context["nas"][source]},"billing",source,username,now,caller_id,allow_legacy=context.get("legacyCompatibility") is True)
     except (OSError,ValueError,KeyError,TypeError,InvalidTag):
         return None
 
@@ -369,8 +418,12 @@ def serve(receiver_path):
     group=pwd.getpwnam("freerad").pw_gid
     base=Path("/etc/freeradius/3.0")
     RUNTIME.mkdir(mode=0o750,exist_ok=True);os.chown(RUNTIME,0,group);os.chmod(RUNTIME,0o750)
+    legacy_approved=bindings["mode"]=="billing" and legacy_enabled()
+    if legacy_approved:
+        limiter=RUNTIME/"legacy-attempts";limiter.mkdir(mode=0o700,exist_ok=True)
+        os.chown(limiter,pwd.getpwnam("freerad").pw_uid,group);os.chmod(limiter,0o700)
     public_nas={ip:{k:v for k,v in r.items() if k!="radiusSecret"} for ip,r in nas.items()}
-    write_private(RUNTIME/"nas.json",json.dumps({"mode":bindings["mode"],"nas":public_nas,**({"billingBindings":public_billing} if public_billing is not None else {})}).encode(),group)
+    write_private(RUNTIME/"nas.json",json.dumps({"mode":bindings["mode"],"nas":public_nas,"legacyCompatibility":legacy_approved,**({"billingBindings":public_billing} if public_billing is not None else {})}).encode(),group)
     write_private(base/"clients.conf",clients.encode(),group)
     write_private(base/"mods-enabled/swiftbridge_local_policy",module.encode(),group)
     for path in (base/"sites-enabled").iterdir():path.unlink()
@@ -389,6 +442,7 @@ def lookup():
         policy=unseal(limited(STATE/"policy.enc"),limited(STATE/"key"))
         row=decide(policy,context["nas"],context["mode"],source,username,caller_id=caller)
     if row is None:return 1
+    if row.get("legacyCredential") and not legacy_attempt_allowed(RUNTIME/"legacy-attempts",row,source):return 1
     # stdout is consumed by the local FreeRADIUS exec module; never log it.
     print(pair_output(row))
     return 0
