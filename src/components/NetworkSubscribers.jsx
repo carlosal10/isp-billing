@@ -3,9 +3,11 @@ import { api } from '../lib/apiClient';
 import { Field } from './ui/Field';
 import { Modal } from './ui/Modal';
 import { Link } from 'react-router-dom';
+import LocalPppReconciliation from './LocalPppReconciliation';
 const id = row => String(row._id || row.id);
 const serviceName = type => ({ pppoe: 'PPPoE', static: 'Static IP', hotspot: 'Hotspot' })[type] || type;
 export default function NetworkSubscribers({ routers, selected, canManage, customerId, serviceType }) {
+  const [localEnabled,setLocalEnabled]=useState(false),[localTarget,setLocalTarget]=useState(null);
   const [items, setItems] = useState([]), [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -17,7 +19,7 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
   useEffect(() => {
     let disposed = false; setLoading(true); setError('');
     Promise.all([api.get('/network/assignments', { params: { limit: 100, customerId, accessType: serviceType } }), api.get('/customers')])
-      .then(([a, c]) => { if (!disposed) { setItems(a.data.items); setCursor(a.data.nextCursor); setCustomers(Array.isArray(c.data) ? c.data : c.data.items || []); } })
+      .then(([a, c]) => { if (!disposed) { setItems(a.data.items); setLocalEnabled(a.data.localReconciliationEnabled===true); setCursor(a.data.nextCursor); setCustomers(Array.isArray(c.data) ? c.data : c.data.items || []); } })
       .catch(e => { if (!disposed) setError(e.message || 'Unable to load subscribers'); })
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; };
@@ -87,12 +89,14 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
         <td>{a.observedState || 'unknown'}<small>{a.status === 'provisioning' ? 'Awaiting router confirmation' : a.lastSynchronizedAt ? new Date(a.lastSynchronizedAt).toLocaleString() : 'Not yet verified'}</small>{a.lastError && <small className="network-error-detail">{a.lastError}</small>}</td>
         <td>{a.fupPolicyId ? <>Requested: {a.fup?.desired || 'normal'}<small>Confirmed: {a.fup?.applied || 'normal'}</small></> : 'No policy'}</td>
         <td>{canManage && a.status !== 'released' && a.desiredState !== 'absent' && a.authenticationMode !== 'radius' && <div className="network-actions">
+          {localEnabled && a.accessType==='pppoe' && a.authenticationMode==='local' && a.provisioningMode==='link' && <button className="secondary" disabled={busy} onClick={()=>setLocalTarget(a)}>Review local reconciliation</button>}
           <button className="secondary" disabled={busy} onClick={() => { setError(''); setConfirmation({ a, action: (a.manualState || a.desiredState) === 'suspended' ? 'resume' : 'suspend' }); }}>{(a.manualState || a.desiredState) === 'suspended' ? 'Resume' : 'Suspend'}</button>
           {a.accessType === 'pppoe' && <button className="secondary" disabled={busy} onClick={() => { setError(''); setNewPassword(''); setPasswordTarget(a); }}>Change password</button>}
           <button className="secondary" disabled={busy} onClick={() => { setError(''); setConfirmation({ a, action: 'release' }); }}>Release</button>
         </div>}</td>
       </tr>)}</tbody></table></div> : !loading && <p className="empty-state">No matching assignments. Add a subscriber or adjust your filters.</p>}
     {cursor && <button className="secondary" disabled={loading} onClick={loadMore}>Load more subscribers</button>}
+    {localTarget&&<LocalPppReconciliation key={localTarget._id} assignment={localTarget} onClose={()=>setLocalTarget(null)} onConfirmed={data=>{setLocalTarget(null);setNotice('Router confirmed reviewed local account access state.'+(data.networkWorkCompleted?' Exact network work confirmed.':'')+(data.accessWorkCompleted?' Exact access generation confirmed.':''));setRefresh(n=>n+1);}}/>}
     <Modal open={!!draft} onClose={() => { if (!busy) setDraft(null); }} title="Add network subscriber">{draft && <form className="network-form" onSubmit={submit}>
       {error && <p role="alert" className="notice error">{error}</p>}
       {draft.accessType === 'pppoe' && <Field label="Account setup"><select value={draft.mode} onChange={e => setDraft(d => ({ ...d, mode: e.target.value, username: '', password: '', profile: '' }))}><option value="create">Create new router account</option><option value="link">Link existing router account</option></select></Field>}

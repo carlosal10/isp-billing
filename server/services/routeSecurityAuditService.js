@@ -44,6 +44,8 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
 });
 
 const ROUTE_MODULE_POLICIES = Object.freeze([
+  {file:'server/routes/platformLocalPppControl.js',requiredSnippets:['platform-admin','isSuper!==true','Cache-Control','actorId:req.user.sub'],reason:'Platform super administrator must approve or revoke exact local PPPoE router control.'},
+  {file:'server/routes/networkAssignments.js',requiredSnippets:["router.post('/:id/local-reconciliation/review', requireRole('owner','admin')","router.post('/:id/local-reconciliation/execute', requireRole('owner','admin')",'tenantId:req.tenantId','actorId:actor(req)'],reason:'Only current tenant owners or admins can execute exact reviewed local control.'},
   { file:'server/routes/platformManagedRadius.js', requiredSnippets:['platform-admin', 'isSuper!==true', 'MANAGED_RADIUS_SYNC_ENABLED', 'Cache-Control', 'stage({tenantId'], reason:'Only the platform super administrator can stage disabled RADIUS bindings.' },
   { file:'server/routes/managedRadiusSnapshots.js', requiredSnippets:['MANAGED_RADIUS_SYNC_ENABLED', 'req.headers.authorization', 'issue({bindingId:', 'ack({bindingId:', 'Cache-Control'], reason:'Only scoped RADIUS gateway credentials may request encrypted snapshots and cache acknowledgments.' },
   {

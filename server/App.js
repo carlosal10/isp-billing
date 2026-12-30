@@ -300,6 +300,7 @@ app.use("/api/invites", invitesRoutes);
 app.use("/platform-api/auth", platformAuthRoutes);
 app.use("/platform-api/gateway-events", requirePlatformAdmin, platformGatewayEventsRoutes);
 app.use("/platform-api/managed-wireguard/routes", requirePlatformAdmin, require("./routes/platformManagedWireGuard"));
+app.use("/platform-api/local-ppp-control", requirePlatformAdmin, require("./routes/platformLocalPppControl"));
 app.use("/platform-api/managed-radius", requirePlatformAdmin, requirePlatformSuperAdmin, require("./routes/platformManagedRadius"));
 app.use("/platform-api/control-center", requirePlatformAdmin, requirePlatformSuperAdmin, platformControlCenterRoutes);
 app.use("/platform-api", requirePlatformAdmin, jobsRoutes);
@@ -493,6 +494,10 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
   }
   require('./services/linkedPppControlPolicy').scopes();
   await connectDatabase({ jobs });
+  if (require("./services/localPppControlCapability").enabled()) {
+    try { await require("./models/LocalPppControlGrant").createIndexes(); await require("./models/LocalPppReconciliation").createIndexes(); }
+    catch { await mongoose.disconnect(); throw new Error("Local PPPoE control indexes could not be initialized"); }
+  }
   if (managedRelay) {
     try { await require("./models/ManagedWireGuardRoute").createIndexes(); }
     catch { await mongoose.disconnect(); throw new Error("Managed relay unique indexes could not be initialized"); }

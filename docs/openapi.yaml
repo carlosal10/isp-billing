@@ -1414,6 +1414,68 @@ paths:
         '200': { description: Approved }
         '403': { description: Forbidden }
         '409': { description: Saved router address or enrollment changed }
+  /platform-api/local-ppp-control:
+    get:
+      summary: Inspect exact router transport and current platform control grant
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: tenantId, required: true, schema: { type: string } }
+        - { in: query, name: routerId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Safe grant metadata without credentials }
+        '403': { description: Platform super administrator required }
+        '404': { description: Controlled reconciliation disabled }
+  /platform-api/local-ppp-control/approve:
+    post:
+      summary: Approve exact verified private router API capability
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Control grant saved; individual account review still required }
+        '403': { description: Platform super administrator required }
+        '409': { description: Router transport changed or existing approval must be revoked }
+  /platform-api/local-ppp-control/revoke:
+    post:
+      summary: Revoke router control and invalidate cached connections
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Grant revoked }
+        '403': { description: Platform super administrator required }
+  /network/assignments/{id}/local-reconciliation:
+    get:
+      summary: Read latest single-account reconciliation outcome
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Safe recorded outcome or none }
+        '403': { description: Owner or administrator required }
+        '404': { description: Controlled reconciliation disabled }
+  /network/assignments/{id}/local-reconciliation/review:
+    post:
+      summary: Review one local linked PPPoE account using exact router ownership and verified entitlement
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '201': { description: Short-lived single-use review, no router mutation }
+        '409': { description: Identity, grant, entitlement or profile review refused }
+  /network/assignments/{id}/local-reconciliation/execute:
+    post:
+      summary: Execute a single reviewed reconciliation with live checks and no automatic retry
+      security: [{ bearerAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewId, confirmUsername]
+              properties:
+                reviewId: { type: string }
+                confirmUsername: { type: string }
+      responses:
+        '200': { description: Exact router state confirmed, not live internet connectivity }
+        '409': { description: Stale, expired, consumed or refused review }
+        '502': { description: Router outcome unconfirmed; no automatic retry }
   /platform-api/managed-radius:
     get:
       summary: List staged and approved managed RADIUS bindings for a selected ISP

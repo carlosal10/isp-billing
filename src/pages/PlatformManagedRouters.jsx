@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {platformApi} from '../lib/apiClient';
 import {Modal} from '../components/ui/Modal';
+import PlatformLocalPppControl from '../components/PlatformLocalPppControl';
 
 export default function PlatformManagedRouters(){
  const [onDemand,setOnDemand]=useState(false);
@@ -30,6 +31,7 @@ export default function PlatformManagedRouters(){
  {loading?<p role="status">Loading…</p>:rows.length?<div className="table-scroll" role="region" aria-label="Pending managed router enrollments" tabIndex={0}><table><thead><tr><th>Workspace</th><th>Router</th><th>Allocated address</th><th>Peer public key</th><th>Action</th></tr></thead><tbody>
  {rows.map(r=><tr key={r._id}><td>{r.tenantName||r.tenantId}<small>{r.tenantId}</small></td><td>{r.routerName||'Router unavailable'}<small>{r.routerHost||'No saved address'}</small></td><td>{r.tunnelHost}/32</td><td><code style={{overflowWrap:'anywhere'}}>{r.peerPublicKey}</code></td><td><button disabled={busy||r.routerHost!==r.tunnelHost} onClick={()=>setSelected(r)}>Review approval</button>{r.routerHost!==r.tunnelHost&&<small>Waiting for saved address</small>}</td></tr>)}
  </tbody></table></div>:!error?<p className="empty-state">No pending requests.</p>:null}</section>
+ <PlatformLocalPppControl/>
  <Modal open={!!selected} title="Approve managed router" onClose={()=>{if(!busy)setSelected(null);}}><p>Confirm the ISP and router public key have been verified and the dedicated gateway is isolated between tenants. Approve {selected?.routerName} at {selected?.tunnelHost}?</p><div className="form-actions"><button disabled={busy} onClick={approve}>Approve enrollment</button><button className="secondary" disabled={busy} onClick={()=>setSelected(null)}>Cancel</button></div></Modal>
  </main>;
 }

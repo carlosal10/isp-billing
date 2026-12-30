@@ -37,7 +37,7 @@ router.get('/', requireRole('any'), async (req, res) => {
   if (req.query.after) filter._id = { $lt: req.query.after };
   const items = await A.find(filter).select('-fup.leaseToken').sort({ _id: -1 }).limit(limit + 1).lean();
   const more = items.length > limit; if (more) items.pop();
-  res.json({ ok: true, items, nextCursor: more ? String(items.at(-1)._id) : null });
+  res.json({ ok: true, items, nextCursor: more ? String(items.at(-1)._id) : null, localReconciliationEnabled: require('../services/localPppControlCapability').enabled() });
 });
 router.post('/', requireRole('owner', 'admin'), async (req, res) => {
   const input = parseAssignment(req.body);
@@ -126,6 +126,21 @@ router.post('/link', requireRole('owner', 'admin'), async (req, res) => {
   const confirmed = ['active','suspended'].includes(result.assignment.status) && result.assignment.desiredState === result.assignment.observedState;
   res.status(201).json({ ok: true, ...result, enforcementConfirmed: confirmed,
     enforcementMessage: confirmed ? 'Router confirmed the linked account access state.' : 'Link saved; router enforcement has NOT been confirmed. Check the linked service before relying on access restrictions.' });
+});
+// Dedicated, exact-assignment review and single execution. No old queue replay.
+const localControl = require('../services/localPppReconciliationService');
+router.get('/:id/local-reconciliation', requireRole('owner','admin'), async (req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.json({latest:await localControl.latest({tenantId:req.tenantId,assignmentId:req.params.id})});
+});
+router.post('/:id/local-reconciliation/review', requireRole('owner','admin'), async (req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.status(201).json(await localControl.review({tenantId:req.tenantId,assignmentId:req.params.id,actorId:actor(req)}));
+});
+router.post('/:id/local-reconciliation/execute', requireRole('owner','admin'), async (req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const {reviewId,confirmUsername}=req.body||{};
+  res.json(await localControl.execute({tenantId:req.tenantId,assignmentId:req.params.id,actorId:actor(req),reviewId,confirmUsername}));
 });
 router.post('/:id/password', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id) || typeof req.body?.password !== 'string' || req.body.password.length < 8 || req.body.password.length > 128 || /[\x00-\x1f\x7f]/.test(req.body.password)) throw fail(400, 'Use a password of 8–128 characters');
