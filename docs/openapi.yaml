@@ -797,6 +797,30 @@ paths:
       responses:
         '200': { description: OK }
         '404': { description: Not found }
+  /ops-health/access-work:
+    get:
+      summary: Tenant owner/admin read-only review of access and network work
+      description: Keyset-paginated, tenant-scoped diagnostic records; no raw errors, credentials, or mutation. Pending and failed work does not establish an outage.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: queue
+          schema: { type: string, enum: [access, network], default: access }
+        - in: query
+          name: view
+          schema: { type: string, enum: [overdue, failed, open], default: overdue }
+        - in: query
+          name: cursor
+          schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+      responses:
+        '200': { description: Page of current work observations }
+        '400': { description: Invalid filter }
+        '403': { description: Insufficient role }
+        '500': { description: Diagnostic unavailable }
   /ops-health/summary:
     get:
       summary: Get a tenant operations health score with module status, risk counts, and prioritized issues
