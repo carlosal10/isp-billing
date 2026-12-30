@@ -1442,7 +1442,7 @@ paths:
         - { in: query, name: assignmentId, required: true, schema: { type: string } }
         - { in: query, name: radiusServerId, required: true, schema: { type: string } }
       responses:
-        '200': { description: Exact review revisions and paid-through time; no credentials or mutations }
+        '200': { description: Exact review revisions, verified live and stored profiles, router object ID and paid-through time; no credentials or mutations }
         '403': { description: Platform super administrator required }
         '404': { description: Cohort extension disabled }
         '409': { description: Existing binding or paid assignment not eligible }
@@ -1459,7 +1459,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [tenantId, assignmentId, radiusServerId, password, confirmBindingId, confirmAssignmentId, confirmExistingPassword, revision, desiredGeneration, accessRevision, credentialVersion, confirmUsername, confirmProfile, confirmRateLimit, confirmValidUntil, confirmPlanId]
+              required: [tenantId, assignmentId, radiusServerId, password, confirmBindingId, confirmAssignmentId, confirmExistingPassword, revision, desiredGeneration, accessRevision, credentialVersion, confirmUsername, confirmStoredProfile, confirmProfile, confirmRouterObjectId, confirmRateLimit, confirmValidUntil, confirmPlanId]
               properties:
                 tenantId: { type: string }
                 assignmentId: { type: string }
@@ -1473,7 +1473,9 @@ paths:
                 accessRevision: { type: integer }
                 credentialVersion: { type: integer }
                 confirmUsername: { type: string }
+                confirmStoredProfile: { type: string }
                 confirmProfile: { type: string }
+                confirmRouterObjectId: { type: string }
                 confirmRateLimit: { type: string }
                 confirmValidUntil: { type: integer }
                 confirmPlanId: { type: string }

@@ -359,9 +359,9 @@ binding.
    router, private RADIUS server and one local subscriber. Choose **Review paid
    cohort extension**. This read-only operation checks the active binding's
    current acknowledged policy generation/revision and lease, a genuine
-   fully settled subscription entitlement, exact matching existing router profile rate and verified plan, and
+   fully settled subscription entitlement, exact owned enabled original local secret, its real profile rate matching the verified plan, and
    absence of conflicting operations. It returns the exact recovery name,
-   reviewed revisions and paid-through time, not credentials. A current
+   reviewed revisions, stored and live profile names, exact router object ID and paid-through time, not credentials. A stale linked profile may be reconciled only on confirmed extension when the original and backup carry the exact assignment marker and the live rate exactly matches billing. A current
    cache acknowledgement must be no older than 30 minutes.
 2. Arrange an explicit cutover window for the chosen subscriber. Preserve
    the local secret's identity, original password, profile and supported
@@ -379,7 +379,7 @@ binding.
    absence of the original secret/session; it rechecks financial state and
    atomically converts the existing assignment, appends **one** approved
    assignment ID, increments the policy generation and writes a credential-free
-   audit event. It does not change the username, PPP profile or entitlement,
+   audit event. It preserves the exact username, verified live PPP profile and entitlement (correcting stale stored profile metadata only),
    create invoices/payments, rotate gateway keys, or enable local recovery.
    Existing scope is preserved, and the binding cannot exceed 50 explicitly
    approved assignments. Changes since review fail closed and require another

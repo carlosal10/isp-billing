@@ -8,6 +8,8 @@ const {safeBinding}=require('./managedRadiusBindingService');
 const {staticBinding}=require('./managedWireGuardRelay');
 const ID=/^[a-f0-9]{24}$/;
 const PASS=/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/;
+const PROFILE=/^[A-Za-z0-9][A-Za-z0-9_. -]{0,63}$/;
+const OBJECT_ID=/^\*[a-f0-9]+$/i;
 const valid=v=>typeof v==='string'&&ID.test(v);
 const same=(a,b)=>String(a||'')===String(b||'');
 const fail=(statusCode,message)=>Object.assign(Error(message),{statusCode});
@@ -58,17 +60,31 @@ async function verifyProfile(a,rateLimit,command){
 async function extensionPlan(input,deps={}){
  const c=context(deps);validate(input);
  const {a,b}=await loadScope(input,c);
- const fixture=await paidFixture(a,b,c),terms=eligibleTerms(fixture);
+ const fixture=await paidFixture(a,b,c);
+ if(!eligibleTerms(fixture))throw fail(409,'Current verified full-payment entitlement and compatible subscriber profile required');
+ const command=deps.send||require('../utils/mikrotikConnectionManager').sendCommand;
+ // The linked profile can be stale after an ISP changes plans. Verify the exact
+ // live secret without reading a password or altering the router or database.
+ const read=createManagedRadiusReader(command,{tenantId:a.tenantId,routerId:a.routerId});
+ const rows=await read('the existing local PPPoE account','/ppp/secret/print',['=.proplist=.id,name,disabled,service,profile,comment','?name='+a.username]);
+ const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+ const marker='billing-assignment:'+input.assignmentId;
+ const owned=row&&(a.provisioningMode==='link'?row['.id']===a.linkedAccount?.routerId:row.comment===marker);
+ if(!owned||row.name!==a.username||row.service!=='pppoe'||!['no','false'].includes(String(row.disabled).toLowerCase())||typeof row['.id']!=='string'||!OBJECT_ID.test(row['.id'])||typeof row.profile!=='string'||!PROFILE.test(row.profile)||(String(row.comment||'').startsWith('billing-assignment:')&&row.comment!==marker))throw fail(409,'Exact enabled owned local PPPoE account required before extension');
+ if(row.profile!==a.pppProfile&&row.comment!==marker)throw fail(409,'Changed live profile needs the exact assignment ownership marker');
+ fixture.assignment.pppProfile=row.profile;
+ const terms=eligibleTerms(fixture);
  if(!terms)throw fail(409,'Current verified full-payment entitlement and compatible subscriber profile required');
- await verifyProfile(a,terms.rateLimit,deps.send||require('../utils/mikrotikConnectionManager').sendCommand);
- return {bindingId:input.bindingId,assignmentId:input.assignmentId,username:a.username,profile:a.pppProfile,rateLimit:terms.rateLimit,validUntil:terms.validUntil,planId:String(fixture.plan._id),backupName:backupName(input.assignmentId),paidThrough:new Date(terms.validUntil*1000),revision:b.revision,desiredGeneration:b.desiredGeneration,accessRevision:a.accessRevision,credentialVersion:a.credentialVersion};
+ await verifyProfile({...a,pppProfile:row.profile},terms.rateLimit,command);
+ return {bindingId:input.bindingId,assignmentId:input.assignmentId,username:a.username,storedProfile:a.pppProfile,profile:row.profile,routerObjectId:row['.id'],rateLimit:terms.rateLimit,validUntil:terms.validUntil,planId:String(fixture.plan._id),backupName:backupName(input.assignmentId),paidThrough:new Date(terms.validUntil*1000),revision:b.revision,desiredGeneration:b.desiredGeneration,accessRevision:a.accessRevision,credentialVersion:a.credentialVersion};
 }
 async function extend(input,deps={}){
  const c=context(deps);validate(input);
- const {tenantId,bindingId,assignmentId,radiusServerId,adminId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmProfile,confirmRateLimit,confirmValidUntil,confirmPlanId}=input;
- if(!valid(adminId)||confirmBindingId!==bindingId||confirmAssignmentId!==assignmentId||confirmExistingPassword!==true||typeof password!=='string'||!PASS.test(password)||![revision,desiredGeneration,accessRevision,credentialVersion,confirmValidUntil].every(counter)||!valid(confirmPlanId)||typeof confirmUsername!=='string'||typeof confirmProfile!=='string'||typeof confirmRateLimit!=='string')throw fail(400,'Confirm exact reviewed binding, assignment and preserved existing PPPoE password');
- const matches=({a,b})=>a.accessRevision===accessRevision&&a.credentialVersion===credentialVersion&&b.revision===revision&&b.desiredGeneration===desiredGeneration;
+ const {tenantId,bindingId,assignmentId,radiusServerId,adminId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=input;
+ if(!valid(adminId)||confirmBindingId!==bindingId||confirmAssignmentId!==assignmentId||confirmExistingPassword!==true||typeof password!=='string'||!PASS.test(password)||![revision,desiredGeneration,accessRevision,credentialVersion,confirmValidUntil].every(counter)||!valid(confirmPlanId)||typeof confirmUsername!=='string'||typeof confirmStoredProfile!=='string'||!PROFILE.test(confirmStoredProfile)||typeof confirmProfile!=='string'||!PROFILE.test(confirmProfile)||typeof confirmRouterObjectId!=='string'||!OBJECT_ID.test(confirmRouterObjectId)||typeof confirmRateLimit!=='string')throw fail(400,'Confirm exact reviewed binding, assignment and preserved existing PPPoE password');
+ const matches=({a,b})=>a.pppProfile===confirmStoredProfile&&a.accessRevision===accessRevision&&a.credentialVersion===credentialVersion&&b.revision===revision&&b.desiredGeneration===desiredGeneration;
  const termsMatch=fixture=>{
+  fixture.assignment.pppProfile=confirmProfile;
   const terms=eligibleTerms(fixture);
   return !!terms&&terms.username===confirmUsername&&terms.profile===confirmProfile&&terms.rateLimit===confirmRateLimit&&terms.validUntil===confirmValidUntil&&same(fixture.plan._id,confirmPlanId);
  };
@@ -85,9 +101,9 @@ async function extend(input,deps={}){
  }
  preserved(prior.a);
  const command=deps.send||require('../utils/mikrotikConnectionManager').sendCommand;
- await verifyProfile(prior.a,confirmRateLimit,command);
- const {row,caller,remote}=await verifyRecovery({a:prior.a,assignmentId,tenantId,command,strict:true});
- if(typeof row['.id']!=='string'||!/^\*[a-f0-9]+$/i.test(row['.id']))throw fail(409,'Exact recovery router object ID required');
+ await verifyProfile({...prior.a,pppProfile:confirmProfile},confirmRateLimit,command);
+ const {row,caller,remote}=await verifyRecovery({a:{...prior.a,pppProfile:confirmProfile},assignmentId,tenantId,command,strict:true});
+ if(row['.id']!==confirmRouterObjectId||!OBJECT_ID.test(row['.id']||'')||(String(row.comment||'').startsWith('billing-assignment:')&&row.comment!=='billing-assignment:'+assignmentId)||(confirmProfile!==confirmStoredProfile&&row.comment!=='billing-assignment:'+assignmentId))throw fail(409,'Exact reviewed recovery router object and ownership marker required');
  const transact=deps.transaction||require('./financialTransaction').financialTransaction;
  const log=deps.audit||((doc)=>require('../models/AuditLog').create(doc));
  const result=await transact(async()=>{
@@ -102,13 +118,13 @@ async function extend(input,deps={}){
   Object.assign(fixture.assignment,{provisioningPassword:encrypted,macAddress:caller?caller.toUpperCase():null,ipAddress:remote||null});
   if(!eligibility({...fixture,decrypt}))throw fail(409,'Paid authorization or compatible recovery addressing could not be verified');
   const changed=await c.A.findOneAndUpdate({_id:assignmentId,tenantId,routerId:b.routerId,authenticationMode:'local',accessRevision,credentialVersion,username:a.username,pppProfile:a.pppProfile,status:'active',manualState:'present',desiredState:'present',billingState:'allowed'},{$set:{
-   authenticationMode:'radius',radiusServerId,provisioningPassword:encrypted,macAddress:fixture.assignment.macAddress,ipAddress:fixture.assignment.ipAddress,observedState:'unknown',status:'provisioning',lastSynchronizedAt:null,
+   authenticationMode:'radius',radiusServerId,pppProfile:confirmProfile,provisioningPassword:encrypted,macAddress:fixture.assignment.macAddress,ipAddress:fixture.assignment.ipAddress,observedState:'unknown',status:'provisioning',lastSynchronizedAt:null,
    radiusMigration:{backupName:row.name,originalRouterObjectId:row['.id'],originalProfile:row.profile,originalCallerId:caller,originalRemoteAddress:remote,preparedAt:new Date(c.now()),preparedBy:adminId},
   },$inc:{accessRevision:1,credentialVersion:1}},{new:true});
   if(!changed)throw fail(409,'Assignment changed; no conversion committed');
   const updated=await c.B.findOneAndUpdate({_id:bindingId,tenantId,routerId:b.routerId,radiusServerId,enabled:true,revokedAt:null,retiring:false,revision,desiredGeneration,approvedAssignmentIds:{$eq:b.approvedAssignmentIds}},{$addToSet:{approvedAssignmentIds:assignmentId},$inc:{desiredGeneration:1}},{new:true}).lean();
   if(!updated)throw fail(409,'Binding changed; no conversion committed');
-  await log({tenantId,actor:adminId,action:'managed-radius.cohort.extend',payload:{bindingId,assignmentId,routerId:b.routerId,radiusServerId,recoveryBackup:row.name,desiredGeneration:updated.desiredGeneration}});
+  await log({tenantId,actor:adminId,action:'managed-radius.cohort.extend',payload:{bindingId,assignmentId,routerId:b.routerId,radiusServerId,recoveryBackup:row.name,previousProfile:confirmStoredProfile,verifiedProfile:confirmProfile,desiredGeneration:updated.desiredGeneration}});
   return {binding:safeBinding(updated),assignmentId,backupName:row.name,authorizationConfirmed:false};
  });
  // No wake on abort/retry; generation remains durable on wake failure.

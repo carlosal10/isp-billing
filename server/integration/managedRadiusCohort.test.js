@@ -36,12 +36,13 @@ test('replica-set transaction extends existing binding and verified settlement, 
  const prior=await assignment(first,'radius'),candidate=await assignment(second,'local'),partial=await assignment(unpaid,'local');
  const binding=await B.create({tenantId,routerId:router._id,radiusServerId:radius._id,sourceIp:router.host,approvedBy:adminId,approvedAssignmentIds:[prior._id],enabled:true,revision:3,desiredGeneration:2,issuedGeneration:2,acknowledgedRevision:3,acknowledgedGeneration:2,lastCacheAckAt:new Date(now),issuedExpiresAt:Math.floor(now/1000)+600,gatewayTokenDigest:tokenDigest(randomBytes(32).toString('base64')),policyKey:randomBytes(32).toString('base64')});
  const args={tenantId:String(tenantId),bindingId:String(binding._id),radiusServerId:String(radius._id),assignmentId:String(candidate._id)};
- const backup={'.id':'*14',name:backupName(args.assignmentId),profile:'Basic',service:'pppoe',disabled:'yes'};
+ const backup={'.id':'*14',name:backupName(args.assignmentId),profile:'Standard',service:'pppoe',disabled:'yes',comment:'billing-assignment:'+args.assignmentId};
+ let local=[{...backup,name:candidate.username,disabled:'no'}];
  const wakes=[];
- const deps={env,sourceCheck:async()=>true,send:async(path,words)=>path==='/ppp/profile/print'?[{name:'Basic','rate-limit':plan.rateLimit}]:words.includes('?name='+backup.name)?[backup]:[],notify:async key=>wakes.push(key)};
+ const deps={env,sourceCheck:async()=>true,send:async(path,words)=>path==='/ppp/profile/print'?[{name:'Standard','rate-limit':plan.rateLimit}]:words.includes('?name='+backup.name)?[backup]:words.includes('?name='+candidate.username)?local:[],notify:async key=>wakes.push(key)};
  await assert.rejects(extensionPlan({...args,assignmentId:String(partial._id)},deps),e=>e.statusCode===409);
- const review=await extensionPlan(args,deps);
- const input={...args,adminId:String(adminId),password:'SyntheticSecond123',confirmExistingPassword:true,confirmBindingId:args.bindingId,confirmAssignmentId:args.assignmentId,revision:review.revision,desiredGeneration:review.desiredGeneration,accessRevision:review.accessRevision,credentialVersion:review.credentialVersion,confirmUsername:review.username,confirmProfile:review.profile,confirmRateLimit:review.rateLimit,confirmValidUntil:review.validUntil,confirmPlanId:review.planId};
+ const review=await extensionPlan(args,deps);assert.equal(review.storedProfile,'Basic');assert.equal(review.profile,'Standard');local=[];
+ const input={...args,adminId:String(adminId),password:'SyntheticSecond123',confirmExistingPassword:true,confirmBindingId:args.bindingId,confirmAssignmentId:args.assignmentId,revision:review.revision,desiredGeneration:review.desiredGeneration,accessRevision:review.accessRevision,credentialVersion:review.credentialVersion,confirmUsername:review.username,confirmStoredProfile:review.storedProfile,confirmProfile:review.profile,confirmRouterObjectId:review.routerObjectId,confirmRateLimit:review.rateLimit,confirmValidUntil:review.validUntil,confirmPlanId:review.planId};
  await assert.rejects(extend(input,{...deps,audit:async()=>{throw Error('synthetic audit failure')}}),/synthetic audit failure/);
  assert.equal((await A.findById(candidate._id)).authenticationMode,'local');
  assert.deepEqual((await B.findById(binding._id)).approvedAssignmentIds.map(String),[String(prior._id)]);
@@ -49,7 +50,7 @@ test('replica-set transaction extends existing binding and verified settlement, 
  const result=await extend(input,deps);
  const updated=await B.findById(binding._id).lean(),changed=await A.findById(candidate._id).select('+provisioningPassword').lean();
  assert.equal(result.authorizationConfirmed,false);
- assert.equal(changed.authenticationMode,'radius');assert.equal(changed.username,candidate.username);
+ assert.equal(changed.authenticationMode,'radius');assert.equal(changed.username,candidate.username);assert.equal(changed.pppProfile,'Standard');assert.equal(changed.radiusMigration.originalProfile,'Standard');
  assert.equal(decryptField(changed.provisioningPassword),input.password);
  assert.equal(updated.desiredGeneration,3);assert.equal(updated.acknowledgedGeneration,2);
  assert.deepEqual(updated.approvedAssignmentIds.map(String),[String(prior._id),String(candidate._id)]);

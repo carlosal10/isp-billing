@@ -7,7 +7,7 @@ const {compilePaidPolicy}=require('../services/managedRadiusPaidPolicy');
 const [tenantId,bindingId,assignmentId,radiusServerId,routerId,customerId,planId,adminId,priorId]=['a','b','c','d','e','f','1','2','3'].map(v=>v.repeat(24));
 const now=1700000000000;
 const args={tenantId,bindingId,assignmentId,radiusServerId};
-const confirm={...args,adminId,confirmBindingId:bindingId,confirmAssignmentId:assignmentId,confirmExistingPassword:true,password:'ExistingPass123',revision:4,desiredGeneration:3,accessRevision:2,credentialVersion:1,confirmUsername:'paid-existing',confirmProfile:'Basic',confirmRateLimit:'7M/3M',confirmValidUntil:now/1000+1800,confirmPlanId:planId};
+const confirm={...args,adminId,confirmBindingId:bindingId,confirmAssignmentId:assignmentId,confirmExistingPassword:true,password:'ExistingPass123',revision:4,desiredGeneration:3,accessRevision:2,credentialVersion:1,confirmUsername:'paid-existing',confirmStoredProfile:'Basic',confirmProfile:'Basic',confirmRouterObjectId:'*14',confirmRateLimit:'7M/3M',confirmValidUntil:now/1000+1800,confirmPlanId:planId};
 const query=v=>({select:()=>query(v),lean:async()=>structuredClone(v)});
 function fixture(){
  const a={_id:assignmentId,tenantId,routerId,customerId,username:'paid-existing',accessType:'pppoe',authenticationMode:'local',pppProfile:'Basic',provisioningMode:'link',linkedAccount:{routerId:'*14'},status:'active',desiredState:'present',manualState:'present',billingState:'allowed',accessRevision:2,credentialVersion:1};
@@ -15,7 +15,7 @@ function fixture(){
  const customer={_id:customerId,tenantId,status:'active',connectionType:'pppoe',plan:planId,expiryDate:new Date(now+3600000)};
  const plan={_id:planId,tenantId,rateLimit:'7M/3M'};
  const backup={'.id':'*14',name:backupName(assignmentId),disabled:'yes',profile:'Basic',service:'pppoe','caller-id':'AA:BB:CC:DD:EE:FF','remote-address':'10.0.0.3'};
- const state={a,b,customer,plan,backup,entitlements:[{expiryDate:new Date(now+1800000)}],original:[],active:[],events:[],writes:[],commands:[],wakes:[],pending:false,duplicate:false,source:true,profileRate:'7M/3M',failBinding:false,failAudit:false};
+ const state={a,b,customer,plan,backup,entitlements:[{expiryDate:new Date(now+1800000)}],original:[],active:[],events:[],writes:[],commands:[],wakes:[],pending:false,duplicate:false,source:true,liveProfile:'Basic',profileRate:'7M/3M',failBinding:false,failAudit:false};
  const deps={now:()=>now,env:{MANAGED_RADIUS_SYNC_ENABLED:'true',MANAGED_RADIUS_MIGRATION_ENABLED:'true',MANAGED_RADIUS_COHORT_EXTENSION_ENABLED:'true',WG_MANAGED_TUNNEL_HUB_IP:'10.77.0.1'},
   Binding:{findOne:q=>{assert.deepEqual(q,{_id:bindingId,tenantId,radiusServerId,enabled:true,revokedAt:null,retiring:false});return query(state.b)},findOneAndUpdate:(q,u)=>{assert.equal(q.revision,4);assert.equal(q.desiredGeneration,3);assert.deepEqual(q.approvedAssignmentIds,{$eq:[priorId]});if(state.failBinding)return query(null);state.writes.push(u);state.b.approvedAssignmentIds.push(u.$addToSet.approvedAssignmentIds);state.b.desiredGeneration+=u.$inc.desiredGeneration;return query(state.b)}},
   Assignment:{findOne:q=>{assert.deepEqual(q,{_id:assignmentId,tenantId,routerId,accessType:'pppoe',authenticationMode:'local',status:'active',manualState:'present',desiredState:'present',billingState:'allowed'});return query(state.a)},exists:async q=>{assert.equal(q.routerId,routerId);assert.equal(q.username,a.username);assert.equal(q._id.$ne,assignmentId);return state.duplicate},findOneAndUpdate:async(q,u)=>{assert.equal(q.accessRevision,2);assert.equal(q.credentialVersion,1);state.writes.push(u);Object.assign(state.a,u.$set);state.a.accessRevision++;state.a.credentialVersion++;return state.a}},
@@ -23,25 +23,28 @@ function fixture(){
   Plan:{findOne:()=>query(state.plan)},Router:{findOne:()=>query({host:'10.77.0.2'})},
   RadiusServer:{findOne:()=>query({host:'10.77.0.1',managedRouterId:routerId})},Operation:{exists:async()=>state.pending},
   sourceCheck:async()=>state.source,entitlements:async()=>state.entitlements,
-  send:async(path,words)=>{state.commands.push([path,words]);return path==='/ppp/profile/print'?[{name:a.pppProfile,'rate-limit':state.profileRate}]:path==='/ppp/active/print'?state.active:words.includes('?name='+a.username)?state.original:[state.backup]},
+  send:async(path,words)=>{state.commands.push([path,words]);return path==='/ppp/profile/print'?[{name:state.liveProfile,'rate-limit':state.profileRate}]:path==='/ppp/active/print'?state.active:words.includes('?name='+a.username)?state.original:[state.backup]},
   transaction:async work=>{const before=structuredClone(state);try{return await work()}catch(e){Object.assign(state,before);throw e}},
   encrypt:v=>'enc:v1:'+v,decrypt:v=>v.slice(7),audit:async doc=>{if(state.failAudit)throw Error('audit failed');state.events.push(doc)},notify:async id=>{state.wakes.push(id)}
  };
  return {state,deps};
 }
+function original(s,profile=s.liveProfile){s.original=[{'.id':'*14',name:s.a.username,profile,service:'pppoe',disabled:'no',comment:'billing-assignment:'+assignmentId}];}
+
 test('preflight is read-only and extension converts only reviewed paid local identity, adds one scope and leaves prior cache unconfirmed',async()=>{
- const {state:s,deps}=fixture();
+ const {state:s,deps}=fixture();original(s);
  const review=await extensionPlan(args,deps);
  assert.equal(review.paidThrough.toISOString(),new Date(now+1800000).toISOString());
  assert.equal(review.backupName,backupName(assignmentId));assert.equal(review.credentialVersion,1);
- assert.deepEqual(s.writes,[]);assert.deepEqual(s.commands.map(v=>v[0]),['/ppp/profile/print']);
+ assert.deepEqual(s.writes,[]);assert.deepEqual(s.commands.map(v=>v[0]),['/ppp/secret/print','/ppp/profile/print']);
+ s.original=[];
  const result=await extend(confirm,deps);
  assert.deepEqual(s.b.approvedAssignmentIds,[priorId,assignmentId]);assert.equal(s.b.desiredGeneration,4);assert.equal(s.b.acknowledgedGeneration,3);
  assert.equal(s.a.username,'paid-existing');assert.equal(s.a.pppProfile,'Basic');assert.equal(s.a.billingState,'allowed');assert.equal(s.a.desiredState,'present');assert.equal(s.a.manualState,'present');
  assert.equal(s.a.authenticationMode,'radius');assert.equal(s.a.provisioningPassword,'enc:v1:'+confirm.password);assert.equal(s.a.radiusMigration.originalRouterObjectId,'*14');
  assert.equal(result.authorizationConfirmed,false);assert.deepEqual(s.wakes,[bindingId]);
  assert.equal(s.events[0].action,'managed-radius.cohort.extend');assert.ok(!JSON.stringify([review,result,s.events]).includes(confirm.password));
- assert.deepEqual(s.commands.map(v=>v[0]),['/ppp/profile/print','/ppp/profile/print','/ppp/secret/print','/ppp/secret/print','/ppp/active/print']);
+ assert.deepEqual(s.commands.map(v=>v[0]),['/ppp/secret/print','/ppp/profile/print','/ppp/profile/print','/ppp/secret/print','/ppp/secret/print','/ppp/active/print']);
  const policy=compilePaidPolicy({fixtures:[{assignment:s.a,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now,decrypt:deps.decrypt});
  assert.equal(policy.accounts[0].username,s.a.username);assert.equal(policy.accounts[0].password,confirm.password);assert.equal(policy.accounts[0].validUntil,now/1000+1800);
 });
@@ -87,7 +90,7 @@ test('actual platform router rejects tenant/non-super users and routes only the 
  const prev=process.env.MANAGED_RADIUS_SYNC_ENABLED;
  process.env.MANAGED_RADIUS_SYNC_ENABLED='true';
  t.after(()=>{if(prev===undefined)delete process.env.MANAGED_RADIUS_SYNC_ENABLED;else process.env.MANAGED_RADIUS_SYNC_ENABLED=prev});
- const f=fixture();const realPlan=service.extensionPlan,realExtend=service.extend;
+ const f=fixture();original(f.state);const realPlan=service.extensionPlan,realExtend=service.extend;
  let calls=0;
  t.mock.method(service,'extensionPlan',async q=>{assert.deepEqual(q,args);return realPlan(q,f.deps)});
  t.mock.method(service,'extend',async q=>{calls++;assert.deepEqual(q,confirm);return realExtend(q,f.deps)});
@@ -102,7 +105,7 @@ test('actual platform router rejects tenant/non-super users and routes only the 
  const reviewPath='/extension-plan?'+new URLSearchParams({tenantId,assignmentId,radiusServerId});
  assert.equal((await request(reviewPath,'GET','tenant-staff')).status,403);
  const review=await request(reviewPath,'GET');assert.equal(review.status,200);assert.equal((await review.json()).assignmentId,assignmentId);
- assert.equal(calls,0);
+ assert.equal(calls,0);f.state.original=[];
  const result=await request('/extend','POST');assert.equal(result.status,200);assert.equal((await result.json()).authorizationConfirmed,false);assert.equal(calls,1);
 });
 
@@ -115,9 +118,31 @@ test('reviewed subscription terms and any known encrypted existing password rema
 });
 
 test('preflight rejects a mismatch between actual router profile rate and settled billing plan before cutover',async()=>{
- const f=fixture();f.state.profileRate='5M/5M';
+ const f=fixture();f.state.profileRate='5M/5M';original(f.state);
  await assert.rejects(extensionPlan(args,f.deps),e=>e.statusCode===409);
- await assert.rejects(extend(confirm,f.deps),e=>e.statusCode===409);
+ f.state.original=[];await assert.rejects(extend(confirm,f.deps),e=>e.statusCode===409);
  assert.deepEqual(f.state.writes,[]);
- assert.deepEqual(f.state.commands.map(v=>v[0]),['/ppp/profile/print','/ppp/profile/print']);
+ assert.deepEqual(f.state.commands.map(v=>v[0]),['/ppp/secret/print','/ppp/profile/print','/ppp/profile/print']);
+});
+
+// Regression: a plan change updated the real owned router profile, but the linked
+// assignment still held its original profile. Never change router or billing rate.
+test('stale linked profile is reviewed live and reconciled only during the approved atomic extension',async()=>{
+ const f=fixture(),s=f.state;s.liveProfile='Standard';s.plan.rateLimit=s.profileRate='10M/10M';original(s);
+ const review=await extensionPlan(args,f.deps);assert.equal(review.storedProfile,'Basic');assert.equal(review.profile,'Standard');assert.equal(review.routerObjectId,'*14');assert.equal(review.rateLimit,'10M/10M');assert.equal(s.a.pppProfile,'Basic');assert.deepEqual(s.writes,[]);
+ assert.ok(s.commands.every(([p,words])=>p.endsWith('/print')&&!words.some(x=>x.includes('password'))));
+ s.original=[];s.backup.profile='Standard';s.backup.comment='billing-assignment:'+assignmentId;
+ await extend({...confirm,confirmProfile:review.profile,confirmStoredProfile:review.storedProfile,confirmRouterObjectId:review.routerObjectId,confirmRateLimit:review.rateLimit},f.deps);
+ assert.equal(s.a.pppProfile,'Standard');assert.equal(s.a.radiusMigration.originalProfile,'Standard');assert.equal(s.events[0].payload.previousProfile,'Basic');assert.equal(s.events[0].payload.verifiedProfile,'Standard');
+ const compiled=compilePaidPolicy({fixtures:[{assignment:s.a,binding:s.b,customer:s.customer,plan:s.plan,entitlements:s.entitlements}],now,decrypt:f.deps.decrypt});assert.equal(compiled.accounts[0].rateLimit,'10M/10M');
+});
+test('review refuses a missing, duplicate, disabled or unowned live account and unmarked profile drift',async()=>{
+ for(const edit of [s=>s.original=[],s=>s.original.push({...s.original[0]}),s=>s.original[0].disabled='yes',s=>s.original[0]['.id']='*99',s=>s.original[0].comment='billing-assignment:'+priorId,s=>{s.original[0].profile='Standard';s.original[0].comment='unmarked'}]){
+  const f=fixture();original(f.state);edit(f.state);await assert.rejects(extensionPlan(args,f.deps),e=>e.statusCode===409);assert.deepEqual(f.state.writes,[]);assert.deepEqual(f.state.wakes,[]);
+ }
+});
+test('changed stored profile, reviewed object or backup marker fails closed without mutation',async()=>{
+ for(const [edit,over] of [[s=>s.a.pppProfile='Other',{}],[()=>{},{confirmRouterObjectId:'*99'}],[s=>{s.liveProfile='Standard';s.plan.rateLimit=s.profileRate='10M/10M';s.backup.profile='Standard';s.backup.comment='unmarked'},{confirmProfile:'Standard',confirmRateLimit:'10M/10M'}]]){
+  const f=fixture();edit(f.state);await assert.rejects(extend({...confirm,...over},f.deps),e=>e.statusCode===409);assert.deepEqual(f.state.writes,[]);assert.deepEqual(f.state.wakes,[]);
+ }
 });

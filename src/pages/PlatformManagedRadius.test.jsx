@@ -52,7 +52,7 @@ it('registers existing private RADIUS for selected router only after review, wit
 });
 it('reviews one paid subscriber in the current binding and submits only explicitly reviewed revisions and existing password',async()=>{
  const bindingId='e'.repeat(24),priorId='f'.repeat(24);
- const plan={bindingId,assignmentId,username:'paid-existing',profile:'Basic',rateLimit:'7M/3M',validUntil:1800000000,planId:'1'.repeat(24),paidThrough:'2027-01-28T12:00:00Z',backupName:'sb-recovery-'+assignmentId,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1};
+ const plan={bindingId,assignmentId,username:'paid-existing',storedProfile:'Basic',profile:'Standard',routerObjectId:'*14',rateLimit:'10M/10M',validUntil:1800000000,planId:'1'.repeat(24),paidThrough:'2027-01-28T12:00:00Z',backupName:'sb-recovery-'+assignmentId,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1};
  get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{
   migrationEnabled:true,extensionEnabled:true,routers:[{_id:routerId,name:'Router',host:'10.77.0.2'}],servers:[{_id:radiusServerId,name:'Private',host:'10.77.0.1'}],
   assignments:[{_id:assignmentId,routerId,username:'paid-existing',authenticationMode:'local',status:'active'}]
@@ -68,11 +68,14 @@ it('reviews one paid subscriber in the current binding and submits only explicit
  expect(get).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extension-plan',{params:{tenantId,assignmentId,radiusServerId}});
  const dialog=await screen.findByRole('dialog');
  expect(within(dialog).getByText(plan.backupName)).toBeVisible();
+ expect(within(dialog).getByText(/Stored linked profile:/)).toBeVisible();
+ expect(within(dialog).getByText(plan.routerObjectId)).toBeVisible();
+ expect(within(dialog).getByText(/verified live profile: Standard; plan rate: 10M\/10M/)).toBeVisible();
  expect(within(dialog).getByRole('button',{name:'Confirm single paid extension'})).toBeDisabled();
  fireEvent.change(within(dialog).getByLabelText('Existing PPPoE password'),{target:{value:'ExistingPass123'}});
  fireEvent.click(within(dialog).getByRole('button',{name:'Confirm single paid extension'}));
  expect(await screen.findByText(/Single confirmed assignment added/)).toBeVisible();
- expect(post).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extend',{tenantId,assignmentId,radiusServerId,password:'ExistingPass123',confirmBindingId:bindingId,confirmAssignmentId:assignmentId,confirmExistingPassword:true,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1,confirmUsername:plan.username,confirmProfile:plan.profile,confirmRateLimit:plan.rateLimit,confirmValidUntil:plan.validUntil,confirmPlanId:plan.planId});
+ expect(post).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extend',{tenantId,assignmentId,radiusServerId,password:'ExistingPass123',confirmBindingId:bindingId,confirmAssignmentId:assignmentId,confirmExistingPassword:true,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1,confirmUsername:plan.username,confirmStoredProfile:plan.storedProfile,confirmProfile:plan.profile,confirmRouterObjectId:plan.routerObjectId,confirmRateLimit:plan.rateLimit,confirmValidUntil:plan.validUntil,confirmPlanId:plan.planId});
  expect(screen.queryByLabelText('Existing PPPoE password')).not.toBeInTheDocument();
 });
 it('blocks extension when the independently gated feature is disabled',async()=>{

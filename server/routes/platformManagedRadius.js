@@ -54,8 +54,8 @@ router.get('/:id/extension-plan',async(req,res)=>{
  catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension review unavailable'});}
 });
 router.post('/:id/extend',async(req,res)=>{
- const {tenantId,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmProfile,confirmRateLimit,confirmValidUntil,confirmPlanId}=req.body||{};
- try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extend({tenantId,bindingId:req.params.id,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmProfile,confirmRateLimit,confirmValidUntil,confirmPlanId,adminId:req.user.sub})});}
+ const {tenantId,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=req.body||{};
+ try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extend({tenantId,bindingId:req.params.id,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId,adminId:req.user.sub})});}
  catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension not confirmed'});}
 });
 router.post('/:id/activate',async(req,res)=>{
