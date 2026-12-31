@@ -12,7 +12,7 @@ const routerId = 'abcdef1234567890abcdef12';
 const route = { tenantId, routerId, tunnelHost: '10.8.0.2', relayHost: '10.42.42.42', relayPort: 18728 };
 const cfg = { id: routerId, host: route.tunnelHost, port: 8728, user: 'reader', password: 'test-only', tls: false, timeout: 5000 };
 const routeEnv = { WG_RELAY_ENABLED: 'true', WG_RELAY_ROUTES_JSON: JSON.stringify([route]) };
-const key = () => utils.generateKeyPairSync('ed25519').private;
+const { generateTestEd25519PrivateKey: key } = require('../testing/sshFixtureKey');
 const fingerprint = data => `SHA256:${createHash('sha256').update(data).digest('base64').replace(/=+$/, '')}`;
 
 test('relay is opt-in and bound to exact tenant/router and expected source', () => {

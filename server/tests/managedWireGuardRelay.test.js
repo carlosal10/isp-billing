@@ -63,7 +63,8 @@ test('real SSH to Python managed gateway isolates two simulated RouterOS identit
   fs.writeFileSync(secretPath,secret,{mode:0o600});
   const snapshot=path.join(temp,'peers.json');
   fs.writeFileSync(snapshot,JSON.stringify({observedAt:Math.floor(Date.now()/1000),peers:{[a.tunnelHost]:a.peerPublicKey,[b.tunnelHost]:b.peerPublicKey}}));
-  const hostKey=utils.generateKeyPairSync('ed25519').private,clientKey=utils.generateKeyPairSync('ed25519').private;
+  const {generateTestEd25519PrivateKey}=require('../testing/sshFixtureKey');
+  const hostKey=generateTestEd25519PrivateKey(),clientKey=generateTestEd25519PrivateKey();
   const fp=k=>'SHA256:'+createHash('sha256').update(utils.parseKey(k).getPublicSSH()).digest('base64').replace(/=+$/,'');
   const allowed=utils.parseKey(clientKey);
   const sockets=new Set(),connections=new Set();

@@ -16,7 +16,7 @@ const binding = { tenantId:managedTenant, routerId:managedRouter, enabled:true, 
 const oldConfig = { id:legacyRouter,host:legacy.tunnelHost,port:8728,tls:false,connectionMode:'wireguard',user:'api',password:'fixture' };
 const newConfig = { ...oldConfig,id:managedRouter,host:binding.tunnelHost };
 const pin = data => 'SHA256:'+createHash('sha256').update(data).digest('base64').replace(/=+$/,'');
-const generateKey = () => utils.generateKeyPairSync('ed25519').private;
+const { generateTestEd25519PrivateKey: generateKey } = require('../testing/sshFixtureKey');
 const oldKey = generateKey(), newKey = generateKey(), hostKey = generateKey();
 const hostPin = pin(utils.parseKey(hostKey).getPublicSSH());
 const env = {

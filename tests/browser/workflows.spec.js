@@ -32,12 +32,26 @@ test('staff hotspot navigation is separate from the public captive portal', asyn
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toBeVisible();
 
-  await page.route('**/api/public/hotspot/demo/portal', route => route.fulfill({ json: {
-    tenant: { name: 'Demo public Wi-Fi' }, plans: [],
-  } }));
+  const seenSites = [];
+  await page.route(url => url.pathname === '/api/public/hotspot/demo/portal', route => {
+    const query = new URL(route.request().url()).searchParams;
+    seenSites.push({ routerId: query.get('routerId'), hotspotServer: query.get('hotspotServer') });
+    return route.fulfill({ json: {
+      tenant: { name: 'Demo public Wi-Fi' }, plans: [], checkoutEnabled: false, voucherEnabled: false,
+    } });
+  });
   await page.goto('/hotspot/demo');
   await expect(page.getByRole('heading', { name: 'Demo public Wi-Fi' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Configure Hotspot Plan' })).toHaveCount(0);
+  expect(seenSites.at(-1)).toEqual({ routerId: '', hotspotServer: '' });
+  await expect(page.getByRole('tab', { name: 'Buy with M-Pesa' })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Redeem Voucher' })).toBeDisabled();
+  const routerId = '111111111111111111111111';
+  await page.goto(`/hotspot/demo?router=${routerId}&site=demo-site`);
+  await expect(page.getByRole('heading', { name: 'Demo public Wi-Fi' })).toBeVisible();
+  expect(seenSites.at(-1)).toEqual({ routerId, hotspotServer: 'demo-site' });
+  await expect(page.getByRole('tab', { name: 'Buy with M-Pesa' })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Redeem Voucher' })).toBeDisabled();
 });
 test('portal enrollment explains verification and requires a six-digit code', async ({ page }) => {
   await page.goto('/login?mode=customer');

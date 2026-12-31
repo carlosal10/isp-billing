@@ -103,3 +103,14 @@ it('never exposes credentials when the voucher provider reports unconfirmed prov
  await screen.findByText(/Voucher provisioning has not been confirmed/);
  expect(screen.queryByText("UNCONFIRMED-PASS")).not.toBeInTheDocument();
 });
+
+it('sends exact claimed site context and keeps paid and voucher activation gated', async () => {
+  const routerId = '111111111111111111111111';
+  api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,voucherEnabled:false,plans:[]}});
+  render(<MemoryRouter initialEntries={[`/hotspot/fixture?router=${routerId}&site=demo-site`]}><Routes><Route path="/hotspot/:tenantSlug" element={<HotspotPortal/>}/></Routes></MemoryRouter>);
+  await screen.findByRole('heading',{name:'Fixture Wi-Fi'});
+  expect(api.get).toHaveBeenCalledWith('/public/hotspot/fixture/portal',{params:{routerId,hotspotServer:'demo-site'}});
+  expect(screen.getByRole('tab',{name:'Buy with M-Pesa'})).toBeDisabled();
+  expect(screen.getByRole('tab',{name:'Redeem Voucher'})).toBeDisabled();
+  expect(api.post).not.toHaveBeenCalled();
+});
