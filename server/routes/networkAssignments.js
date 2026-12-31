@@ -37,10 +37,11 @@ router.get('/', requireRole('any'), async (req, res) => {
   if (req.query.after) filter._id = { $lt: req.query.after };
   const items = await A.find(filter).select('-fup.leaseToken').sort({ _id: -1 }).limit(limit + 1).lean();
   const more = items.length > limit; if (more) items.pop();
-  res.json({ ok: true, items, nextCursor: more ? String(items.at(-1)._id) : null, localReconciliationEnabled: require('../services/localPppControlCapability').enabled() });
+  res.json({ ok: true, items, nextCursor: more ? String(items.at(-1)._id) : null, localReconciliationEnabled: require('../services/localPppControlCapability').enabled(), staticReconciliationEnabled: require('../services/staticControlCapability').enabled() });
 });
 router.post('/', requireRole('owner', 'admin'), async (req, res) => {
   const input = parseAssignment(req.body);
+  if(input.accessType==='static'&&input.fupPolicyId)throw fail(409,'Static fair usage requires separately verified accounting and topology');
   const result = await transaction(async () => {
     await policyExists(req, input.fupPolicyId);
     const customer = await Customer.findOneAndUpdate({ _id: input.customerId, tenantId: req.tenantId, status: { $ne: 'archived' } }, { $inc: { __v: 1 } });
@@ -72,6 +73,7 @@ router.patch('/:id', requireRole('owner', 'admin'), async (req, res) => {
     const radius=a.authenticationMode==='radius';
     const radiusIntent=require('../services/managedRadiusPaymentIntent');
     if(radius&&(!await radiusIntent.findApproved(a)||'fupPolicyId' in body))throw fail(409,'Managed RADIUS access requires an approved binding; RADIUS fair usage changes are not enabled yet');
+    if(a.accessType==='static'&&'fupPolicyId' in body)throw fail(409,'Static fair usage requires separate verification');
     if ('fupPolicyId' in body) a.fupPolicyId = body.fupPolicyId;
     if ('desiredState' in body) { a.manualState = body.desiredState; a.desiredState = effectiveState(a); a.accessRevision++; a.status = 'provisioning'; }
     await a.save();
@@ -142,6 +144,21 @@ router.post('/:id/local-reconciliation/execute', requireRole('owner','admin'), a
   const {reviewId,confirmUsername}=req.body||{};
   res.json(await localControl.execute({tenantId:req.tenantId,assignmentId:req.params.id,actorId:actor(req),reviewId,confirmUsername}));
 });
+const staticControl=require('../services/staticReconciliationService');
+router.get('/:id/static-reconciliation',requireRole('owner','admin'),async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ res.json({latest:await staticControl.latest({tenantId:req.tenantId,assignmentId:req.params.id})});
+});
+router.post('/:id/static-reconciliation/review',requireRole('owner','admin'),async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const {queueName,segment,macAddress}=req.body||{};
+ res.status(201).json(await staticControl.review({tenantId:req.tenantId,assignmentId:req.params.id,actorId:actor(req),queueName,segment,macAddress}));
+});
+router.post('/:id/static-reconciliation/execute',requireRole('owner','admin'),async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const {reviewId,confirmIp,queueName,segment,macAddress}=req.body||{};
+ res.json(await staticControl.execute({tenantId:req.tenantId,assignmentId:req.params.id,actorId:actor(req),reviewId,confirmIp,queueName,segment,macAddress}));
+});
 router.post('/:id/password', requireRole('owner', 'admin'), async (req, res) => {
   if (!validId(req.params.id) || typeof req.body?.password !== 'string' || req.body.password.length < 8 || req.body.password.length > 128 || /[\x00-\x1f\x7f]/.test(req.body.password)) throw fail(400, 'Use a password of 8–128 characters');
   await transaction(async () => {
@@ -164,6 +181,7 @@ router.delete('/:id', requireRole('owner', 'admin'), async (req, res) => {
     const radius=a.authenticationMode==='radius',radiusIntent=require('../services/managedRadiusPaymentIntent');
     if(radius&&!await radiusIntent.findApproved(a))throw fail(409,'RADIUS release requires an approved authorization adapter');
     if (a.status === 'released' || a.desiredState === 'absent') return a;
+    if(a.accessType==='static')throw fail(409,'Static release requires separately verified address withdrawal; do not remove protection while the address is still assigned.');
     // Reserve username/IP until the router confirms removal.
     a.desiredState = 'absent'; a.accessRevision++; a.status = 'provisioning';
     await a.save();

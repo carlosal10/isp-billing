@@ -40,6 +40,9 @@ router.get('/batches', async (req, res) => {
 router.post('/batches', requireRole('owner', 'admin'), async (req, res) => {
   try {
     if(!voucherProvisioningEnabled())return res.status(503).json({error:'Voucher issuance is disabled pending device acceptance.'});
+    if(String(req.body?.requestId||'').startsWith('purchase_'))return res.status(400).json({error:'Reserved request identifier.'});
+    if(req.body?.resellerId)return res.status(400).json({error:'Use the reseller purchase workflow to issue reseller vouchers.'});
+    res.setHeader('Cache-Control','no-store');
     const result = await createVoucherBatch({
       tenantId: req.tenantId,
       name: req.body?.name,
@@ -49,6 +52,7 @@ router.post('/batches', requireRole('owner', 'admin'), async (req, res) => {
       codeLength: req.body?.codeLength,
       expiresAt: req.body?.expiresAt,
       resellerId: req.body?.resellerId,
+      requestId: req.body?.requestId,
       createdBy: req.user?.sub || req.user?.email || null,
     });
     return res.status(201).json(result);
@@ -57,8 +61,9 @@ router.post('/batches', requireRole('owner', 'admin'), async (req, res) => {
   }
 });
 
-router.get('/batches/:id', async (req, res) => {
+router.get('/batches/:id', requireRole('owner','admin'), async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store');
     const detail = await getVoucherBatchDetail({
       tenantId: req.tenantId,
       batchId: req.params.id,
@@ -81,8 +86,9 @@ router.post('/batches/:id/revoke', requireRole('owner', 'admin'), async (req, re
   }
 });
 
-router.get('/batches/:id/export.csv', async (req, res) => {
+router.get('/batches/:id/export.csv', requireRole('owner','admin'), async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store');
     const { filename, csv } = await exportBatchCsv({
       tenantId: req.tenantId,
       batchId: req.params.id,
@@ -95,8 +101,9 @@ router.get('/batches/:id/export.csv', async (req, res) => {
   }
 });
 
-router.get('/batches/:id/cards', async (req, res) => {
+router.get('/batches/:id/cards', requireRole('owner','admin'), async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store');
     const [{ batch, vouchers }, tenant] = await Promise.all([
       getVoucherBatchDetail({ tenantId: req.tenantId, batchId: req.params.id }),
       Tenant.findById(req.tenantId).lean(),
@@ -201,7 +208,7 @@ router.delete('/promos/:id', requireRole('owner', 'admin'), async (req, res) => 
 });
 
 // --- MikroTik Captive Portal Kit ---
-router.get('/captive-kit', async (req, res) => {
+router.get('/captive-kit', requireRole('owner','admin'), async (req, res) => {
   try {
     const tenant = await Tenant.findById(req.tenantId).lean();
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });

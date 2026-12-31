@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/apiClient";
+import { pendingHotspotRequest, confirmHotspotRequest } from "../../lib/hotspotRequestId";
 import { Field } from "../ui/Field";
 
 export default function ResellerPanel({ plans = [] }) {
@@ -66,15 +67,18 @@ export default function ResellerPanel({ plans = [] }) {
     setBusy(true);
     setStatus("");
     try {
+      const ticket=await pendingHotspotRequest("topup",{selectedId,topupAmount,topupRef});
       const { data } = await api.post(`/resellers/${selectedId}/topup`, {
+        requestId:ticket.requestId,
         amount: Number(topupAmount),
         reference: topupRef.trim(),
       });
+      confirmHotspotRequest(ticket);
       setStatus(`Credited KES ${topupAmount}. New balance: KES ${data.reseller?.floatBalance}.`);
       setTopupRef("");
       await load();
     } catch (err) {
-      setStatus(err?.response?.data?.error || "Top-up failed.");
+      setStatus(err?.response?.data?.error || err.message || "Top-up failed.");
     } finally {
       setBusy(false);
     }
@@ -86,16 +90,19 @@ export default function ResellerPanel({ plans = [] }) {
     setBusy(true);
     setStatus("");
     try {
+      const ticket=await pendingHotspotRequest("purchase",{selectedId,issuePlanId,issueQty});
       const { data } = await api.post(`/resellers/${selectedId}/vouchers/purchase`, {
+        requestId:ticket.requestId,
         planId: issuePlanId,
         quantity: Number(issueQty),
       });
+      confirmHotspotRequest(ticket);
       setStatus(
         `Issued ${data.vouchersCount} vouchers (Net debit KES ${data.pricing?.netDebit}, Commission KES ${data.pricing?.commissionAmount}). Remaining float: KES ${data.reseller?.floatBalance}.`
       );
       await load();
     } catch (err) {
-      setStatus(err?.response?.data?.error || "Voucher issuance failed.");
+      setStatus(err?.response?.data?.error || err.message || "Voucher issuance failed.");
     } finally {
       setBusy(false);
     }

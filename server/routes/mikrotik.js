@@ -57,30 +57,6 @@ const disablePppoeHandler = jsonRoute((req) =>
     disconnect: String(req.query.disconnect || "true").toLowerCase() !== "false",
   })
 );
-const applyStaticQueueHandler = jsonRoute((req) =>
-  mikrotikWriteService.applyStaticQueue({
-    tenantId: req.tenantId,
-    serverId: pickServerId(req),
-    account: req.params.account,
-    rateLimit: req.body.rateLimit,
-    target: req.body.target,
-  })
-);
-const enableStaticQueueHandler = jsonRoute((req) =>
-  mikrotikWriteService.enableStaticQueue({
-    tenantId: req.tenantId,
-    serverId: pickServerId(req),
-    account: req.params.account,
-  })
-);
-const disableStaticQueueHandler = jsonRoute((req) =>
-  mikrotikWriteService.disableStaticQueue({
-    tenantId: req.tenantId,
-    serverId: pickServerId(req),
-    account: req.params.account,
-  })
-);
-
 router.get("/mikrotik/status", limiter, statusHandler);
 router.get("/mikrotik/ping", limiter, pingHandler);
 router.get("/mikrotik/pppoe/active", limiter, pppoeActiveHandler);
@@ -99,8 +75,8 @@ router.get("/mikrotik/online", limiter, onlineCountsHandler);
 const managedOnly = (req, res) => res.status(409).json({ error: 'Use the linked subscriber service to suspend or resume access.' });
 router.post("/pppoe/:account/enable", limiter, managedOnly);
 router.post("/pppoe/:account/disable", limiter, managedOnly);
-router.post("/static/:account/apply-queue", limiter, applyStaticQueueHandler);
-router.post("/static/:account/enable-queue", limiter, enableStaticQueueHandler);
-router.post("/static/:account/disable-queue", limiter, disableStaticQueueHandler);
+router.post("/static/:account/apply-queue", limiter, require("../middleware/requireRole")("owner","admin"), managedOnly);
+router.post("/static/:account/enable-queue", limiter, require("../middleware/requireRole")("owner","admin"), managedOnly);
+router.post("/static/:account/disable-queue", limiter, require("../middleware/requireRole")("owner","admin"), managedOnly);
 
 module.exports = router;

@@ -27,7 +27,7 @@ const HotspotVoucherSchema = new mongoose.Schema(
       index: true,
     },
     planSnapshot:{type:new mongoose.Schema({
-      planName:String,planDuration:String,planSpeed:String,routerId:mongoose.Schema.Types.ObjectId,mikrotikServer:String,mikrotikProfile:String,macBinding:Boolean,deviceLimit:Number
+      planName:String,planDuration:String,planSpeed:String,routerId:mongoose.Schema.Types.ObjectId,mikrotikServer:String,mikrotikProfile:String,macBinding:Boolean,deviceLimit:Number,dataCapMb:Number
     },{_id:false}),default:null,immutable:true},
     code: {
       type: String,

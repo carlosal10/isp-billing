@@ -24,6 +24,7 @@ describe("HotspotPortal", () => {
           supportPhone: "0700123456",
           portalWelcome: "Instant Wi-Fi access",
         },
+        checkoutEnabled: true, voucherEnabled: true,
         plans: [
           {
             _id: "plan-1",
@@ -38,7 +39,7 @@ describe("HotspotPortal", () => {
     });
   });
 
-  it("renders tenant branding, plans, and redeems a voucher with MikroTik login form", async () => {
+  it("renders tenant branding, plans, and redeems a voucher without submitting credentials to user-provided login destination", async () => {
     api.post.mockResolvedValueOnce({
       data: {
         ok: true,
@@ -77,12 +78,14 @@ describe("HotspotPortal", () => {
       expect(screen.getByText("VCH998877")).toBeTruthy();
     });
     expect(screen.getByText("PASS1234")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connect to Internet Now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Connect to Internet Now" })).not.toBeInTheDocument();
+    expect(document.querySelector('form[action*="10.5.50.1"]')).toBeNull();
+    expect(screen.getByText(/Automatic sign-in is disabled/)).toBeTruthy();
   });
 });
 
 it('disables unverified checkout when backend reports it unavailable',async()=>{
- api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,plans:[]}});
+ api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,voucherEnabled:true,plans:[]}});
  render(<MemoryRouter initialEntries={['/hotspot/fixture']}><Routes><Route path="/hotspot/:tenantSlug" element={<HotspotPortal/>}/></Routes></MemoryRouter>);
  await screen.findByText(/Payment checkout is unavailable/);
  expect(screen.getByRole('tab',{name:'Buy with M-Pesa'})).toBeDisabled();
@@ -91,7 +94,7 @@ it('disables unverified checkout when backend reports it unavailable',async()=>{
 });
 
 it('never exposes credentials when the voucher provider reports unconfirmed provisioning',async()=>{
- api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,plans:[]}});
+ api.get.mockResolvedValue({data:{tenant:{name:'Fixture Wi-Fi'},checkoutEnabled:false,voucherEnabled:true,plans:[]}});
  api.post.mockResolvedValueOnce({data:{ok:true,provisioned:false,username:'UNCONFIRMED-USER',password:'UNCONFIRMED-PASS'}});
  render(<MemoryRouter initialEntries={['/hotspot/fixture']}><Routes><Route path="/hotspot/:tenantSlug" element={<HotspotPortal/>}/></Routes></MemoryRouter>);
  await screen.findByText(/Payment checkout is unavailable/);

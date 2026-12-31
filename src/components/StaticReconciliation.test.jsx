@@ -1,0 +1,40 @@
+import React from 'react';
+import {render,screen,fireEvent} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {beforeEach,expect,it,vi} from 'vitest';
+import NetworkSubscribers from './NetworkSubscribers';
+import PlatformManagedRouters from '../pages/PlatformManagedRouters';
+const {get,post,platformGet,platformPost}=vi.hoisted(()=>({get:vi.fn(),post:vi.fn(),platformGet:vi.fn(),platformPost:vi.fn()}));
+vi.mock('../lib/apiClient',()=>({api:{get,post},platformApi:{get:platformGet,post:platformPost}}));
+const a={_id:'a'.repeat(24),routerId:'b'.repeat(24),customerId:'c'.repeat(24),ipAddress:'10.254.251.2',accessType:'static',authenticationMode:'local',status:'provisioning',desiredState:'present'};
+const input={queueName:'EXISTING',segment:'bridge-lab',macAddress:'AA:BB:CC:DD:EE:02'};
+beforeEach(()=>{vi.resetAllMocks();get.mockImplementation(path=>Promise.resolve({data:path==='/customers'?[{_id:a.customerId,name:'Synthetic'}]:{items:[a],staticReconciliationEnabled:true}}));});
+it('real subscriber entry point reviews exact IP and requires typed confirmation before one operation',async()=>{
+ post.mockResolvedValueOnce({data:{reviewId:'review',ipAddress:a.ipAddress,...input,rateLimit:'7000000/7000000',paidThrough:new Date().toISOString(),desiredState:'present',currentBlockCount:0,networkWorkWillConfirm:true,accessWorkWillConfirm:true,expiresAt:new Date(Date.now()+300000).toISOString()}}).mockResolvedValueOnce({data:{status:'confirmed',networkWorkCompleted:true,accessWorkCompleted:true}});
+ render(<MemoryRouter><NetworkSubscribers routers={[{_id:a.routerId,name:'Lab'}]} canManage customerId={a.customerId}/></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review static reconciliation'}));
+ fireEvent.change(screen.getByLabelText('Existing queue name'),{target:{value:input.queueName}});fireEvent.change(screen.getByLabelText('Routed subscriber interface'),{target:{value:input.segment}});fireEvent.change(screen.getByLabelText('Permanent ARP MAC'),{target:{value:input.macAddress}});
+ fireEvent.click(screen.getByRole('button',{name:'Review exact static service'}));
+ const execute=await screen.findByRole('button',{name:'Execute reviewed static reconciliation'});expect(execute).toBeDisabled();
+ fireEvent.change(screen.getByLabelText('Confirm subscriber IP'),{target:{value:a.ipAddress}});expect(execute).not.toBeDisabled();fireEvent.click(execute);
+ expect(await screen.findByText('Router confirmed reviewed static configuration. Exact network work acknowledged. Exact access generation acknowledged.')).toBeVisible();
+ expect(post).toHaveBeenCalledWith('/network/assignments/'+a._id+'/static-reconciliation/review',input,{timeout:120000});
+ expect(post).toHaveBeenCalledWith('/network/assignments/'+a._id+'/static-reconciliation/execute',{...input,reviewId:'review',confirmIp:a.ipAddress},{timeout:330000});
+ expect(screen.queryByRole('button',{name:'Release'})).not.toBeInTheDocument();
+});
+it('gate disabled hides static review and unsafe release',async()=>{
+ get.mockImplementation(path=>Promise.resolve({data:path==='/customers'?[]:{items:[a],staticReconciliationEnabled:false}}));
+ render(<MemoryRouter><NetworkSubscribers routers={[]} canManage/></MemoryRouter>);
+ await screen.findByText(a.ipAddress);expect(screen.queryByRole('button',{name:'Review static reconciliation'})).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Release'})).not.toBeInTheDocument();
+});
+it('independent platform static grant requires explicit verification and does not call PPPoE grant endpoint',async()=>{
+ platformGet.mockImplementation(path=>Promise.resolve({data:path==='/managed-wireguard/routes/pending'?{bindings:[]}:{transport:{type:'legacy',tunnelHost:'10.8.0.2'},grant:null,current:false}}));
+ platformPost.mockResolvedValue({data:{}});
+ render(<PlatformManagedRouters/>);
+ fireEvent.change(screen.getByLabelText('Static workspace ID'),{target:{value:'1'.repeat(24)}});
+ fireEvent.change(screen.getByLabelText('Static router ID'),{target:{value:'2'.repeat(24)}});
+ fireEvent.click(screen.getByRole('button',{name:'Review static router control'}));
+ const approve=await screen.findByRole('button',{name:'Approve exact static router control'});expect(approve).toBeDisabled();
+ fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(approve);
+ expect(platformPost).toHaveBeenCalledWith('/static-control/approve',{tenantId:'1'.repeat(24),routerId:'2'.repeat(24),confirmHost:'10.8.0.2',confirmTransport:'legacy',confirmCapability:true});
+});

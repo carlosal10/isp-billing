@@ -10,6 +10,7 @@ const HotspotVoucherBatchSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    requestFingerprint:{type:String,immutable:true,default:null},
     name: { type: String, required: true, trim: true },
     planId: {
       type: mongoose.Schema.Types.ObjectId,

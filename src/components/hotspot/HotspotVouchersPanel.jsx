@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/apiClient";
+import { pendingHotspotRequest, confirmHotspotRequest } from "../../lib/hotspotRequestId";
 import { Field } from "../ui/Field";
 
 export default function HotspotVouchersPanel({ plans = [] }) {
@@ -38,7 +39,7 @@ export default function HotspotVouchersPanel({ plans = [] }) {
       const [bRes, pRes, kRes] = await Promise.all([
         api.get("/hotspot/vouchers/batches"),
         api.get("/hotspot/vouchers/promos"),
-        api.get("/hotspot/vouchers/captive-kit"),
+        api.get("/hotspot/vouchers/captive-kit").catch(()=>({data:null})),
       ]);
       setBatches(Array.isArray(bRes.data?.batches) ? bRes.data.batches : []);
       setPromos(Array.isArray(pRes.data?.promos) ? pRes.data.promos : []);
@@ -57,18 +58,21 @@ export default function HotspotVouchersPanel({ plans = [] }) {
     setBusy(true);
     setStatus("");
     try {
+      const ticket=await pendingHotspotRequest("batch",{...batchForm});
       const { data } = await api.post("/hotspot/vouchers/batches", {
+        requestId:ticket.requestId,
         name: batchForm.name.trim(),
         planId: batchForm.planId,
         quantity: Number(batchForm.quantity),
         prefix: batchForm.prefix.trim() || "SB",
         expiresAt: batchForm.expiresAt || undefined,
       });
+      confirmHotspotRequest(ticket);
       setStatus(`Created batch "${data.batch?.name}" with ${data.vouchers?.length || 0} vouchers.`);
       setBatchForm((f) => ({ ...f, name: "", expiresAt: "" }));
       await loadAll();
     } catch (err) {
-      setStatus(err?.response?.data?.error || "Failed to generate voucher batch.");
+      setStatus(err?.response?.data?.error || err.message || "Failed to generate voucher batch.");
     } finally {
       setBusy(false);
     }

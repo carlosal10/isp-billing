@@ -4,9 +4,11 @@ import { Field } from './ui/Field';
 import { Modal } from './ui/Modal';
 import { Link } from 'react-router-dom';
 import LocalPppReconciliation from './LocalPppReconciliation';
+import StaticReconciliation from './StaticReconciliation';
 const id = row => String(row._id || row.id);
 const serviceName = type => ({ pppoe: 'PPPoE', static: 'Static IP', hotspot: 'Hotspot' })[type] || type;
 export default function NetworkSubscribers({ routers, selected, canManage, customerId, serviceType }) {
+  const [staticEnabled,setStaticEnabled]=useState(false),[staticTarget,setStaticTarget]=useState(null);
   const [localEnabled,setLocalEnabled]=useState(false),[localTarget,setLocalTarget]=useState(null);
   const [items, setItems] = useState([]), [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false);
@@ -19,7 +21,7 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
   useEffect(() => {
     let disposed = false; setLoading(true); setError('');
     Promise.all([api.get('/network/assignments', { params: { limit: 100, customerId, accessType: serviceType } }), api.get('/customers')])
-      .then(([a, c]) => { if (!disposed) { setItems(a.data.items); setLocalEnabled(a.data.localReconciliationEnabled===true); setCursor(a.data.nextCursor); setCustomers(Array.isArray(c.data) ? c.data : c.data.items || []); } })
+      .then(([a, c]) => { if (!disposed) { setItems(a.data.items); setLocalEnabled(a.data.localReconciliationEnabled===true); setStaticEnabled(a.data.staticReconciliationEnabled===true); setCursor(a.data.nextCursor); setCustomers(Array.isArray(c.data) ? c.data : c.data.items || []); } })
       .catch(e => { if (!disposed) setError(e.message || 'Unable to load subscribers'); })
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; };
@@ -90,13 +92,15 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
         <td>{a.fupPolicyId ? <>Requested: {a.fup?.desired || 'normal'}<small>Confirmed: {a.fup?.applied || 'normal'}</small></> : 'No policy'}</td>
         <td>{canManage && a.status !== 'released' && a.desiredState !== 'absent' && a.authenticationMode !== 'radius' && <div className="network-actions">
           {localEnabled && a.accessType==='pppoe' && a.authenticationMode==='local' && a.provisioningMode==='link' && <button className="secondary" disabled={busy} onClick={()=>setLocalTarget(a)}>Review local reconciliation</button>}
+          {staticEnabled&&a.accessType==='static'&&<button className="secondary" disabled={busy} onClick={()=>setStaticTarget(a)}>Review static reconciliation</button>}
           <button className="secondary" disabled={busy} onClick={() => { setError(''); setConfirmation({ a, action: (a.manualState || a.desiredState) === 'suspended' ? 'resume' : 'suspend' }); }}>{(a.manualState || a.desiredState) === 'suspended' ? 'Resume' : 'Suspend'}</button>
           {a.accessType === 'pppoe' && <button className="secondary" disabled={busy} onClick={() => { setError(''); setNewPassword(''); setPasswordTarget(a); }}>Change password</button>}
-          <button className="secondary" disabled={busy} onClick={() => { setError(''); setConfirmation({ a, action: 'release' }); }}>Release</button>
+          {a.accessType==='static'?<small>Static release requires address withdrawal review.</small>:<button className="secondary" disabled={busy} onClick={() => { setError(''); setConfirmation({ a, action: 'release' }); }}>Release</button>}
         </div>}</td>
       </tr>)}</tbody></table></div> : !loading && <p className="empty-state">No matching assignments. Add a subscriber or adjust your filters.</p>}
     {cursor && <button className="secondary" disabled={loading} onClick={loadMore}>Load more subscribers</button>}
     {localTarget&&<LocalPppReconciliation key={localTarget._id} assignment={localTarget} onClose={()=>setLocalTarget(null)} onConfirmed={data=>{setLocalTarget(null);setNotice('Router confirmed reviewed local account access state.'+(data.networkWorkCompleted?' Exact network work confirmed.':'')+(data.accessWorkCompleted?' Exact access generation confirmed.':''));setRefresh(n=>n+1);}}/>}
+    {staticTarget&&<StaticReconciliation key={staticTarget._id} assignment={staticTarget} onClose={()=>setStaticTarget(null)} onConfirmed={data=>{setStaticTarget(null);setNotice('Router confirmed reviewed static configuration.'+(data.networkWorkCompleted?' Exact network work acknowledged.':'')+(data.accessWorkCompleted?' Exact access generation acknowledged.':''));setRefresh(n=>n+1);}}/>}
     <Modal open={!!draft} onClose={() => { if (!busy) setDraft(null); }} title="Add network subscriber">{draft && <form className="network-form" onSubmit={submit}>
       {error && <p role="alert" className="notice error">{error}</p>}
       {draft.accessType === 'pppoe' && <Field label="Account setup"><select value={draft.mode} onChange={e => setDraft(d => ({ ...d, mode: e.target.value, username: '', password: '', profile: '' }))}><option value="create">Create new router account</option><option value="link">Link existing router account</option></select></Field>}
@@ -111,7 +115,7 @@ export default function NetworkSubscribers({ routers, selected, canManage, custo
           {draft.accessType === 'hotspot' && <Field label="Device MAC address (optional)"><input value={draft.macAddress} onChange={e => update('macAddress', e.target.value)} placeholder="AA:BB:CC:DD:EE:FF" /></Field>}
         </>}
       </div>
-      <p className="network-note">{draft.mode === 'link' ? 'Confirm this account belongs to the selected customer. Linking preserves its password and profile and adopts it for billing, suspension and release. A billing restriction can disconnect it.' : draft.accessType === 'static' ? 'Creates a managed queue for the assigned IP. Address delivery and subscriber routing must already be configured.' : 'Creates a local router account. RADIUS subscriber authorization is managed by your external RADIUS integration.'} Access remains restricted until billing entitlement is active. The billing plan does not automatically change the router profile.</p>
+      <p className="network-note">{draft.mode === 'link' ? 'Confirm this account belongs to the selected customer. Linking preserves its password and profile and adopts it for billing, suspension and release. A billing restriction can disconnect it.' : draft.accessType === 'static' ? 'Reserves the static IP in a pending assignment only. Existing queue, routed interface and permanent ARP must be reviewed separately; no new queue or address is created.' : 'Creates a local router account. RADIUS subscriber authorization is managed by your external RADIUS integration.'} Access remains restricted until billing entitlement is active. The billing plan does not automatically change the router profile.</p>
       {draft.mode === 'link' && !discovering && <p className="network-note">{matchingAccounts.length > 1 ? 'Multiple router accounts match this customer’s billing references. Review them before choosing one.' : matchingAccounts.length === 1 ? 'Billing reference match: ' + matchingAccounts[0].username + '. Verify the subscriber before linking.' : 'No exact billing-reference match found. Verify account ownership before linking.'}</p>}
       {draft.mode === 'link' && <label className="network-options"><input type="checkbox" required />I confirm this router account belongs to the selected customer.</label>}
       <div className="form-actions"><button disabled={busy} type="submit">{busy ? 'Queueing…' : 'Queue provisioning'}</button><button className="secondary" type="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button></div>

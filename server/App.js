@@ -301,6 +301,7 @@ app.use("/platform-api/auth", platformAuthRoutes);
 app.use("/platform-api/gateway-events", requirePlatformAdmin, platformGatewayEventsRoutes);
 app.use("/platform-api/managed-wireguard/routes", requirePlatformAdmin, require("./routes/platformManagedWireGuard"));
 app.use("/platform-api/local-ppp-control", requirePlatformAdmin, require("./routes/platformLocalPppControl"));
+app.use("/platform-api/static-control", requirePlatformAdmin, require("./routes/platformStaticControl"));
 app.use("/platform-api/managed-radius", requirePlatformAdmin, requirePlatformSuperAdmin, require("./routes/platformManagedRadius"));
 app.use("/platform-api/control-center", requirePlatformAdmin, requirePlatformSuperAdmin, platformControlCenterRoutes);
 app.use("/platform-api", requirePlatformAdmin, jobsRoutes);
@@ -494,6 +495,10 @@ async function start({ port = PORT, host, jobs = true, signals = true } = {}) {
   }
   require('./services/linkedPppControlPolicy').scopes();
   await connectDatabase({ jobs });
+  if (require("./services/staticControlCapability").enabled()) {
+    try { await require("./models/StaticControlGrant").createIndexes(); await require("./models/StaticReconciliation").createIndexes(); }
+    catch { await mongoose.disconnect(); throw new Error("Static control indexes could not be initialized"); }
+  }
   if (require("./services/localPppControlCapability").enabled()) {
     try { await require("./models/LocalPppControlGrant").createIndexes(); await require("./models/LocalPppReconciliation").createIndexes(); }
     catch { await mongoose.disconnect(); throw new Error("Local PPPoE control indexes could not be initialized"); }

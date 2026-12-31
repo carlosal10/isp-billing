@@ -1,20 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/apiClient";
 import "./HotspotPortal.css";
 
-function safeCaptiveLogin(value){
-  try{
-    const u=new URL(value),h=u.hostname;
-    const privateIp=/^10\.\d+\.\d+\.\d+$/.test(h)||/^192\.168\.\d+\.\d+$/.test(h)||/^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h);
-    if(privateIp&&["http:","https:"].includes(u.protocol)&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/login\/?$/.test(u.pathname))return u.href;
-  }catch{}
-  return "";
-}
-function safeRedirect(value){
-  try{const u=new URL(value);if(["http:","https:"].includes(u.protocol)&&!u.username&&!u.password)return u.href;}catch{}
-  return "";
-}
 export default function HotspotPortal() {
   const { tenantSlug: paramSlug } = useParams();
   const [searchParams] = useSearchParams();
@@ -24,8 +12,8 @@ export default function HotspotPortal() {
     () => ({
       mac: searchParams.get("mac") || "",
       ip: searchParams.get("ip") || "",
-      linkLoginOnly: safeCaptiveLogin(searchParams.get("link-login-only") || ""),
-      dst: safeRedirect(searchParams.get("dst") || ""),
+      routerId: searchParams.get("router") || "",
+      hotspotServer: searchParams.get("site") || "",
       routerError: searchParams.get("error") || "",
     }),
     [searchParams]
@@ -33,7 +21,7 @@ export default function HotspotPortal() {
 
   const [tab, setTab] = useState("buy");
   const [checkoutEnabled,setCheckoutEnabled]=useState(false);
-  const [voucherEnabled,setVoucherEnabled]=useState(true);
+  const [voucherEnabled,setVoucherEnabled]=useState(false);
   const [loading, setLoading] = useState(true);
   const [tenant, setTenant] = useState(null);
   const [plans, setPlans] = useState([]);
@@ -47,20 +35,24 @@ export default function HotspotPortal() {
   const [statusMsg, setStatusMsg] = useState("");
   const [pendingAccessId, setPendingAccessId] = useState("");
   const [credentials, setCredentials] = useState(null);
-  const loginFormRef = useRef(null);
 
   useEffect(() => {
     let active = true;
     async function loadPortal() {
+      setCredentials(null);
+      setPendingAccessId("");
+      setVoucherEnabled(false);
+      setCheckoutEnabled(false);
       setLoading(true);
       setError(mikrotikContext.routerError || "");
       try {
         const { data } = await api.get(
-          `/public/hotspot/${encodeURIComponent(tenantSlug)}/portal`
+          `/public/hotspot/${encodeURIComponent(tenantSlug)}/portal`,
+          {params:{routerId:mikrotikContext.routerId,hotspotServer:mikrotikContext.hotspotServer}}
         );
         if (!active) return;
         setTenant(data?.tenant || null);
-        const enabled=data?.checkoutEnabled!==false;setCheckoutEnabled(enabled);setVoucherEnabled(data?.voucherEnabled!==false);if(!enabled)setTab("voucher");
+        const enabled=data?.checkoutEnabled===true;setCheckoutEnabled(enabled);setVoucherEnabled(data?.voucherEnabled===true);if(!enabled)setTab("voucher");
         const list = Array.isArray(data?.plans) ? data.plans : [];
         setPlans(list);
         if (list.length) setSelectedPlanId(String(list[0]._id));
@@ -75,7 +67,7 @@ export default function HotspotPortal() {
     return () => {
       active = false;
     };
-  }, [tenantSlug, mikrotikContext.routerError]);
+  }, [tenantSlug, mikrotikContext.routerError,mikrotikContext.routerId,mikrotikContext.hotspotServer]);
 
   useEffect(() => {
     if (!pendingAccessId) return undefined;
@@ -174,6 +166,8 @@ export default function HotspotPortal() {
           code: voucherCode.trim(),
           mac: mikrotikContext.mac,
           phone: phone.trim(),
+          routerId: mikrotikContext.routerId,
+          hotspotServer: mikrotikContext.hotspotServer,
         }
       );
       if(data?.provisioned!==true||!data.username||!data.password){setError('Voucher provisioning has not been confirmed. Contact your ISP.');return;}
@@ -270,26 +264,10 @@ export default function HotspotPortal() {
                 </div>
               ) : null}
 
-              {mikrotikContext.linkLoginOnly ? (
-                <form
-                  ref={loginFormRef}
-                  method="post"
-                  action={mikrotikContext.linkLoginOnly}
-                  style={{ marginTop: 14 }}
-                >
-                  <input type="hidden" name="username" value={credentials.username || ""} />
-                  <input type="hidden" name="password" value={credentials.password || ""} />
-                  <input type="hidden" name="dst" value={mikrotikContext.dst || ""} />
-                  <button type="submit" className="hs-btn-primary">
-                    Connect to Internet Now
-                  </button>
-                </form>
-              ) : (
-                <div className="hs-alert hs-alert-info" style={{ marginTop: 12 }}>
-                  Enter the username and password above on the Wi-Fi sign-in screen if you are not
-                  redirected automatically.
-                </div>
-              )}
+              <div className="hs-alert hs-alert-info" style={{ marginTop: 12 }}>
+                Automatic sign-in is disabled until your ISP's exact secure hotspot login destination
+                can be verified. Return to your trusted Wi-Fi sign-in screen to enter these credentials.
+              </div>
             </section>
           ) : null}
 

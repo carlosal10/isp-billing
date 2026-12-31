@@ -64,7 +64,7 @@ test('parseCsvText handles quoted commas, BOM, and flexible headers', () => {
   assert.equal(records[0].connectiontype, 'pppoe');
 });
 
-test('previewMikrotikImport and executeMikrotikImport link PPPoE & Static queues with zero router writes and idempotency', async () => {
+test('previewMikrotikImport and executeMikrotikImport link PPPoE and leave static import preview-only with zero router writes', async () => {
   const commandsCalled = [];
   const mockSend = async (path) => {
     commandsCalled.push(path);
@@ -101,24 +101,25 @@ test('previewMikrotikImport and executeMikrotikImport link PPPoE & Static queues
     defaultPlanId: plan10m._id,
   });
 
-  assert.equal(commit.importedCount, 3);
+  assert.equal(commit.importedCount, 2);
   assert.equal(commit.skippedCount, 0);
-  assert.equal(commit.errorCount, 0);
+  assert.equal(commit.errorCount, 1);
 
   const assignments = await NetworkAssignment.find({ tenantId: tenant._id }).lean();
-  assert.equal(assignments.length, 3);
+  assert.equal(assignments.length, 2);
   assert.ok(assignments.every((a) => a.provisioningMode === 'link'));
   const bobAssignment = assignments.find((a) => a.username === 'bob_paused');
   assert.equal(bobAssignment.status, 'suspended');
 
-  // Re-running import must skip all 3 idempotently
+  // Re-running skips the two linked PPPoE rows; static stays preview-only.
   const secondCommit = await executeMikrotikImport({
     tenantId: tenant._id,
     routerId: routerDoc._id,
     items: [...preview.pppoe, ...preview.staticQueues],
   });
   assert.equal(secondCommit.importedCount, 0);
-  assert.equal(secondCommit.skippedCount, 3);
+  assert.equal(secondCommit.skippedCount, 2);
+  assert.equal(secondCommit.errorCount,1);
 });
 
 test('previewCsvImport validates rows and executeCsvImport imports valid subscribers', async () => {

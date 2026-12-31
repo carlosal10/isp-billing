@@ -54,9 +54,7 @@ export default function SubscriberImportPanel({ routers = [] }) {
       (data.pppoe || []).forEach((item) => {
         if (!item.duplicate) initial.add(`pppoe:${item.username}`);
       });
-      (data.staticQueues || []).forEach((item) => {
-        if (!item.duplicate) initial.add(`static:${item.ipAddress}`);
-      });
+      // Static queues are inspection-only until exact verified reconciliation.
       setSelectedKeys(initial);
       setMessage(
         `Scanned ${data.router?.name}: found ${data.summary?.pppoeTotal || 0} PPPoE secrets (${
@@ -85,7 +83,7 @@ export default function SubscriberImportPanel({ routers = [] }) {
     if (!mtPreview) return;
     const allItems = [
       ...(mtPreview.pppoe || []).map((i) => ({ key: `pppoe:${i.username}`, item: i })),
-      ...(mtPreview.staticQueues || []).map((i) => ({ key: `static:${i.ipAddress}`, item: i })),
+
     ];
     const items = allItems.filter((x) => selectedKeys.has(x.key)).map((x) => x.item);
     if (!items.length) {
@@ -277,7 +275,7 @@ export default function SubscriberImportPanel({ routers = [] }) {
                       <td>
                         <input
                           type="checkbox"
-                          disabled={item.duplicate}
+                          disabled={item.duplicate || item.accessType === "static"}
                           checked={selectedKeys.has(key)}
                           onChange={() => toggleKey(key)}
                         />
@@ -287,7 +285,7 @@ export default function SubscriberImportPanel({ routers = [] }) {
                       <td>{item.name}</td>
                       <td>{item.pppProfile || item.rateLimit || "—"}</td>
                       <td>{item.suggestedPlanName || "Default"}</td>
-                      <td>{item.duplicate ? "Already Linked" : item.disabled ? "Disabled" : "Ready"}</td>
+                      <td>{item.accessType==="static" ? "Preview only; exact review required" : item.duplicate ? "Already Linked" : item.disabled ? "Disabled" : "Ready"}</td>
                     </tr>
                   );
                 })}
@@ -298,7 +296,7 @@ export default function SubscriberImportPanel({ routers = [] }) {
       ) : (
         <div>
           <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-            <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} />
+            <p>Static rows remain preview-only; reserve and review exact existing static services instead of importing paid or confirmed state.</p><input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} />
             <button type="button" className="btn-secondary" onClick={handleDownloadTemplate}>
               Download CSV Template
             </button>

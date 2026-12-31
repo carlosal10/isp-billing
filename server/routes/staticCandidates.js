@@ -7,7 +7,10 @@ const { sendCommand } = require('../utils/mikrotikConnectionManager');
 const limiter = rateLimit({ windowMs: 5000, max: 20, standardHeaders: true });
 const isPrivate = ip => { const o = ip.split('.').map(Number); return o[0]===10 || (o[0]===172 && o[1]>=16 && o[1]<=31) || (o[0]===192 && o[1]===168); };
 
-router.get('/', limiter, async (req, res) => {
+router.get('/', limiter, require('../middleware/requireRole')('owner','admin'), async (req, res) => {
+  if(typeof req.query.routerId!=='string'||! /^[a-f0-9]{24}$/.test(req.query.routerId))return res.status(400).json({ok:false,error:'Select exact router ID'});
+  if(!await require('../models/MikrotikConnection').exists({_id:req.query.routerId,tenant:req.tenantId}))return res.status(404).json({ok:false,error:'Router not found in workspace'});
+  const serverId=req.query.routerId;
   const tenantId = req.tenantId, timeoutMs = 10000;
   const include = String(req.query.include || 'queues,lists,arp').split(',').map(s => s.trim());
   const trustLists = req.query.trustLists !== 'false';
@@ -15,13 +18,11 @@ router.get('/', limiter, async (req, res) => {
   const privateOnly = req.query.privateOnly === 'true';
   const permanentOnly = req.query.permanentOnly === 'true';
   try {
-    const [queues, lists, arps, bridges, vlans] = await Promise.all([
-      include.includes('queues') ? sendCommand('/queue/simple/print', [], { tenantId, timeoutMs }).catch(()=>[]) : [],
-      include.includes('lists')  ? sendCommand('/ip/firewall/address-list/print', [], { tenantId, timeoutMs }).catch(()=>[]) : [],
-      include.includes('arp')    ? sendCommand('/ip/arp/print', [], { tenantId, timeoutMs }).catch(()=>[]) : [],
-      sendCommand('/interface/bridge/print', [], { tenantId, timeoutMs }).catch(()=>[]),
-      sendCommand('/interface/vlan/print', [], { tenantId, timeoutMs }).catch(()=>[]),
-    ]);
+    const read=async(path)=>{const rows=await sendCommand(path,[],{tenantId,serverId,timeoutMs,retryCount:1});if(!Array.isArray(rows)||rows.length>2000)throw Error('Router inventory unavailable');return rows;};
+    const queues=include.includes('queues')?await read('/queue/simple/print'):[];
+    const lists=include.includes('lists')?await read('/ip/firewall/address-list/print'):[];
+    const arps=include.includes('arp')?await read('/ip/arp/print'):[];
+    const bridges=await read('/interface/bridge/print'),vlans=await read('/interface/vlan/print');
     const lanIf = new Set([
       ...((bridges||[]).map(b => String(b?.name||'').trim()).filter(Boolean)),
       ...((vlans||[]).map(v => String(v?.name || v?.interface || '').trim()).filter(Boolean)),
@@ -77,7 +78,7 @@ router.get('/', limiter, async (req, res) => {
 
     res.json({ ok: true, candidates: Array.from(map.values()) });
   } catch (e) {
-    res.status(500).json({ ok: false, message: e?.message || 'candidates failed' });
+    res.status(503).json({ ok: false, message: 'Complete router inventory unavailable' });
   }
 });
 module.exports = router;

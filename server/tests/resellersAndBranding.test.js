@@ -2,8 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
 if(!process.env.DATA_ENCRYPTION_KEY)process.env.DATA_ENCRYPTION_KEY='a'.repeat(64);
 
 const Tenant = require('../models/Tenant');
@@ -22,7 +23,7 @@ let tenant;
 let plan;
 
 test.before(async () => {
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryReplSet.create({replSet:{count:1,storageEngine:"wiredTiger"}});
   await mongoose.connect(mongoServer.getUri());
   tenant = await Tenant.create({
     name: 'BrandNet ISP',
@@ -71,7 +72,7 @@ test('Reseller float top-up, commission-discounted voucher batch purchase, and i
   // Attempting to purchase before top-up must fail with 402
   await assert.rejects(
     () =>
-      purchaseVoucherBatchForReseller({
+      purchaseVoucherBatchForReseller({requestId:randomUUID(),
         tenantId: tenant._id,
         resellerId: agent._id,
         planId: plan._id,
@@ -81,7 +82,7 @@ test('Reseller float top-up, commission-discounted voucher batch purchase, and i
   );
 
   // Top up KES 1000
-  const topped = await topUpResellerFloat({
+  const topped = await topUpResellerFloat({requestId:randomUUID(),
     tenantId: tenant._id,
     resellerId: agent._id,
     amount: 1000,
@@ -91,7 +92,7 @@ test('Reseller float top-up, commission-discounted voucher batch purchase, and i
   assert.equal(topped.reseller.floatBalance, 1000);
 
   // Purchase 10 x KES 100 = KES 1000 gross, 15% commission = KES 150, net debit = KES 850
-  const purchase = await purchaseVoucherBatchForReseller({
+  const purchase = await purchaseVoucherBatchForReseller({requestId:randomUUID(),
     tenantId: tenant._id,
     resellerId: agent._id,
     planId: plan._id,
@@ -111,4 +112,27 @@ test('Reseller float top-up, commission-discounted voucher batch purchase, and i
 
   const ledger = await listResellerLedger({ tenantId: tenant._id, resellerId: agent._id });
   assert.equal(ledger.length, 2);
+});
+
+test('reseller ledger failure rolls back float and voucher batch; retries are idempotent',async()=>{
+ const Ledger=require('../models/ResellerLedgerEntry'),Batch=require('../models/HotspotVoucherBatch'),Reseller=require('../models/Reseller');
+ const reseller=await createReseller({tenantId:tenant._id,name:'Atomic kiosk',code:'ATOM'});
+ const topup={tenantId:tenant._id,resellerId:reseller._id,amount:500,requestId:randomUUID()};
+ const original=Ledger.create;
+ Ledger.create=async()=>{throw Error('fixture ledger failure');};
+ try{await assert.rejects(topUpResellerFloat(topup),/fixture ledger failure/);}finally{Ledger.create=original;}
+ assert.equal((await Reseller.findById(reseller._id)).floatBalance,0);
+ await topUpResellerFloat(topup);await topUpResellerFloat(topup);
+ const args={tenantId:tenant._id,resellerId:reseller._id,planId:plan._id,quantity:2,requestId:randomUUID()};
+ Ledger.create=async()=>{throw Error('fixture ledger failure');};
+ try{await assert.rejects(purchaseVoucherBatchForReseller(args),/fixture ledger failure/);}finally{Ledger.create=original;}
+ assert.equal((await Reseller.findById(reseller._id)).floatBalance,500);
+ assert.equal(await Batch.countDocuments({tenantId:tenant._id,resellerId:reseller._id}),0);
+ const result=await purchaseVoucherBatchForReseller(args),retry=await purchaseVoucherBatchForReseller(args);
+ assert.equal(String(result.batch._id),String(retry.batch._id));
+ assert.equal((await Reseller.findById(reseller._id)).floatBalance,320);
+ assert.equal(await Ledger.countDocuments({tenantId:tenant._id,resellerId:reseller._id}),2);
+ await assert.rejects(purchaseVoucherBatchForReseller({...args,quantity:3}),e=>e.statusCode===409);
+ const other=await Tenant.create({name:'Different test ISP',subdomain:'different-test'});
+ await assert.rejects(purchaseVoucherBatchForReseller({...args,tenantId:other._id,requestId:randomUUID()}),e=>e.statusCode===404);
 });

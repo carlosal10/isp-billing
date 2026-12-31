@@ -30,9 +30,7 @@ async function restoreCustomerAccess({ customer, plan, debugId }) {
   };
 
   if (customer?.connectionType === 'static') {
-    await enableCustomerQueue(customer, plan);
-    console.log(`[${debugId}] customer access restored`, { ...context, action: 'enable-static' });
-    return;
+    throw Object.assign(Error('Unlinked static account requires controlled reconciliation'),{statusCode:409});
   }
 
   if (customer?.connectionType === 'pppoe') {
@@ -57,9 +55,7 @@ async function suspendCustomerAccess({ customer, debugId }) {
   };
 
   if (customer?.connectionType === 'static') {
-    await disableCustomerQueue(customer);
-    console.log(`[${debugId}] customer access suspended`, { ...context, action: 'disable-static' });
-    return;
+    throw Object.assign(Error('Unlinked static account requires controlled reconciliation'),{statusCode:409});
   }
 
   if (customer?.connectionType === 'pppoe') {

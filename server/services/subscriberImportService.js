@@ -259,6 +259,7 @@ async function executeMikrotikImport({
   for (const item of items) {
     try {
       const accessType = item.accessType === 'static' ? 'static' : 'pppoe';
+      if(accessType==='static'){errors.push({accountNumber:item.accountNumber,error:'Static import is preview-only. Create a billing customer and reserve/review the exact existing static service.'});continue;}
       const accountNumber = sanitizeAccountNumber(
         item.accountNumber || item.username || item.ipAddress || item.name
       );
@@ -500,6 +501,7 @@ async function executeCsvImport({
       continue;
     }
 
+    if(row.connectionType==='static'){errors.push({rowNumber:row.rowNumber,accountNumber:row.accountNumber,error:'Static import is preview-only. Create a billing customer and reserve/review the exact existing static service.'});continue;}
     try {
       const planId = row.matchedPlanId || defaultPlanId || undefined;
       const customer = await Customer.create({

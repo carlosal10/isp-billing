@@ -16,6 +16,7 @@ const ResellerLedgerEntrySchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    requestFingerprint:{type:String,immutable:true,default:null},
     type: {
       type: String,
       enum: ['topup', 'voucher_purchase', 'commission', 'adjustment'],
@@ -25,6 +26,7 @@ const ResellerLedgerEntrySchema = new mongoose.Schema(
     balanceAfter: { type: Number, required: true },
     reference: { type: String, trim: true, default: '' },
     note: { type: String, trim: true, default: '' },
+    pricing:{type:new mongoose.Schema({grossAmount:Number,commissionAmount:Number,netDebit:Number},{_id:false}),default:null,immutable:true},
     actor: { type: String, default: null },
   },
   { timestamps: true }

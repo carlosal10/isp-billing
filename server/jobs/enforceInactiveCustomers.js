@@ -218,6 +218,7 @@ async function runOnce() {
   try {
     const newly = await Customer.find({
       expiryDate: { $lt: now },
+      connectionType: { $ne: 'static' },
       status: { $nin: ['inactive', 'expired'] },
     }).select('_id tenantId accountNumber accountAliases connectionType staticConfig').lean().catch(() => []);
 
@@ -260,8 +261,7 @@ async function runOnce() {
             await enforcePppoe(tenantId, c);
             totalPppoe += 1;
           } else if (c.connectionType === 'static') {
-            await enforceStatic(tenantId, c);
-            totalStatic += 1;
+            // Static lifecycle uses exact reviewed reconciliation, never name-based queue changes.
           } else {
             // unknown types are skipped
           }

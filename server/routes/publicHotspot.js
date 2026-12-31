@@ -4,6 +4,8 @@ const express = require('express');
 const router = express.Router();
 const HotspotPlan = require('../models/HotspotPlan');
 const HotspotAccess = require('../models/HotspotAccess');
+const Router=require('../models/MikrotikConnection');
+const mongoose=require('mongoose');
 const { paymentInitiationLimiter } = require('../middleware/riskRateLimits');
 const {
   resolvePublicTenant,
@@ -43,17 +45,21 @@ function sendErr(res, err, fallback = 'Request failed') {
 router.get('/:tenantSlug/portal', async (req, res) => {
   try {
     const tenant = await resolvePublicTenant(req.params.tenantSlug);
-    const plans = await HotspotPlan.find({
-      tenantId: tenant._id,
+    const routerId=typeof req.query.routerId==='string'?req.query.routerId:'';
+    const hotspotServer=typeof req.query.hotspotServer==='string'?req.query.hotspotServer:'';
+    const intendedSite=mongoose.isObjectIdOrHexString(routerId)&&!!hotspotServer&&hotspotServer.length<=128&&
+      await Router.exists({_id:routerId,tenant:tenant._id});
+    const plans = intendedSite?await HotspotPlan.find({
+      tenantId: tenant._id, routerId, mikrotikServer:hotspotServer,
       isActive: { $ne: false },
     })
       .sort({ planPrice: 1, createdAt: -1 })
-      .lean();
+      .lean():[];
 
     return res.json({
       tenant: publicBranding(tenant),
       checkoutEnabled: false,
-      voucherEnabled:require('../services/hotspotVoucherService').voucherProvisioningEnabled(),
+      voucherEnabled:Boolean(intendedSite&&plans.length&&require('../services/hotspotVoucherService').voucherActivationEnabled()),
       plans: plans.map((p) => ({
         _id: p._id,
         name: p.planName,
@@ -104,11 +110,12 @@ router.post('/:tenantSlug/promo/validate', paymentInitiationLimiter, async (req,
 router.post('/:tenantSlug/redeem', paymentInitiationLimiter, async (req, res) => {
   try {
     const tenant = await resolvePublicTenant(req.params.tenantSlug);
-    const { code, mac, phone } = req.body || {};
+    res.setHeader('Cache-Control','no-store');
+    const { code, mac, phone, routerId, hotspotServer } = req.body || {};
     const result = await redeemVoucher({
       tenantId: tenant._id,
       code,
-      macAddress: mac,
+      macAddress: mac, routerId, hotspotServer,
       phone,
     });
     return res.json({

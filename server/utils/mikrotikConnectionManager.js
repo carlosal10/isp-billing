@@ -139,12 +139,13 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
               if (entry.retired || item.expired || Date.now() >= item.deadline) throw failure("QUEUE_TIMEOUT");
               const client = await connect(entry, item.deadline - Date.now());
               if (item.expired || Date.now() >= item.deadline) throw failure('QUEUE_TIMEOUT');
-              if (item.options.localPppCapability) {
-                const policy = require('../services/localPppControlCapability');
+              if (item.options.localPppCapability || item.options.staticControlCapability) {
+                const policy = item.options.staticControlCapability ? require('../services/staticControlCapability') : require('../services/localPppControlCapability');
+                const capability = item.options.staticControlCapability || item.options.localPppCapability;
                 // Re-read the saved connection before releasing a queued write.
                 const current = await loadConfig(entry.tenantId, { id: entry.cfg.id });
-                if (!policy.permitted(item.options.localPppCapability,current,entry.relayRoute,item.path,item.words)) throw failure('WG_RELAY_READ_ONLY');
-                await timebox(entry, () => policy.beforeSend(item.options.localPppCapability,current,entry.relayRoute,item.path,item.words,client), item.deadline - Date.now());
+                if (!policy.permitted(capability,current,entry.relayRoute,item.path,item.words)) throw failure('WG_RELAY_READ_ONLY');
+                await timebox(entry, () => policy.beforeSend(capability,current,entry.relayRoute,item.path,item.words,client), item.deadline - Date.now());
                 if (entry.retired || item.expired || Date.now() >= item.deadline) throw failure('QUEUE_TIMEOUT');
               }
               sent = true;
@@ -182,8 +183,9 @@ function createConnectionManager({ clientFactory = options => new CompatibleRout
     const selector = { id: options.serverId || options.server || options.id, name: options.serverName || options.name, host: options.host, port: options.port };
     const entry = await getEntry(tenantId, selector);
     // Staging only: do not permit mutating RouterOS commands on this transport.
+    if (options.staticControlCapability && (options.localPppCapability || options.linkedPppCapability || !require('../services/staticControlCapability').permitted(options.staticControlCapability,entry.cfg,entry.relayRoute,path,words))) throw failure('WG_RELAY_READ_ONLY');
     if (options.localPppCapability && !require('../services/localPppControlCapability').permitted(options.localPppCapability,entry.cfg,entry.relayRoute,path,words)) throw failure('WG_RELAY_READ_ONLY');
-    if (entry.relayRoute && !isRead(path) && !options.localPppCapability && !require('../services/linkedPppControlPolicy').allowsWrite(entry.relayRoute, path, words, options.linkedPppCapability)) throw failure('WG_RELAY_READ_ONLY');
+    if (entry.relayRoute && !isRead(path) && !options.localPppCapability && !options.staticControlCapability && !require('../services/linkedPppControlPolicy').allowsWrite(entry.relayRoute, path, words, options.linkedPppCapability)) throw failure('WG_RELAY_READ_ONLY');
     if (entry.queue.length >= 200) throw failure('QUEUE_FULL');
     const timeout = bounded(options.timeoutMs);
     return new Promise((resolve, reject) => {

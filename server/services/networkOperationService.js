@@ -82,7 +82,11 @@ async function processNetworkOperations({ limit = 20, now = new Date(), send = s
       };
       let observed;
       if (a.authenticationMode === 'radius') observed = await configureRadiusForAssignment(a);
-      else if (a.accessType === 'static') observed = await applyStaticAssignment(a, guardedSend);
+      else if (a.accessType === 'static') {
+        // No automatic legacy static mutation/release. Exact reviewed work is acknowledged by static reconciliation only.
+        await NetworkOperation.updateOne(claim,{$set:{status:'pending',nextAttemptAt:new Date(Date.now()+3600000),lastError:'Static assignment requires one-account reviewed reconciliation.'},$unset:{leaseUntil:1,leaseToken:1},$inc:{attempts:-1}});
+        continue;
+      }
       else if (a.accessType === 'pppoe') observed = await applyPppoeAssignment(a, guardedSend, !!linkedScope);
       else if (a.accessType === 'hotspot') observed = await applyHotspotAssignment(a, guardedSend);
       else throw new Error('Unsupported access type');

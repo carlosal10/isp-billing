@@ -66,89 +66,16 @@ describe("staticIpUtils", () => {
   });
 });
 
-describe("StaticIpSetupModal", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    apiGet.mockReset();
-    apiPost.mockReset();
-
-    apiGet.mockImplementation((url) => {
-      if (url === "/static/detect") {
-        return Promise.resolve({
-          data: {
-            ok: true,
-            snapshot: {
-              segments: [{ name: "bridge-lan", lanCidr: "10.10.0.0/24" }],
-              lists: { STATIC_ALLOW: [{ address: "10.10.0.5" }], STATIC_BLOCK: [] },
-              arpBindings: [{ address: "10.10.0.5", interface: "bridge-lan" }],
-              simpleQueues: [{ target: "10.10.0.5/32" }],
-            },
-          },
-        });
-      }
-      if (url === "/static/unknown-sources") {
-        return Promise.resolve({
-          data: {
-            items: [{ address: "10.10.0.88", segment: "bridge-lan", hasQueue: false, inArpPermanent: true, hasDhcpLease: false }],
-          },
-        });
-      }
-      if (url === "/customers") {
-        return Promise.resolve({
-          data: [
-            { _id: "c1", name: "Alice Static", accountNumber: "ACC-100", connectionType: "static", staticConfig: { ip: "10.10.0.5" } },
-            { _id: "c2", name: "Bob PPPoE", accountNumber: "ACC-101", connectionType: "pppoe" },
-          ],
-        });
-      }
-      return Promise.resolve({ data: {} });
-    });
-
-    apiPost.mockImplementation((url) => {
-      if (url === "/static/bootstrap") {
-        return Promise.resolve({
-          data: { ok: true, toCreate: { lists: ["STATIC_ALLOW"], rules: ["drop-unlisted"] } },
-        });
-      }
-      if (url === "/static/adopt") {
-        return Promise.resolve({ data: { ok: true } });
-      }
-      if (url === "/static/clean-lists") {
-        return Promise.resolve({ data: { ok: true, removeAllow: 2, removeBlock: 1, removed: 3 } });
-      }
-      return Promise.resolve({ data: { ok: true } });
-    });
-  });
-
-  it("renders detected static clients, unknown sources, and runs preview/adopt/clean flows", async () => {
-    render(<StaticIpSetupModal standalone />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Alice Static")).toBeInTheDocument();
-    });
-    expect(screen.queryByText("Bob PPPoE")).not.toBeInTheDocument();
-    expect(screen.getByText("10.10.0.88")).toBeInTheDocument();
-    expect(screen.getByText("allow-list")).toBeInTheDocument();
-    expect(screen.getByText("1 unknown sources observed")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Preview Bootstrap/i }));
-    await waitFor(() => {
-      expect(screen.getByText("Bootstrap Preview")).toBeInTheDocument();
-      expect(screen.getByText("drop-unlisted")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Adopt/i }));
-    await waitFor(() => {
-      expect(apiPost).toHaveBeenCalledWith("/static/adopt", {
-        ip: "10.10.0.88",
-        comment: "adopted-via-ui",
-        createQueue: false,
-      });
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Preview Clean/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/removeAllow 2, removeBlock 1/i)).toBeInTheDocument();
-    });
-  });
+describe("Static IP inspection", () => {
+ beforeEach(()=>{apiGet.mockReset();apiPost.mockReset();});
+ it("requires exact selected router and shows read-only inventory, no broad actions",async()=>{
+   const routerId='a'.repeat(24);
+   apiGet.mockImplementation(url=>Promise.resolve(url==='/mikrotik/servers'?{data:{servers:[{_id:routerId,name:'Lab router'}]}}:{data:{snapshot:{routerId,segments:[{name:'bridge-lab',lanCidr:'10.0.0.1/24'}],lists:{STATIC_ALLOW:[],STATIC_BLOCK:[],UNKNOWN_SOURCES:[]},arpBindings:[{address:'10.0.0.2',mac:'AA:BB:CC:DD:EE:02',interface:'bridge-lab',permanent:true}],simpleQueues:[{name:'EXISTING',target:'10.0.0.2/32',maxLimit:'7M/7M'}]}}}));
+   render(<StaticIpSetupModal standalone/>);
+   const inspect=screen.getByRole('button',{name:'Inspect selected router'});expect(inspect).toBeDisabled();
+   await screen.findByRole('option',{name:'Lab router'});fireEvent.change(screen.getByLabelText('Router'),{target:{value:routerId}});
+   fireEvent.click(inspect);expect(await screen.findByText(/EXISTING · 10.0.0.2\/32/)).toBeVisible();
+   expect(apiGet).toHaveBeenCalledWith('/static/detect',{params:{routerId},timeout:90000});
+   expect(screen.queryByRole('button',{name:/Bootstrap|Adopt|Clean|Enforce/i})).not.toBeInTheDocument();expect(apiPost).not.toHaveBeenCalled();
+ });
 });

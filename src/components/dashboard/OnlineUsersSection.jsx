@@ -132,26 +132,7 @@ export function OnlineUsersSection({
                 <RecordedUsageCell usage={u.rollingUsage} applicable={u.source === "PPPoE"}/>
                 <td>{u.planName}</td>
                 <td>
-                  {u.source === "Static" && actionAccount && (
-                    <div className="static-actions" style={{ display: "flex", gap: 6, marginBottom: 6 }}>
-                      <button
-                        className="btn"
-                        style={{ display: u.isDisabled ? "none" : undefined }}
-                        onClick={() => onDisableStaticQueue(actionAccount)}
-                        disabled={!!acting[actionAccount]}
-                      >
-                        {acting[actionAccount] ? "Working…" : "Disable Queue"}
-                      </button>
-                      <button
-                        className="btn"
-                        style={{ display: u.isDisabled ? undefined : "none" }}
-                        onClick={() => onEnableStaticQueue(actionAccount)}
-                        disabled={!!acting[actionAccount]}
-                      >
-                        {acting[actionAccount] ? "…" : "Enable Queue"}
-                      </button>
-                    </div>
-                  )}
+                  {u.source === "Static" && <small>Review access in Subscriber connectivity</small>}
                   {u.source === "PPPoE" && actionAccount ? (
                     <div
                       className="ppp-actions"

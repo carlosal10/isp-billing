@@ -9,6 +9,8 @@ const HotspotVoucherBatch = require('../models/HotspotVoucherBatch');
 const PromoCode = require('../models/PromoCode');
 const Tenant = require('../models/Tenant');
 const { ensureHotspotUser } = require('../utils/mikrotik');
+const Reseller=require('../models/Reseller');
+const {requestIdentity,checkReplay}=require('./hotspotRequestIdentity');
 const Router=require('../models/MikrotikConnection');
 const {financialTransaction}=require('./financialTransaction');
 
@@ -75,7 +77,8 @@ function generateVoucherCode(prefix = 'SB', length = 8) {
 function normalizeMac(mac) {
   if (!mac) return '';
   const cleaned = String(mac).trim().toUpperCase().replace(/-/g, ':');
-  return /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(cleaned) ? cleaned : '';
+  return /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(cleaned) &&
+    cleaned !== '00:00:00:00:00:00' && !(parseInt(cleaned.slice(0,2),16)&1) ? cleaned : '';
 }
 
 function escapeHtml(value) {
@@ -121,8 +124,8 @@ async function resolvePublicTenant(tenantSlug) {
   if (bySubdomain) return bySubdomain;
 
   const tenants = await Tenant.find({}).lean();
-  const byNormalizedName = tenants.find((t) => normalizeTenantSlug(t) === lower);
-  if (byNormalizedName) return byNormalizedName;
+  const matches = tenants.filter((t) => normalizeTenantSlug(t) === lower);
+  if (matches.length === 1) return matches[0];
 
   throw httpError(404, 'Hotspot portal not found.');
 }
@@ -137,6 +140,7 @@ async function createVoucherBatch({
   expiresAt = null,
   resellerId = null,
   createdBy = null,
+  requestId,
 }) {
   const qty = Number(quantity);
   if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
@@ -146,12 +150,22 @@ async function createVoucherBatch({
   if (!batchName) {
     throw httpError(400, 'Batch name is required.');
   }
+  const identity=requestIdentity(tenantId,'voucher-batch',requestId,[String(planId),batchName,qty,sanitizePrefix(prefix),Number(codeLength)||8,expiresAt||null,String(resellerId||'')]);
+  return financialTransaction(async()=>{
+  const prior=await HotspotVoucherBatch.findOne({_id:identity.id,tenantId}).lean();
+  if(prior){
+    checkReplay(prior,identity);
+    const vouchers=await HotspotVoucher.find({tenantId,batchId:prior._id}).sort({_id:1}).lean();
+    if(vouchers.length!==prior.quantity)throw httpError(409,'Voucher batch requires reconciliation.');
+    return {batch:prior,vouchers,plan:{_id:prior.planId,price:prior.unitPrice,deviceLimit:prior.deviceLimit},replayed:true};
+  }
+  if(resellerId&&!await Reseller.exists({_id:resellerId,tenantId,status:'active'}))throw httpError(404,'Reseller not found or inactive.');
   const plan = await HotspotPlan.findOne({ _id: planId, tenantId }).lean();
   if (!plan||plan.isActive===false) {
     throw httpError(404, 'Hotspot plan not found or inactive.');
   }
 
-  if(!plan.routerId||!await Router.exists({_id:plan.routerId,tenant:tenantId}))throw httpError(409,'Choose a valid router before issuing vouchers.');
+  if(!plan.routerId||!plan.mikrotikServer||!plan.mikrotikProfile||!await Router.exists({_id:plan.routerId,tenant:tenantId}))throw httpError(409,'Choose a valid router before issuing vouchers.');
   const parsedExpiry = expiresAt ? new Date(expiresAt) : null;
   if (parsedExpiry && Number.isNaN(parsedExpiry.getTime())) {
     throw httpError(400, 'Invalid batch expiry date.');
@@ -161,6 +175,7 @@ async function createVoucherBatch({
   const length = Math.min(12, Math.max(6, Number(codeLength) || 8));
 
   const batch = await HotspotVoucherBatch.create({
+    _id:identity.id,requestFingerprint:identity.fingerprint,
     tenantId,
     name: batchName,
     planId: plan._id,
@@ -182,7 +197,7 @@ async function createVoucherBatch({
     tenantId,
     batchId: batch._id,
     planId: plan._id,
-    planSnapshot:{planName:plan.planName,planDuration:plan.planDuration,planSpeed:plan.planSpeed,routerId:plan.routerId,mikrotikServer:plan.mikrotikServer,mikrotikProfile:plan.mikrotikProfile,macBinding:plan.macBinding,deviceLimit:plan.deviceLimit},
+    planSnapshot:{planName:plan.planName,planDuration:plan.planDuration,planSpeed:plan.planSpeed,routerId:plan.routerId,mikrotikServer:plan.mikrotikServer,mikrotikProfile:plan.mikrotikProfile,macBinding:plan.macBinding,deviceLimit:plan.deviceLimit,dataCapMb:plan.dataCapMb},
     resellerId: resellerId || null,
     code,
     status: 'unused',
@@ -205,6 +220,7 @@ async function createVoucherBatch({
     },
     vouchers: vouchers.map((v) => v.toObject()),
   };
+  });
 }
 
 async function listVoucherBatches({ tenantId }) {
@@ -440,19 +456,23 @@ async function validateAndApplyPromo({ tenantId, code, planId, amount }) {
   };
 }
 
+// Preserve the old controlled batch-issuance switch. It is not a device authorization.
 function voucherProvisioningEnabled(env=process.env){return env.WG_RELAY_ENABLED!=='true'&&env.HOTSPOT_VOUCHER_PROVISIONING_ENABLED==='true';}
+// H01a has no authenticated NAS/session contract; no environment toggle may enable real activation.
+function voucherActivationEnabled(){return false;}
 
 async function redeemVoucher({
   tenantId,
   code,
   macAddress = '',
   phone = '',
+  routerId, hotspotServer,
   provisionUser = ensureHotspotUser,
 }) {
   const normalizedCode = String(code || '').trim().toUpperCase();
   if (!normalizedCode||normalizedCode.length>40) throw httpError(400, 'Voucher code is required.');
   // Production device writes require separate acceptance and an explicit router.
-  if(process.env.WG_RELAY_ENABLED==='true'||(provisionUser===ensureHotspotUser&&!voucherProvisioningEnabled()))throw httpError(503,'Hotspot voucher provisioning is unavailable. Your voucher has not been used.');
+  if(process.env.WG_RELAY_ENABLED==='true'||(provisionUser===ensureHotspotUser&&!voucherActivationEnabled()))throw httpError(503,'Hotspot voucher provisioning is unavailable. Your voucher has not been used.');
   const now=new Date(),cleanMac=normalizeMac(macAddress),cleanPhone=String(phone||'').trim();
   const reserved=await financialTransaction(async()=>{
     const voucher=await HotspotVoucher.findOne({tenantId,code:normalizedCode});
@@ -461,7 +481,9 @@ async function redeemVoucher({
     if(voucher.status!=='unused'||(voucher.expiresAt&&voucher.expiresAt<=now))throw httpError(410,'Voucher is revoked or expired.');
     const saved=await HotspotPlan.findOne({_id:voucher.planId,tenantId}).lean();
     const plan=voucher.planSnapshot?{...voucher.planSnapshot.toObject(),_id:voucher.planId}:saved;
-    if(!plan||!plan.routerId)throw httpError(409,'Voucher plan is missing an approved router. Your voucher has not been used.');
+    if(!plan||!plan.routerId||!plan.mikrotikServer||!plan.mikrotikProfile)throw httpError(409,'Voucher plan is missing an approved router. Your voucher has not been used.');
+    if(String(routerId||'')!==String(plan.routerId)||hotspotServer!==plan.mikrotikServer)throw httpError(409,'Voucher is not valid at this hotspot site. Your voucher has not been used.');
+    if(plan.macBinding!==false&&!cleanMac)throw httpError(400,'A valid device MAC is required. Your voucher has not been used.');
     if(!await Router.exists({_id:plan.routerId,tenant:tenantId}))throw httpError(409,'Voucher router is unavailable. Your voucher has not been used.');
     const username='VCH'+randomAlphabetString(12),password=randomAlphabetString(8);
     const claimed=await HotspotVoucher.updateOne({_id:voucher._id,tenantId,status:'unused'},{$set:{status:'provisioning',usedByMac:cleanMac||null,usedByPhone:cleanPhone||null,hotspotUsername:username}});
@@ -473,7 +495,7 @@ async function redeemVoucher({
   const {voucher,plan,access,username,password}=reserved;
   try{
     const result=await provisionUser(String(tenantId),{serverId:String(plan.routerId),server:plan.mikrotikServer,profile:plan.mikrotikProfile,username,password,
-      macAddress:plan.macBinding&&cleanMac?cleanMac:undefined,limitUptime:formatDurationForRouterOs(plan.planDuration),comment:'SwiftBridge voucher '+String(voucher._id),requireNew:true});
+      macAddress:plan.macBinding!==false&&cleanMac?cleanMac:undefined,limitUptime:formatDurationForRouterOs(plan.planDuration),comment:'SwiftBridge voucher '+String(voucher._id),requireNew:true});
     if(result?.ok!==true)throw new Error('Provisioning not confirmed');
     const expiresAt=new Date(Date.now()+parseDurationMs(plan.planDuration));
     await financialTransaction(async()=>{
@@ -494,7 +516,13 @@ async function redeemVoucher({
 
 function generateMikrotikCaptiveBundle({ tenant, portalBaseUrl, extraWalledGardenHosts = [] }) {
   const slug = normalizeTenantSlug(tenant);
-  const cleanBase = String(portalBaseUrl || 'https://app.swiftbridge.local').replace(/\/+$/, '');
+  const input=String(portalBaseUrl||'https://app.swiftbridge.local');
+  let base;
+  try{base=new URL(input);}catch{throw httpError(400,'Invalid HTTPS portal origin.');}
+  const hostPattern=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+  if(base.protocol!=='https:'||base.username||base.password||base.port||base.pathname!=='/'||base.search||base.hash||!hostPattern.test(base.hostname))throw httpError(400,'Invalid HTTPS portal origin.');
+  if(extraWalledGardenHosts.some(host=>!hostPattern.test(host)))throw httpError(400,'Invalid exact walled-garden hostname.');
+  const cleanBase=base.origin;
   const portalUrl = `${cleanBase}/hotspot/${encodeURIComponent(slug)}`;
 
   let portalHost = 'app.swiftbridge.local';
@@ -521,15 +549,13 @@ function generateMikrotikCaptiveBundle({ tenant, portalBaseUrl, extraWalledGarde
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Redirecting to ${escapeHtml(tenant?.name || 'Wi-Fi')} Portal</title>
-  <meta http-equiv="refresh" content="0; url=${portalUrl}?mac=$(mac-esc)&amp;ip=$(ip-esc)&amp;link-login-only=$(link-login-only-esc)&amp;dst=$(link-orig-esc)&amp;error=$(error-esc)" />
+  <meta http-equiv="refresh" content="0; url=${portalUrl}?mac=$(mac-esc)&amp;ip=$(ip-esc)&amp;error=$(error-esc)" />
 </head>
 <body style="font-family:sans-serif;text-align:center;padding:40px;">
   <p>Redirecting to <strong>${escapeHtml(tenant?.name || 'Wi-Fi')}</strong> Hotspot Portal...</p>
   <form id="redirect" method="get" action="${portalUrl}">
     <input type="hidden" name="mac" value="$(mac)" />
     <input type="hidden" name="ip" value="$(ip)" />
-    <input type="hidden" name="link-login-only" value="$(link-login-only)" />
-    <input type="hidden" name="dst" value="$(link-orig)" />
     <input type="hidden" name="error" value="$(error)" />
     <button type="submit">Continue to Wi-Fi Portal</button>
   </form>
@@ -538,7 +564,7 @@ function generateMikrotikCaptiveBundle({ tenant, portalBaseUrl, extraWalledGarde
 </html>`;
 
   const walledGardenScript = [
-    `# SwiftBridge Hotspot Walled Garden for ${tenant?.name || slug}`,
+    `# SwiftBridge Hotspot Walled Garden`,
     `/ip hotspot walled-garden`,
     ...hosts.map((host) => `add dst-host="${host}" action=allow comment="swiftbridge-portal"`),
     `/ip hotspot walled-garden ip`,
@@ -572,5 +598,6 @@ module.exports = {
   validateAndApplyPromo,
   redeemVoucher,
   voucherProvisioningEnabled,
+  voucherActivationEnabled,
   generateMikrotikCaptiveBundle,
 };

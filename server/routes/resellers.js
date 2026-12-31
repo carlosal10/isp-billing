@@ -35,8 +35,8 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const reseller = await createReseller({
-      tenantId: req.tenantId,
       ...req.body,
+      tenantId: req.tenantId,
     });
     return res.status(201).json({ reseller });
   } catch (err) {
@@ -66,6 +66,7 @@ router.post('/:id/topup', async (req, res) => {
       reference: req.body?.reference,
       note: req.body?.note,
       actor: req.user?.email || req.user?.sub || null,
+      requestId: req.body?.requestId,
     });
     return res.status(201).json(result);
   } catch (err) {
@@ -84,6 +85,7 @@ router.post('/:id/vouchers/purchase', async (req, res) => {
       batchName: req.body?.batchName,
       prefix: req.body?.prefix,
       actor: req.user?.email || req.user?.sub || null,
+      requestId: req.body?.requestId,
     });
     return res.status(201).json(result);
   } catch (err) {

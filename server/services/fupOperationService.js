@@ -27,6 +27,10 @@ async function processFupOperations({ limit = 20, enforce: injected } = {}) {
         await Operation.updateOne(claim, { $set: { status: 'pending', nextAttemptAt: new Date(+now + 10000) }, $unset: { leaseUntil: 1, leaseToken: 1 }, $inc: { attempts: -1 } });
         continue;
       }
+      if(held.accessType==='static'){
+        await Operation.updateOne(claim,{$set:{status:'pending',nextAttemptAt:new Date(Date.now()+3600000),lastError:'Static FUP requires separate accounting and topology verification.'},$unset:{leaseUntil:1,leaseToken:1},$inc:{attempts:-1}});
+        continue;
+      }
       if (!Number.isInteger(generation) || generation !== held.fup?.generation || held.status === 'released' || held.desiredState === 'absent') {
         await Operation.updateOne(claim, { $set: { status: 'complete', completedAt: now, observedState: { superseded: true } }, $unset: { leaseUntil: 1, leaseToken: 1 } });
         summary.superseded++; continue;

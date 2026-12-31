@@ -44,6 +44,9 @@ const ROUTE_SECURITY_POLICIES = Object.freeze({
 });
 
 const ROUTE_MODULE_POLICIES = Object.freeze([
+  {file:'server/routes/platformStaticControl.js',requiredSnippets:['platform-admin','isSuper!==true','Cache-Control','actorId:req.user.sub'],reason:'Static router control requires explicit platform super admin approval.'},
+  {file:'server/routes/staticControl.js',requiredSnippets:["requireRole('owner','admin')",'serverId:req.query.routerId','Legacy bulk static writes are disabled'],reason:'Static inventory is read-only exact router scope; broad mutations retired.'},
+  {file:'server/routes/networkAssignments.js',requiredSnippets:["router.post('/:id/static-reconciliation/review',requireRole('owner','admin')","router.post('/:id/static-reconciliation/execute',requireRole('owner','admin')",'tenantId:req.tenantId','actorId:actor(req)'],reason:'Static exact reviewed reconciliation is tenant owner/admin only.'},
   {file:'server/routes/platformLocalPppControl.js',requiredSnippets:['platform-admin','isSuper!==true','Cache-Control','actorId:req.user.sub'],reason:'Platform super administrator must approve or revoke exact local PPPoE router control.'},
   {file:'server/routes/networkAssignments.js',requiredSnippets:["router.post('/:id/local-reconciliation/review', requireRole('owner','admin')","router.post('/:id/local-reconciliation/execute', requireRole('owner','admin')",'tenantId:req.tenantId','actorId:actor(req)'],reason:'Only current tenant owners or admins can execute exact reviewed local control.'},
   { file:'server/routes/platformManagedRadius.js', requiredSnippets:['platform-admin', 'isSuper!==true', 'MANAGED_RADIUS_SYNC_ENABLED', 'Cache-Control', 'stage({tenantId'], reason:'Only the platform super administrator can stage disabled RADIUS bindings.' },

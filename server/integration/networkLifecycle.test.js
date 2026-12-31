@@ -80,17 +80,16 @@ test('concurrent duplicate creation reserves one username and one operation', as
   assert.equal(await O.countDocuments({ assignmentId: assignment._id }), 1);
   await drain(fakeNetworkRouter({ '/ppp/profile': [{ name: 'basic' }] }).send);
 });
-test('worker defers when FUP holds assignment lease and fences changes mid-flight', async () => {
+test('legacy worker defers static even after lease expiry; no router mutation or false confirmation', async () => {
   const payload = await input('static'); const created = await request('', 'POST', payload); const id = created.body.assignment._id;
   await A.updateOne({ _id: id }, { $set: { 'fup.leaseToken': 'another-worker', 'fup.leaseUntil': new Date(Date.now() + 120000) } });
   let calls = 0;
   await drain(async () => { calls++; return []; }); assert.equal(calls, 0);
   await A.updateOne({ _id: id }, { $unset: { 'fup.leaseToken': 1, 'fup.leaseUntil': 1 } });
-  const fake = fakeNetworkRouter();
-  await processNetworkOperations({ limit: 1, now: new Date(Date.now() + 600000), send: async (...args) => { if (!calls++) await A.updateOne({ _id: id }, { $set: { desiredState: 'suspended' } }); return fake.send(...args); } });
-  assert.equal(fake.writes.length, 0);
-  assert.notEqual((await A.findById(id)).observedState, 'present');
-  await drain(fake.send); assert.equal((await A.findById(id)).observedState, 'suspended');
+  const fake = fakeNetworkRouter(); await drain(fake.send);
+  assert.equal(fake.writes.length, 0);assert.equal((await A.findById(id)).observedState,'unknown');
+  const work=await O.findOne({assignmentId:id});assert.equal(work.status,'pending');assert.equal(work.attempts,0);
+  assert.equal((await request('/'+id,'DELETE')).status,409);
 });
 test('router deletion cannot orphan a concurrently created assignment', async () => {
   const payload = await input();

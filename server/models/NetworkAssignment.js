@@ -14,6 +14,7 @@ const networkAssignmentSchema = new mongoose.Schema({
   provisioningPassword: { type: String, select: false },
   provisioningMode: { type: String, enum: ['create', 'link'], default: 'create' },
   linkedAccount: { routerId: String, originalComment: String },
+  staticIdentity: { queueId: String, queueName: String, segment: String, macAddress: String },
   manualState: { type: String, enum: ['present', 'suspended'], default: undefined },
   billingState: { type: String, enum: ['allowed', 'blocked'], default: 'allowed' },
   accessRevision: { type: Number, default: 0 },

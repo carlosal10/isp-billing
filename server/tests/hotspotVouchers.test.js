@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
 
@@ -69,7 +70,7 @@ test('duration parsing and RouterOS uptime formatting', () => {
 });
 
 test('createVoucherBatch generates unique codes, exports CSV, and renders printable cards', async () => {
-  const result = await createVoucherBatch({
+  const result = await createVoucherBatch({requestId:randomUUID(),
     tenantId: tenant._id,
     name: 'Kiosk Pack 10',
     planId: plan._id,
@@ -106,7 +107,7 @@ test('createVoucherBatch generates unique codes, exports CSV, and renders printa
 });
 
 test('redeemVoucher atomically claims a voucher once and blocks double redemption', async () => {
-  const created = await createVoucherBatch({
+  const created = await createVoucherBatch({requestId:randomUUID(),
     tenantId: tenant._id,
     name: 'Single Redeem Test',
     planId: plan._id,
@@ -121,7 +122,7 @@ test('redeemVoucher atomically claims a voucher once and blocks double redemptio
     return { ok: true };
   };
 
-  const redeemed = await redeemVoucher({
+  const redeemed = await redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,
     tenantId: tenant._id,
     code,
     macAddress: 'aa-bb-cc-dd-ee-ff',
@@ -143,7 +144,7 @@ test('redeemVoucher atomically claims a voucher once and blocks double redemptio
 
   // Second redemption must fail with 409
   await assert.rejects(
-    () => redeemVoucher({ tenantId: tenant._id, code, provisionUser: mockProvision }),
+    () => redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,macAddress:"02:11:22:33:44:55", tenantId: tenant._id, code, provisionUser: mockProvision }),
     (err) => err.statusCode === 409
   );
 
@@ -156,7 +157,7 @@ test('redeemVoucher atomically claims a voucher once and blocks double redemptio
 
   await assert.rejects(
     () =>
-      redeemVoucher({
+      redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,macAddress:"02:11:22:33:44:55",
         tenantId: tenant._id,
         code: created.vouchers[1].code,
         provisionUser: mockProvision,
@@ -217,33 +218,53 @@ test('resolvePublicTenant and generateMikrotikCaptiveBundle produce valid login.
   assert.equal(kit.tenantSlug, 'swiftfiber');
   assert.equal(kit.portalUrl, 'https://portal.swiftfiber.co.ke/hotspot/swiftfiber');
   assert.ok(kit.loginHtml.includes('$(mac-esc)'));
-  assert.ok(kit.loginHtml.includes('$(link-login-only-esc)'));
+  assert.ok(!kit.loginHtml.includes('$(link-login-only-esc)'));
   assert.ok(kit.walledGardenScript.includes('/ip hotspot walled-garden'));
   assert.ok(kit.walledGardenScript.includes('portal.swiftfiber.co.ke'));
   assert.ok(kit.walledGardenScript.includes('api.swiftfiber.co.ke'));
 });
 
 test('uncertain router provisioning does not issue credentials or mark voucher active',async()=>{
- const issued=await createVoucherBatch({tenantId:tenant._id,planId:plan._id,name:'Uncertain fixture',quantity:1,prefix:'UNC'});
+ const issued=await createVoucherBatch({requestId:randomUUID(),tenantId:tenant._id,planId:plan._id,name:'Uncertain fixture',quantity:1,prefix:'UNC'});
  const v=issued.vouchers[0];
  let called=0;
- await assert.rejects(redeemVoucher({tenantId:tenant._id,code:v.code,provisionUser:async(_t,payload)=>{called++;assert.equal(payload.serverId,String(plan.routerId));throw Error('ambiguous transport');}}),
+ await assert.rejects(redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,macAddress:"02:11:22:33:44:55",tenantId:tenant._id,code:v.code,provisionUser:async(_t,payload)=>{called++;assert.equal(payload.serverId,String(plan.routerId));throw Error('ambiguous transport');}}),
    err=>err.statusCode===503);
  assert.equal(called,1);
  assert.equal((await HotspotVoucher.findById(v._id)).status,'provisioning');
  assert.equal((await HotspotAccess.findOne({voucherId:v._id})).status,'pending');
- await assert.rejects(redeemVoucher({tenantId:tenant._id,code:v.code,provisionUser:async()=>{called++;return {ok:true};}}),err=>err.statusCode===409);
+ await assert.rejects(redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,macAddress:"02:11:22:33:44:55",tenantId:tenant._id,code:v.code,provisionUser:async()=>{called++;return {ok:true};}}),err=>err.statusCode===409);
  assert.equal(called,1);
 });
 
 test('new vouchers retain the purchased duration and exact router even if plan later changes',async()=>{
- const issued=await createVoucherBatch({tenantId:tenant._id,planId:plan._id,name:'Frozen terms fixture',quantity:1,prefix:'TERM'});
+ const issued=await createVoucherBatch({requestId:randomUUID(),tenantId:tenant._id,planId:plan._id,name:'Frozen terms fixture',quantity:1,prefix:'TERM'});
  const code=issued.vouchers[0].code;
  await HotspotPlan.updateOne({_id:plan._id},{$set:{planDuration:'1h'}});
  try{
-   const result=await redeemVoucher({tenantId:tenant._id,code,provisionUser:async(_t,payload)=>{
+   const result=await redeemVoucher({routerId:plan.routerId,hotspotServer:plan.mikrotikServer,macAddress:"02:11:22:33:44:55",tenantId:tenant._id,code,provisionUser:async(_t,payload)=>{
      assert.equal(payload.limitUptime,'02:00:00');assert.equal(payload.serverId,String(plan.routerId));return {ok:true};
    }});
    assert.equal(result.plan.duration,'2h');
  }finally{await HotspotPlan.updateOne({_id:plan._id},{$set:{planDuration:'2h'}});}
+});
+
+test('request replay and missing MAC or wrong site do not issue extra or claim voucher',async()=>{
+ const args={requestId:randomUUID(),tenantId:tenant._id,planId:plan._id,name:'Replay fixture',quantity:1};
+ const first=await createVoucherBatch(args),retry=await createVoucherBatch(args);
+ assert.equal(String(first.batch._id),String(retry.batch._id));assert.equal(first.vouchers[0].code,retry.vouchers[0].code);
+ await assert.rejects(createVoucherBatch({...args,quantity:2}),e=>e.statusCode===409);
+ const base={tenantId:tenant._id,code:first.vouchers[0].code,routerId:plan.routerId,hotspotServer:plan.mikrotikServer,provisionUser:async()=>assert.fail('must not provision')};
+ await assert.rejects(redeemVoucher(base),e=>e.statusCode===400);
+ await assert.rejects(redeemVoucher({...base,macAddress:'02:00:00:00:00:01',hotspotServer:'other'}),e=>e.statusCode===409);
+ assert.equal((await HotspotVoucher.findById(first.vouchers[0]._id)).status,'unused');
+});
+test('voucher insertion failure rolls back the entire batch',async()=>{
+ const Batch=require('../models/HotspotVoucherBatch');
+ const args={requestId:randomUUID(),tenantId:tenant._id,planId:plan._id,name:'Rollback fixture',quantity:1};
+ const original=HotspotVoucher.insertMany;
+ HotspotVoucher.insertMany=async()=>{throw new Error('fixture failure');};
+ try{await assert.rejects(createVoucherBatch(args),/fixture failure/);}finally{HotspotVoucher.insertMany=original;}
+ assert.equal(await Batch.countDocuments({tenantId:tenant._id,name:args.name}),0);
+ const result=await createVoucherBatch(args);assert.equal(result.vouchers.length,1);
 });
