@@ -103,3 +103,64 @@ it('short legacy credential stays blocked without the explicit verified CPE revi
  fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve existing legacy password/}));expect(submit).toBeEnabled();fireEvent.click(submit);
  await screen.findByText(/Single confirmed assignment added/);expect(post.mock.calls[0][1]).toMatchObject({confirmLegacyCompatibility:true,legacyReviewProof:plan.legacyReview.proof,password:'Ab123'});
 });
+
+function coordinatedFixture({expiresAt=new Date(Date.now()+600000).toISOString(),status=null}={}){
+ const bindingId='e'.repeat(24),plan={bindingId,assignmentId,username:'paid-existing',storedProfile:'Basic',profile:'Standard',routerObjectId:'*14',rateLimit:'10M/10M',validUntil:1800000000,planId:'1'.repeat(24),paidThrough:'2027-01-28T12:00:00Z',backupName:'sb-recovery-'+assignmentId,revision:7,desiredGeneration:4,accessRevision:2,credentialVersion:1,legacyReview:{callerId:'AA:BB:CC:DD:EE:FF',expiresAt,proof:'synthetic.signed'},coordinatedReview:{callerId:'AA:BB:CC:DD:EE:FF',expiresAt,proof:'synthetic.cutover'}};
+ get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/candidates')?{
+  migrationEnabled:true,extensionEnabled:true,coordinatedCutoverEnabled:true,routers:[{_id:routerId,name:'Router',host:'10.8.0.2'}],servers:[{_id:radiusServerId,name:'Private',host:'10.8.0.1'}],assignments:[{_id:assignmentId,routerId,username:plan.username,authenticationMode:'local',status:'active',...(status?{radiusCutover:{status:status.cutover.status}}:{})}]
+ }:url.endsWith('/extension-plan')?plan:url.endsWith('/cutover-status')?status:{items:[{_id:bindingId,tenantId,routerId,radiusServerId,enabled:true}]}}));
+ return {bindingId,plan};
+}
+async function selectCoordinated(){
+ open();fireEvent.change(await screen.findByLabelText('Router'),{target:{value:routerId}});
+ fireEvent.change(screen.getByLabelText('Private RADIUS server'),{target:{value:radiusServerId}});
+ fireEvent.change(screen.getByLabelText('Subscriber'),{target:{value:assignmentId}});
+}
+it('coordinated review keeps local enabled until one exact typed and checked server-side cutover',async()=>{
+ const {bindingId,plan}=coordinatedFixture();
+ post.mockResolvedValue({data:{status:'committed',authorizationConfirmed:false}});
+ await selectCoordinated();
+ fireEvent.click(screen.getByRole('button',{name:'Review paid cohort extension'}));
+ const dialog=await screen.findByRole('dialog');
+ expect(within(dialog).getByText(/Keep the local account enabled/)).toBeVisible();
+ expect(within(dialog).queryByText(/Keep this exact review open/)).not.toBeInTheDocument();
+ fireEvent.change(within(dialog).getByLabelText('Existing PPPoE password'),{target:{value:'Ab123'}});
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve existing legacy password/}));
+ const submit=within(dialog).getByRole('button',{name:'Confirm coordinated cutover'});
+ expect(submit).toBeDisabled();
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve this subscriber/}));
+ fireEvent.change(within(dialog).getByLabelText('Confirm exact username'),{target:{value:'other'}});
+ expect(submit).toBeDisabled();
+ fireEvent.change(within(dialog).getByLabelText('Confirm exact username'),{target:{value:plan.username}});
+ expect(submit).toBeEnabled();fireEvent.click(submit);
+ expect(await screen.findByText(/Single assignment committed to RADIUS/)).toBeVisible();
+ expect(post).toHaveBeenCalledTimes(1);
+ expect(post).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/extend',expect.objectContaining({confirmCutover:true,confirmCutoverUsername:plan.username,password:'Ab123',legacyReviewProof:plan.legacyReview.proof}),{timeout:260000});
+});
+it('expiring legacy review refuses coordinated cutover while original remains local',async()=>{
+ coordinatedFixture({expiresAt:new Date(Date.now()+60000).toISOString()});await selectCoordinated();
+ fireEvent.click(screen.getByRole('button',{name:'Review paid cohort extension'}));const dialog=await screen.findByRole('dialog');
+ fireEvent.change(within(dialog).getByLabelText('Existing PPPoE password'),{target:{value:'Ab123'}});
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve existing legacy password/}));
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:/Approve this subscriber/}));
+ fireEvent.change(within(dialog).getByLabelText('Confirm exact username'),{target:{value:'paid-existing'}});
+ expect(within(dialog).getByRole('alert')).toHaveTextContent('too little time');
+ expect(within(dialog).getByRole('button',{name:'Confirm coordinated cutover'})).toBeDisabled();
+ expect(post).not.toHaveBeenCalled();
+});
+it('unresolved cutover blocks another review and requires exact explicit recovery approval',async()=>{
+ const status={assignmentId,username:'paid-existing',authenticationMode:'local',approved:false,cutover:{status:'uncertain',recoveryReviewAvailable:true}};
+ const {bindingId}=coordinatedFixture({status});
+ post.mockResolvedValue({data:{status:'restored',localRecoveryConfirmed:true}});
+ await selectCoordinated();
+ expect(screen.getByRole('button',{name:'Review paid cohort extension'})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Check exact cutover status'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Review exact local recovery'}));
+ const dialog=await screen.findByRole('dialog'),submit=within(dialog).getByRole('button',{name:'Confirm exact local recovery'});
+ expect(submit).toBeDisabled();
+ fireEvent.click(within(dialog).getByRole('checkbox',{name:'Approve exact local recovery'}));
+ fireEvent.change(within(dialog).getByLabelText('Confirm exact username'),{target:{value:'paid-existing'}});
+ fireEvent.click(submit);
+ expect(await screen.findByText(/Exact local recovery configuration confirmed/)).toBeVisible();
+ expect(post).toHaveBeenCalledWith('/managed-radius/'+bindingId+'/cutover-recover',{tenantId,assignmentId,confirmUsername:'paid-existing',confirmRecovery:true},{timeout:140000});
+});

@@ -44,6 +44,32 @@ const networkAssignmentSchema = new mongoose.Schema({
     leaseToken: String,
     leaseUntil: Date,
   },
+  // Durable one-subscriber cutover journal. No password, API credential or proof.
+  radiusCutover: {
+    status: {type:String,enum:['running','committed','restored','refused','uncertain']},
+    token: {type:String,select:false},
+    proofDigest: {type:String,select:false},
+    bindingId: mongoose.Schema.Types.ObjectId,
+    routerObjectId: String,
+    username: String,
+    profile: String,
+    rateLimit: String,
+    callerId: String,
+    originalCallerId: String,
+    remoteAddress: String,
+    localAddress: String,
+    storedProfile: String,
+    planId: mongoose.Schema.Types.ObjectId,
+    accessRevision: Number,
+    credentialVersion: Number,
+    sessionObjectId: String,
+    grantGeneration: String,
+    startedAt: Date,
+    completedAt: Date,
+    approvedBy: mongoose.Schema.Types.ObjectId,
+    recoveryApprovedBy: mongoose.Schema.Types.ObjectId,
+    recoveryStartedAt: Date,
+  },
   radiusMigration: {
     backupName: String,
     originalRouterObjectId: String,
@@ -67,7 +93,7 @@ const networkAssignmentSchema = new mongoose.Schema({
 }, { timestamps: true, versionKey: false });
 
 const activeStatuses = ['draft', 'provisioning', 'active', 'suspended', 'error'];
-networkAssignmentSchema.set('toJSON', { transform(_doc, ret) { delete ret.provisioningPassword; return ret; } });
+networkAssignmentSchema.set('toJSON', { transform(_doc, ret) { delete ret.provisioningPassword; delete ret.radiusCutover; return ret; } });
 networkAssignmentSchema.index({ tenantId: 1, customerId: 1, accessType: 1 }, { unique: true, partialFilterExpression: { status: { $in: activeStatuses } } });
 networkAssignmentSchema.index({ tenantId: 1, routerId: 1, ipAddress: 1 }, { unique: true, partialFilterExpression: { ipAddress: { $type: 'string' }, status: { $in: activeStatuses } } });
 networkAssignmentSchema.index({ tenantId: 1, desiredState: 1, status: 1 });

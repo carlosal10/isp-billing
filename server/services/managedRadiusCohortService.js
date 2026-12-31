@@ -21,7 +21,7 @@ function context(deps){
  const env=deps.env||process.env;
  if(env.MANAGED_RADIUS_SYNC_ENABLED!=='true'||env.MANAGED_RADIUS_MIGRATION_ENABLED!=='true'||env.MANAGED_RADIUS_COHORT_EXTENSION_ENABLED!=='true')throw fail(404,'Controlled cohort extension disabled');
  return {env,A:deps.Assignment||require('../models/NetworkAssignment'),B:deps.Binding||require('../models/ManagedRadiusBinding'),C:deps.Customer||require('../models/customers'),P:deps.Plan||require('../models/plan'),S:deps.RadiusServer||require('../models/RadiusServer'),R:deps.Router||require('../models/MikrotikConnection'),O:deps.Operation||require('../models/NetworkOperation'),
-  paid:deps.entitlements||require('./settledInvoiceEntitlementService').settledInvoiceEntitlements,sourceCheck:deps.sourceCheck||require('./managedRadiusSnapshotService').approvedSource,now:deps.now||Date.now};
+  cutoverToken:deps.cutoverToken,paid:deps.entitlements||require('./settledInvoiceEntitlementService').settledInvoiceEntitlements,sourceCheck:deps.sourceCheck||require('./managedRadiusSnapshotService').approvedSource,now:deps.now||Date.now};
 }
 function validate({tenantId,bindingId,assignmentId,radiusServerId}){
  if(![tenantId,bindingId,assignmentId,radiusServerId].every(valid))throw fail(400,'Select the exact tenant, binding, server and single assignment');
@@ -37,8 +37,11 @@ async function loadScope({tenantId,bindingId,assignmentId,radiusServerId},c,{cre
  const b=await c.B.findOne({_id:bindingId,tenantId,radiusServerId,enabled:true,revokedAt:null,retiring:false}).lean();
  if(!healthy(b,c.now())||b.approvedAssignmentIds.some(v=>same(v,assignmentId)))throw fail(409,'Fresh synchronized active binding with capacity and a new assignment required');
  const query=c.A.findOne({_id:assignmentId,tenantId,routerId:b.routerId,accessType:'pppoe',authenticationMode:'local',status:'active',manualState:'present',desiredState:'present',billingState:'allowed'});
- const a=await (credential?query.select('+provisioningPassword'):query).lean();
+ const a=await (credential?query.select('+provisioningPassword'+(c.cutoverToken?' +radiusCutover.token':'')):c.cutoverToken?query.select('+radiusCutover.token'):query).lean();
  if(!a||!normal(a)||!counter(a.accessRevision)||!counter(a.credentialVersion)||a.radiusServerId||a.radiusMigration?.backupName)throw fail(409,'Only an existing paid active local account without FUP or previous migration is supported');
+ const work=a.radiusCutover;
+ if(c.cutoverToken){if(work?.status!=='running'||work.token!==c.cutoverToken||a.fup?.leaseToken!==c.cutoverToken||+new Date(a.fup.leaseUntil)<=c.now())throw fail(409,'Coordinated cutover lease changed');}
+ else if(['running','uncertain'].includes(work?.status))throw fail(409,'Coordinated cutover outcome must be resolved before another review');
  if(await c.A.exists({tenantId,routerId:b.routerId,username:a.username,accessType:'pppoe',_id:{$ne:assignmentId},status:{$ne:'released'}}))throw fail(409,'Ambiguous subscriber identity on router');
  if(await c.O.exists({tenantId,assignmentId,status:{$in:['pending','processing']}}))throw fail(409,'Existing local network operation must be resolved before migration');
  const r=await c.R.findOne({_id:b.routerId,tenant:tenantId,connectionMode:'wireguard'}).select('host').lean();
@@ -78,6 +81,12 @@ async function extensionPlan(input,deps={}){
  if(!terms)throw fail(409,'Current verified full-payment entitlement and compatible subscriber profile required');
  await verifyProfile({...a,pppProfile:row.profile},terms.rateLimit,command);
  const review={bindingId:input.bindingId,assignmentId:input.assignmentId,username:a.username,storedProfile:a.pppProfile,profile:row.profile,routerObjectId:row['.id'],rateLimit:terms.rateLimit,validUntil:terms.validUntil,planId:String(fixture.plan._id),backupName:backupName(input.assignmentId),paidThrough:new Date(terms.validUntil*1000),revision:b.revision,desiredGeneration:b.desiredGeneration,accessRevision:a.accessRevision,credentialVersion:a.credentialVersion};
+ if(c.env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED==='true'){
+  const active=await read('the exact active local PPPoE session','/ppp/active/print',['=.proplist=.id,name,service,caller-id','?name='+a.username]);
+  const session=Array.isArray(active)&&active.length===1?active[0]:null;
+  if(!session||row.comment!==marker)throw fail(409,'Exact owned active local account required for coordinated review');
+  review.coordinatedReview=require('./managedRadiusCutoverReview').issue({...review,tenantId:input.tenantId,routerId:String(a.routerId),radiusServerId:input.radiusServerId,adminId:input.adminId},session,c.env,c.now());
+ }
  if(legacy.enabled(c.env)&&legacy.ready(b,c.now())&&row.comment===marker){
   // Only the live active local session can supply the reviewed CPE MAC. A
   // manually supplied MAC or a missing/ambiguous session cannot grant this path.
@@ -91,7 +100,7 @@ async function extensionPlan(input,deps={}){
  }
  return review;
 }
-async function extend(input,deps={}){
+async function validateConfirmation(input,deps={}){
  const c=context(deps);validate(input);
  const {tenantId,bindingId,assignmentId,radiusServerId,adminId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=input;
  const short=typeof password==='string'&&legacy.LEGACY_PASSWORD.test(password);
@@ -117,6 +126,11 @@ async function extend(input,deps={}){
   return a.provisioningPassword;
  }
  preserved(prior.a);
+ return {c,short,matches,termsMatch,prior,expectedLegacy,legacyEvidence,seal,decrypt,preserved};
+}
+async function extend(input,deps={}){
+ const {tenantId,bindingId,assignmentId,radiusServerId,adminId,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId,legacyReviewProof}=input;
+ const {c,short,matches,termsMatch,prior,expectedLegacy,legacyEvidence,decrypt,preserved}=await validateConfirmation(input,deps);
  const command=deps.send||require('../utils/mikrotikConnectionManager').sendCommand;
  await verifyProfile({...prior.a,pppProfile:confirmProfile},confirmRateLimit,command);
  const {row,caller,remote}=await verifyRecovery({a:{...prior.a,pppProfile:confirmProfile},assignmentId,tenantId,command,strict:true});
@@ -141,10 +155,10 @@ async function extend(input,deps={}){
   const migrated={backupName:row.name,originalRouterObjectId:row['.id'],originalProfile:row.profile,originalCallerId:caller,originalRemoteAddress:remote,preparedAt:new Date(approvedAt),preparedBy:adminId,...(legacyEvidence?{legacyCredential:{bindingId,approvedBy:adminId,approvedAt:new Date(approvedAt),callerId:legacyEvidence.callerId,reviewDueAt:new Date(approvedAt+30*86400000)}}:{})};
   Object.assign(fixture.assignment,{provisioningPassword:encrypted,macAddress:legacyEvidence?legacyEvidence.callerId:caller?caller.toUpperCase():null,ipAddress:remote||null,radiusMigration:migrated});
   if(!eligibility({...fixture,binding:{...b,approvedAssignmentIds:[...b.approvedAssignmentIds,assignmentId]},decrypt}))throw fail(409,'Paid authorization or compatible recovery addressing could not be verified');
-  const changed=await c.A.findOneAndUpdate({_id:assignmentId,tenantId,routerId:b.routerId,authenticationMode:'local',accessRevision,credentialVersion,username:a.username,pppProfile:a.pppProfile,status:'active',manualState:'present',desiredState:'present',billingState:'allowed'},{$set:{
+  const changed=await c.A.findOneAndUpdate({_id:assignmentId,tenantId,routerId:b.routerId,authenticationMode:'local',accessRevision,credentialVersion,username:a.username,pppProfile:a.pppProfile,status:'active',manualState:'present',desiredState:'present',billingState:'allowed',...(c.cutoverToken?{'radiusCutover.token':c.cutoverToken,'radiusCutover.status':'running','fup.leaseToken':c.cutoverToken,'fup.leaseUntil':{$gt:new Date(approvedAt)}}:{})},{$set:{
    authenticationMode:'radius',radiusServerId,pppProfile:confirmProfile,provisioningPassword:encrypted,macAddress:fixture.assignment.macAddress,ipAddress:fixture.assignment.ipAddress,observedState:'unknown',status:'provisioning',lastSynchronizedAt:null,
-   radiusMigration:migrated,
-  },$inc:{accessRevision:1,credentialVersion:1}},{new:true});
+   radiusMigration:migrated,...(c.cutoverToken?{'radiusCutover.status':'committed','radiusCutover.completedAt':new Date(approvedAt)}:{}),
+  },...(c.cutoverToken?{$unset:{'fup.leaseToken':1,'fup.leaseUntil':1}}:{}),$inc:{accessRevision:1,credentialVersion:1}},{new:true});
   if(!changed)throw fail(409,'Assignment changed; no conversion committed');
   const updated=await c.B.findOneAndUpdate({_id:bindingId,tenantId,routerId:b.routerId,radiusServerId,enabled:true,revokedAt:null,retiring:false,revision,desiredGeneration,approvedAssignmentIds:{$eq:b.approvedAssignmentIds}},{$addToSet:{approvedAssignmentIds:assignmentId},$inc:{desiredGeneration:1}},{new:true}).lean();
   if(!updated)throw fail(409,'Binding changed; no conversion committed');
@@ -155,4 +169,13 @@ async function extend(input,deps={}){
  try{await (deps.notify||require('./managedRadiusWake').notify)(bindingId,{env:c.env});}catch{}
  return result;
 }
-module.exports={extensionPlan,extend};
+async function recoveryScope(input,deps={}){
+ const c=context(deps);validate(input);
+ const {a,b}=await loadScope(input,c);
+ const fixture=await paidFixture(a,b,c);
+ fixture.assignment.pppProfile=input.confirmProfile;
+ const terms=eligibleTerms(fixture);
+ if(!terms||terms.username!==input.confirmUsername||terms.rateLimit!==input.confirmRateLimit||!same(fixture.plan._id,input.confirmPlanId)||a.accessRevision!==input.accessRevision||a.credentialVersion!==input.credentialVersion||a.pppProfile!==input.confirmStoredProfile||a.provisioningMode!=='link'||a.linkedAccount?.routerId!==input.confirmRouterObjectId)throw fail(409,'Exact current paid local recovery eligibility required');
+ return {a,b};
+}
+module.exports={extensionPlan,extend,validateConfirmation,recoveryScope};

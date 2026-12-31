@@ -23,10 +23,20 @@ function issue({cfg,route,guard,path,words,verifyRouter},env=process.env){
   capabilities.set(token,{fingerprint:fingerprint(cfg,route,env),guard,path,words:[...words],verifyRouter});
   return token;
 }
+function issueCutover({cfg,route,guard,path,words,verifyRouter,assignmentId,username,backupName},env=process.env){
+  if(env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED!=='true'||!/^([a-f0-9]{24})$/.test(assignmentId)||backupName!=='sb-recovery-'+assignmentId||!(/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/).test(username)||route?.managed)throw Error('Coordinated local cutover not enabled');
+  const token=issue({cfg,route,guard,path,words,verifyRouter},env);
+  Object.assign(capabilities.get(token),{cutover:{username,backupName}});
+  return token;
+}
 function permitted(token,cfg,route,path,words,env=process.env){
   const c=capabilities.get(token);
   if(!c || !transportAllowed(route,env) || c.fingerprint!==fingerprint(cfg,route,env) || c.path!==path ||
      JSON.stringify(c.words)!==JSON.stringify(words) || !/^=\.id=\*[0-9a-f]+$/i.test(words[0]||'')) return false;
+  if(c.cutover){
+    if(env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED!=='true'||route.managed)return false;
+    return path==='/ppp/active/remove'?words.length===1:path==='/ppp/secret/set'&&words.length===3&&((words[1]==='=name='+c.cutover.backupName&&words[2]==='=disabled=yes')||(words[1]==='=name='+c.cutover.username&&words[2]==='=disabled=no'));
+  }
   return path==='/ppp/active/remove' ? words.length===1 :
     path==='/ppp/secret/set' && words.length===2 && (/^=disabled=(yes|no)$/.test(words[1]) || /^=comment=billing-assignment:[a-f0-9]{24}$/i.test(words[1]));
 }
@@ -38,4 +48,4 @@ async function beforeSend(token,cfg,route,path,words,client,env=process.env) {
   await c.verifyRouter(client);
   await c.guard(); // payment, lease, identity and revocation rechecked AFTER router read
 }
-module.exports={enabled,fingerprint,transportAllowed,issue,permitted,beforeSend};
+module.exports={enabled,fingerprint,transportAllowed,issue,issueCutover,permitted,beforeSend};

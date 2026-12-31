@@ -14,6 +14,7 @@ const { parseAssignment } = require('../services/networkAssignmentInput');
 const { effectiveState, isBillable } = require('../services/subscriberAccessService');
 const validId = v => typeof v === 'string' && /^[a-f0-9]{24}$/i.test(v);
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
+const cutoverPending=a=>['running','uncertain'].includes(a?.radiusCutover?.status);
 const actor = req => validId(req.user?.sub) ? req.user.sub : null;
 function pageLimit(value, fallback = 100) {
   const n = value === undefined ? fallback : Number(value);
@@ -35,7 +36,7 @@ router.get('/', requireRole('any'), async (req, res) => {
   for (const key of ['customerId', 'routerId', 'after']) if (req.query[key] && !validId(req.query[key])) throw fail(400, 'Invalid ' + key);
   for (const key of ['customerId', 'routerId', 'accessType', 'status']) if (req.query[key]) filter[key] = req.query[key];
   if (req.query.after) filter._id = { $lt: req.query.after };
-  const items = await A.find(filter).select('-fup.leaseToken').sort({ _id: -1 }).limit(limit + 1).lean();
+  const items = await A.find(filter).select('-fup.leaseToken -radiusCutover').sort({ _id: -1 }).limit(limit + 1).lean();
   const more = items.length > limit; if (more) items.pop();
   res.json({ ok: true, items, nextCursor: more ? String(items.at(-1)._id) : null, localReconciliationEnabled: require('../services/localPppControlCapability').enabled(), staticReconciliationEnabled: require('../services/staticControlCapability').enabled() });
 });
@@ -69,6 +70,7 @@ router.patch('/:id', requireRole('owner', 'admin'), async (req, res) => {
     await policyExists(req, body.fupPolicyId);
     const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!a) throw fail(404, 'Assignment not found');
+    if(cutoverPending(a))throw fail(409,'Resolve the coordinated RADIUS cutover before changing this assignment');
     if (a.status === 'released' || a.desiredState === 'absent') throw fail(409, 'Released or releasing assignments cannot be changed');
     const radius=a.authenticationMode==='radius';
     const radiusIntent=require('../services/managedRadiusPaymentIntent');
@@ -164,6 +166,7 @@ router.post('/:id/password', requireRole('owner', 'admin'), async (req, res) => 
   await transaction(async () => {
     const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId, accessType: 'pppoe', status: { $ne: 'released' }, desiredState: { $ne: 'absent' } });
     if (!a) throw fail(404, 'Editable PPPoE service not found');
+    if(cutoverPending(a))throw fail(409,'Resolve the coordinated RADIUS cutover before changing this assignment');
     const radius=a.authenticationMode==='radius',radiusIntent=require('../services/managedRadiusPaymentIntent');
     if(radius&&(!await radiusIntent.findApproved(a)||!/^[A-Za-z0-9!@#%&*+=_.?~-]{8,128}$/.test(req.body.password)))throw fail(409,'Use an approved RADIUS binding and supported credential format');
     a.provisioningPassword = encryptField(req.body.password); a.credentialVersion++; a.accessRevision++; a.status = 'provisioning';
@@ -178,6 +181,7 @@ router.delete('/:id', requireRole('owner', 'admin'), async (req, res) => {
   const assignment = await transaction(async () => {
     const a = await A.findOne({ _id: req.params.id, tenantId: req.tenantId });
     if (!a) throw fail(404, 'Assignment not found');
+    if(cutoverPending(a))throw fail(409,'Resolve the coordinated RADIUS cutover before changing this assignment');
     const radius=a.authenticationMode==='radius',radiusIntent=require('../services/managedRadiusPaymentIntent');
     if(radius&&!await radiusIntent.findApproved(a))throw fail(409,'RADIUS release requires an approved authorization adapter');
     if (a.status === 'released' || a.desiredState === 'absent') return a;

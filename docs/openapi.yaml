@@ -1632,11 +1632,52 @@ paths:
                 confirmRateLimit: { type: string }
                 confirmValidUntil: { type: integer }
                 confirmPlanId: { type: string }
+                confirmCutover: { type: boolean, enum: [true], description: Explicit approval for coordinated server-side cutover when independently enabled }
+                confirmCutoverUsername: { type: string, description: Exact reviewed username }
+                cutoverReviewProof: { type: string, writeOnly: true, maxLength: 4096, description: Signed exact currently active local session review required for coordinated mode }
       responses:
         '200': { description: Scope and generation committed; authorization not yet confirmed }
         '403': { description: Platform super administrator required }
         '404': { description: Cohort extension disabled }
         '409': { description: Exact review, recovery or current entitlement no longer valid }
+  /platform-api/managed-radius/{id}/cutover-status:
+    get:
+      summary: Read the exact assignment and binding's durable coordinated cutover state without credentials
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: tenantId, required: true, schema: { type: string } }
+        - { in: query, name: assignmentId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Recorded assignment mode, approved scope, journal state and recovery review cue; not live connectivity }
+        '403': { description: Platform super administrator required }
+        '404': { description: Exact binding or assignment not found }
+  /platform-api/managed-radius/{id}/cutover-recover:
+    post:
+      summary: Explicitly recover one expired unresolved paid local cutover after fencing any prior operation
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, assignmentId, confirmUsername, confirmRecovery]
+              properties:
+                tenantId: { type: string }
+                assignmentId: { type: string }
+                confirmUsername: { type: string }
+                confirmRecovery: { type: boolean, enum: [true] }
+      responses:
+        '200': { description: Exact original local configuration verified; connectivity not yet confirmed }
+        '403': { description: Platform super administrator required }
+        '404': { description: Coordinated recovery disabled }
+        '409': { description: Exact current local eligibility or lease not confirmed }
+        '503': { description: Recovery outcome unconfirmed; no blind retry }
   /platform-api/managed-radius/{id}/activate:
     post:
       summary: Explicitly activate one staged managed RADIUS binding after gateway readiness and router preflight

@@ -1,0 +1,68 @@
+'use strict';
+const {before,after,test}=require('node:test'),assert=require('node:assert/strict');
+const {configureTestEnvironment,createTestDatabase}=require('../testing/environment');
+configureTestEnvironment();
+const mongoose=require('mongoose'),{randomBytes}=require('node:crypto'),{EventEmitter,once}=require('node:events'),express=require('express');
+const A=require('../models/NetworkAssignment'),B=require('../models/ManagedRadiusBinding'),C=require('../models/customers'),Payment=require('../models/Payment'),Router=require('../models/MikrotikConnection'),Radius=require('../models/RadiusServer'),G=require('../models/LocalPppControlGrant');
+const finance=require('../services/billingFinanceService'),cohort=require('../services/managedRadiusCohortService'),coordinated=require('../services/managedRadiusCoordinatedCutover');
+const cap=require('../services/localPppControlCapability'),{tokenDigest}=require('../services/managedRadiusSnapshotService'),{loadRouterConfig}=require('../services/routerConfigurationService'),{createConnectionManager}=require('../utils/mikrotikConnectionManager'),{decryptField}=require('../security/fieldEncryption');
+let db,seed;
+before(async()=>{db=await createTestDatabase();await mongoose.connect(process.env.MONGO_URI);seed=await require('../testing/seed').seedTestData();for(const model of Object.values(mongoose.models))await model.init();},{timeout:180000});
+after(async()=>{await mongoose.disconnect();if(db)await db.stop();});
+test('real HTTP, replica-set ledger, CAS journal and private router manager preserve one exact paid cutover',async t=>{
+ const previous={...process.env};Object.assign(process.env,{MANAGED_RADIUS_SYNC_ENABLED:'true',MANAGED_RADIUS_MIGRATION_ENABLED:'true',MANAGED_RADIUS_COHORT_EXTENSION_ENABLED:'true',MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED:'true',MANAGED_RADIUS_LEGACY_PASSWORD_MIGRATION_ENABLED:'true',LOCAL_PPPOE_RECONCILIATION_ENABLED:'true',WG_RELAY_ENABLED:'true',WG_RELAY_MODE:'static',WG_MANAGED_TUNNEL_HUB_IP:'10.8.0.1',JOBS_ENABLED:'false'});
+ t.after(()=>{for(const k of Object.keys(process.env))if(!(k in previous))delete process.env[k];Object.assign(process.env,previous);});
+ const tenantId=String(seed.tenants[0]._id),plan=seed.plans[0],adminId=String(seed.users.owner._id);
+ const customer=await C.create({tenantId,plan:plan._id,name:'Synthetic coordinated customer',accountNumber:'COORDINATED',connectionType:'pppoe',networkWorkflowVersion:2});
+ const invoice=await finance.issueInvoiceForPlan({tenantId,customerId:customer._id,planId:plan._id});
+ const payment=await Payment.create({tenantId,customer:customer._id,plan:plan._id,invoice:invoice._id,accountNumber:customer.accountNumber,amount:2500,method:'manual',status:'Success',validatedAt:new Date()});
+ await finance.syncPaymentFinancials({paymentId:payment._id});
+ const router=await Router.create({tenant:tenantId,name:'Synthetic coordinated NAS',host:'10.8.0.2',port:8728,username:'fixture',password:'SyntheticRouterOnly',connectionMode:'wireguard'});
+ const routerId=String(router._id);
+ const radius=await Radius.create({tenantId,name:'Synthetic coordinated RADIUS',host:'10.8.0.1',connectionMode:'wireguard',sharedSecret:randomBytes(32).toString('hex'),managedRouterId:router._id});
+ const radiusServerId=String(radius._id),priorId=new mongoose.Types.ObjectId();
+ const a=await A.create({tenantId,customerId:customer._id,routerId,accessType:'pppoe',authenticationMode:'local',username:customer.accountNumber,pppProfile:'Basic',manualState:'present',billingState:'allowed',desiredState:'present',status:'active',provisioningMode:'link',linkedAccount:{routerId:'*14'}});
+ const assignmentId=String(a._id),mac='AA:BB:CC:DD:EE:FF',backup='sb-recovery-'+assignmentId,now=Date.now();
+ const binding=await B.create({tenantId,routerId,radiusServerId,sourceIp:router.host,approvedBy:adminId,approvedAssignmentIds:[priorId],enabled:true,revision:3,desiredGeneration:2,issuedGeneration:2,acknowledgedRevision:3,acknowledgedGeneration:2,lastCacheAckAt:new Date(now),legacyCapabilityAt:new Date(now),legacyCapabilityRevision:3,legacyCapabilityGeneration:2,issuedExpiresAt:Math.floor(now/1000)+900,gatewayTokenDigest:tokenDigest(randomBytes(32).toString('base64')),policyKey:randomBytes(32).toString('base64')});
+ const bindingId=String(binding._id),args={tenantId,bindingId,radiusServerId,assignmentId};
+ const route={tenantId,routerId,tunnelHost:router.host,relayHost:'10.42.42.42',relayPort:18728},select=async(t,c)=>t===tenantId&&c.id===routerId?route:null;
+ const cfg=await loadRouterConfig(tenantId,{id:routerId});
+ await G.create({tenantId,routerId,tunnelHost:router.host,transport:'legacy',fingerprint:cap.fingerprint(cfg,route),generation:'integration-fixture',approvedBy:adminId,approvedAt:new Date()});
+ let row={'.id':'*14',name:a.username,service:'pppoe',profile:'Basic',comment:'billing-assignment:'+assignmentId,disabled:'no'},active=[{'.id':'*88',name:a.username,service:'pppoe','caller-id':mac}];
+ const writes=[];
+ class Fake extends EventEmitter{async connect(){}async close(){}async write(path,words){
+  if(path==='/ppp/profile/print')return [{name:'Basic','rate-limit':plan.rateLimit}];
+  if(path==='/ppp/secret/print')return words.includes('?name='+row.name)?[{...row}]:[];
+  if(path==='/ppp/active/print')return active.map(x=>({...x}));
+  writes.push([path,...words]);
+  if(path==='/ppp/secret/set'){assert.equal(words[0],'=.id=*14');assert.equal(words.length,3);row.name=words[1].slice(6);row.disabled=words[2].slice(10);return [];}
+  if(path==='/ppp/active/remove'){assert.deepEqual(words,['=.id=*88']);active=[];return [];}
+  throw Error('Unexpected RouterOS operation');
+ }}
+ const manager=createConnectionManager({relaySelector:select,relayFactory:()=>({ready:Promise.resolve({host:'fixture',port:1234}),close(){}}),clientFactory:()=>new Fake()});
+ manager.setConfigLoader(loadRouterConfig);t.after(()=>manager.shutdown());
+ const deps={sourceCheck:async()=>true,selectRelay:select,send:manager.sendCommand,notify:async()=>{}};
+ const originalPlan=cohort.extensionPlan,originalExecute=coordinated.execute;
+ t.mock.method(cohort,'extensionPlan',p=>originalPlan(p,deps));
+ t.mock.method(coordinated,'execute',p=>originalExecute(p,deps));
+ const app=express();app.use(express.json(),(req,res,next)=>{req.authRealm=req.get('X-Role');req.user={isSuper:req.get('X-Role')==='platform-admin',sub:adminId};next()});
+ app.use('/platform-api/managed-radius',require('../routes/platformManagedRadius'));
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const root='http://127.0.0.1:'+server.address().port+'/platform-api/managed-radius/'+bindingId;
+ const request=(path,body,role='platform-admin')=>fetch(root+path,{method:body?'POST':'GET',headers:{'X-Role':role,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ const review=await(await request('/extension-plan?'+new URLSearchParams({tenantId,assignmentId,radiusServerId}))).json();
+ assert.equal(review.legacyReview.callerId,mac);
+ const body={...args,password:'Ab123',confirmExistingPassword:true,confirmLegacyCompatibility:true,legacyReviewProof:review.legacyReview.proof,confirmBindingId:bindingId,confirmAssignmentId:assignmentId,revision:review.revision,desiredGeneration:review.desiredGeneration,accessRevision:review.accessRevision,credentialVersion:review.credentialVersion,confirmUsername:review.username,confirmStoredProfile:review.storedProfile,confirmProfile:review.profile,confirmRouterObjectId:review.routerObjectId,confirmRateLimit:review.rateLimit,confirmValidUntil:review.validUntil,confirmPlanId:review.planId,confirmCutover:true,confirmCutoverUsername:review.username,cutoverReviewProof:review.coordinatedReview.proof};
+ assert.equal((await request('/extend',body,'tenant')).status,403);assert.equal(writes.length,0);
+ const responses=await Promise.all([request('/extend',body),request('/extend',body)]);
+ const results=await Promise.all(responses.map(r=>r.json()));
+ assert.equal(results.filter(r=>r.status==='committed').length,1,JSON.stringify(results));
+ assert.deepEqual(writes,[['/ppp/secret/set','=.id=*14','=name='+backup,'=disabled=yes'],['/ppp/active/remove','=.id=*88']]);
+ const saved=await A.findById(assignmentId).select('+provisioningPassword +radiusCutover.token').lean();
+ assert.equal(saved.authenticationMode,'radius');assert.equal(saved.radiusCutover.status,'committed');assert.equal(saved.fup.leaseToken,undefined);assert.equal(decryptField(saved.provisioningPassword),'Ab123');
+ const b=await B.findById(bindingId).lean();assert.deepEqual(b.approvedAssignmentIds.map(String),[String(priorId),assignmentId]);assert.equal(b.desiredGeneration,3);assert.equal(b.acknowledgedGeneration,2);
+ const read=await(await request('/cutover-status?'+new URLSearchParams({tenantId,assignmentId}))).json();
+ assert.equal(read.approved,true);assert.equal(read.cutover.status,'committed');assert.ok(!JSON.stringify(read).includes(saved.radiusCutover.token));assert.ok(!JSON.stringify(read).includes('Ab123'));
+ assert.equal((await request('/cutover-recover',{tenantId,assignmentId,confirmUsername:a.username,confirmRecovery:true})).status,409);
+ assert.equal(row.disabled,'yes');assert.equal(writes.length,2);
+});

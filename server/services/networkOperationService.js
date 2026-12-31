@@ -64,7 +64,7 @@ async function processNetworkOperations({ limit = 20, now = new Date(), send = s
     try {
       a = await NetworkAssignment.findOneAndUpdate({
         _id: op.assignmentId, tenantId: op.tenantId,
-        $or: [{ 'fup.leaseUntil': null }, { 'fup.leaseUntil': { $lte: new Date() } }],
+        $or: [{ 'fup.leaseUntil': null }, { 'fup.leaseUntil': { $lte: new Date() } }], 'radiusCutover.status':{$nin:['running','uncertain']},
       }, { $set: { 'fup.leaseToken': token, 'fup.leaseUntil': new Date(Date.now() + 180000) } }, { new: true }).select('+provisioningPassword').lean();
       if (!a) {
         if (!await NetworkAssignment.exists({ _id: op.assignmentId, tenantId: op.tenantId })) throw new Error('Assignment missing');

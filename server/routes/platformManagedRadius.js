@@ -19,9 +19,9 @@ router.get('/candidates',async(req,res)=>{
  const [routers,servers,assignments]=await Promise.all([
    require('../models/MikrotikConnection').find({tenant:tenantId,connectionMode:'wireguard'}).select('name host').limit(100).lean(),
    require('../models/RadiusServer').find({tenantId,enabled:true,connectionMode:'wireguard',protocol:'udp',authenticationPort:1812,accountingPort:1813}).select('name host managedRouterId').limit(100).lean(),
-   require('../models/NetworkAssignment').find({tenantId,accessType:'pppoe',status:{$ne:'released'},desiredState:{$ne:'absent'}}).select('routerId radiusServerId authenticationMode username pppProfile status desiredState').limit(500).lean()
+   require('../models/NetworkAssignment').find({tenantId,accessType:'pppoe',status:{$ne:'released'},desiredState:{$ne:'absent'}}).select('routerId radiusServerId authenticationMode username pppProfile status desiredState radiusCutover.status').limit(500).lean()
  ]);
- res.json({ok:true,routers,servers,assignments,migrationEnabled:process.env.MANAGED_RADIUS_MIGRATION_ENABLED==='true',extensionEnabled:process.env.MANAGED_RADIUS_COHORT_EXTENSION_ENABLED==='true'});
+ res.json({ok:true,routers,servers,assignments,migrationEnabled:process.env.MANAGED_RADIUS_MIGRATION_ENABLED==='true',extensionEnabled:process.env.MANAGED_RADIUS_COHORT_EXTENSION_ENABLED==='true'&&(process.env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED!=='true'||require('../services/managedRadiusCoordinatedCutover').enabled()),coordinatedCutoverEnabled:require('../services/managedRadiusCoordinatedCutover').enabled()});
 });
 router.post('/register-server',async(req,res)=>{
  const {tenantId,routerId,confirmRouterId,sharedSecret}=req.body||{};
@@ -50,12 +50,27 @@ router.post('/prepare-migration',async(req,res)=>{
 });
 router.get('/:id/extension-plan',async(req,res)=>{
  const {tenantId,assignmentId,radiusServerId}=req.query;
- try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extensionPlan({tenantId,bindingId:req.params.id,assignmentId,radiusServerId})});}
+ try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extensionPlan({tenantId,bindingId:req.params.id,assignmentId,radiusServerId,...(process.env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED==='true'?{adminId:req.user.sub}:{})})});}
  catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension review unavailable'});}
 });
+router.get('/:id/cutover-status',async(req,res)=>{
+ try{res.json({ok:true,...await require('../services/managedRadiusCoordinatedCutover').status({tenantId:req.query.tenantId,bindingId:req.params.id,assignmentId:req.query.assignmentId})});}
+ catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cutover status unavailable; do not retry or restore blindly'});}
+});
+router.post('/:id/cutover-recover',async(req,res)=>{
+ const {tenantId,assignmentId,confirmUsername,confirmRecovery}=req.body||{};
+ try{res.json({ok:true,...await require('../services/managedRadiusCoordinatedCutover').recover({tenantId,bindingId:req.params.id,assignmentId,confirmUsername,confirmRecovery,adminId:req.user.sub})});}
+ catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Local recovery not confirmed; check recorded state'});}
+});
 router.post('/:id/extend',async(req,res)=>{
- const {tenantId,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId}=req.body||{};
- try{res.json({ok:true,...await require('../services/managedRadiusCohortService').extend({tenantId,bindingId:req.params.id,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId,adminId:req.user.sub})});}
+ const {tenantId,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId,confirmCutover,confirmCutoverUsername,cutoverReviewProof}=req.body||{};
+ try{
+  const input={tenantId,bindingId:req.params.id,assignmentId,radiusServerId,password,confirmBindingId,confirmAssignmentId,confirmExistingPassword,confirmLegacyCompatibility,legacyReviewProof,revision,desiredGeneration,accessRevision,credentialVersion,confirmUsername,confirmStoredProfile,confirmProfile,confirmRouterObjectId,confirmRateLimit,confirmValidUntil,confirmPlanId,adminId:req.user.sub};
+  const coordinated=require('../services/managedRadiusCoordinatedCutover');
+  if(process.env.MANAGED_RADIUS_COORDINATED_CUTOVER_ENABLED==='true'||confirmCutover!==undefined){
+   res.json({ok:true,...await coordinated.execute({...input,confirmCutover,confirmCutoverUsername,cutoverReviewProof})});
+  }else res.json({ok:true,...await require('../services/managedRadiusCohortService').extend(input)});
+ }
  catch(err){res.status(err.statusCode||503).json({ok:false,error:err.statusCode?err.message:'Cohort extension not confirmed'});}
 });
 router.post('/:id/activate',async(req,res)=>{
